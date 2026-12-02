@@ -5,6 +5,13 @@ Notable changes to mediaopti. Earlier versions are described in their
 
 ## Unreleased
 
+### Added
+
+- **Brazilian Portuguese interface:** **Settings > Language** switches the window between
+  English and Portuguese at once. A first start follows the language Windows shows. The
+  activity log in the window is translated too; the log files on disk stay in English.
+  Numbers follow the language (12.343 and 45,2 MB in Portuguese).
+
 ### Changed
 
 - **Samsung photos with a metadata trailer are optimized:** a Samsung "SEF" trailer after the

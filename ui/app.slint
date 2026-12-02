@@ -17,13 +17,13 @@ export component AppWindow inherits Window {
 
     // ---- state pushed from Rust
     in property <string> status: "idle";
-    in property <string> status-label: "Idle";
-    in property <string> window-title: "mediaopti";
+    in property <string> status-label: @tr("Idle");
+    in property <string> window-title: @tr("mediaopti");
     in property <bool> has-folder;
     in property <bool> empty-folder;
-    in property <string> folder-title: "No folder selected";
+    in property <string> folder-title: @tr("No folder selected");
     in property <string> folder-path;
-    in property <string> folder-summary: "Choose the folders to optimize.";
+    in property <string> folder-summary: @tr("Choose the folders to optimize.");
     in property <bool> busy;
     in property <bool> scanning;
     in property <bool> processing;
@@ -42,7 +42,7 @@ export component AppWindow inherits Window {
     ];
     in property <float> overall-progress;
     in property <string> overall-percent: "0%";
-    in property <string> current-file: "No active file";
+    in property <string> current-file: @tr("No active file");
     in property <[WorkerRow]> workers;
     // Files running on the CPU, in two columns (read across: left, right, left...).
     in property <[FileRow]> files-left;
@@ -56,7 +56,7 @@ export component AppWindow inherits Window {
     in property <string> tools-found;
     in property <string> tools-missing;
     in property <string> data-dir;
-    in property <string> update-text: "Checking for updates…";
+    in property <string> update-text: @tr("Checking for updates…");
     // The newer version found, or empty.
     in property <string> update-version;
     in property <bool> update-running;
@@ -69,6 +69,12 @@ export component AppWindow inherits Window {
     in property <bool> adv-default: true;
 
     // ---- settings (two-way with Rust)
+    // The window's language: its own names; the index follows them; the code saved in the
+    // settings ("" = follow Windows until one is chosen).
+    in property <[string]> language-options;
+    in-out property <int> language-index;
+    in-out property <string> language-code;
+    callback language-changed();
     in property <[string]> encoder-options;
     in property <[string]> jobs-options;
     in property <[string]> quality-options;
@@ -122,7 +128,7 @@ export component AppWindow inherits Window {
     in-out property <bool> confirm-open;
     in property <string> confirm-title;
     in property <string> confirm-text;
-    in property <string> confirm-yes: "OK";
+    in property <string> confirm-yes: @tr("OK");
     callback confirm-accepted();
     callback clear-log();
     callback open-logs();
@@ -165,7 +171,7 @@ export component AppWindow inherits Window {
                 // The menu button switches between icons only and icons with names.
                 NavItem {
                     glyph: "\u{E700}";
-                    text: root.nav-compact ? "Show names" : "Hide names";
+                    text: root.nav-compact ? @tr("Show names") : @tr("Hide names");
                     compact: true;
                     clicked => {
                         root.nav-compact = !root.nav-compact;
@@ -180,14 +186,14 @@ export component AppWindow inherits Window {
                     Image { source: @image-url("../assets/icon.png"); width: 28px; height: 28px; }
                     VerticalLayout {
                         alignment: center;
-                        Text { text: "mediaopti"; font-size: 16px; font-weight: 600; color: Theme.text; }
-                        Text { text: "Batch media optimizer"; font-size: 11px; color: Theme.text-tertiary; }
+                        Text { text: @tr("mediaopti"); font-size: 16px; font-weight: 600; color: Theme.text; }
+                        Text { text: @tr("Batch media optimizer"); font-size: 11px; color: Theme.text-tertiary; }
                     }
                 }
-                NavItem { glyph: "\u{E8FD}"; text: "Queue"; compact: root.nav-compact; selected: root.page == 0; clicked => { root.page = 0; } }
+                NavItem { glyph: "\u{E8FD}"; text: @tr("Queue"); compact: root.nav-compact; selected: root.page == 0; clicked => { root.page = 0; } }
                 Rectangle { vertical-stretch: 1; }
-                NavItem { glyph: "\u{E713}"; text: "Settings"; compact: root.nav-compact; selected: root.page == 1; clicked => { root.page = 1; } }
-                NavItem { glyph: "\u{E946}"; text: "About"; compact: root.nav-compact; selected: root.page == 2 || root.page == 3; badge: root.update-version != ""; clicked => { root.page = 2; } }
+                NavItem { glyph: "\u{E713}"; text: @tr("Settings"); compact: root.nav-compact; selected: root.page == 1; clicked => { root.page = 1; } }
+                NavItem { glyph: "\u{E946}"; text: @tr("About"); compact: root.nav-compact; selected: root.page == 2 || root.page == 3; badge: root.update-version != ""; clicked => { root.page = 2; } }
             }
         }
 
@@ -212,7 +218,7 @@ export component AppWindow inherits Window {
                     padding-right: max(24px, (queue-page.visible-width - 1000px) / 2);
                     spacing: 14px;
 
-                    PageTitle { text: "Queue"; status: root.status; status-label: root.status-label; }
+                    PageTitle { text: @tr("Queue"); status: root.status; status-label: root.status-label; }
 
                     // Source and the main actions.
                     Card {
@@ -235,7 +241,7 @@ export component AppWindow inherits Window {
                             if !root.processing: VerticalLayout {
                                 alignment: center;
                                 Button {
-                                    text: root.has-folder ? "Change folders" : "Choose folders";
+                                    text: root.has-folder ? @tr("Change folders") : @tr("Choose folders");
                                     primary: !root.has-folder || root.empty-folder;
                                     enabled: !root.busy;
                                     clicked => { root.choose-folder(); }
@@ -243,16 +249,16 @@ export component AppWindow inherits Window {
                             }
                             if root.has-folder && !root.processing && !root.scanning: VerticalLayout {
                                 alignment: center;
-                                Button { text: "Clear queue"; enabled: !root.busy; clicked => { root.clear-queue(); } }
+                                Button { text: @tr("Clear queue"); enabled: !root.busy; clicked => { root.clear-queue(); } }
                             }
                             if root.scanning && !root.processing: VerticalLayout {
                                 alignment: center;
-                                Button { text: "Cancel"; clicked => { root.cancel-scan(); } }
+                                Button { text: @tr("Cancel"); clicked => { root.cancel-scan(); } }
                             }
                             if root.processing: VerticalLayout {
                                 alignment: center;
                                 Button {
-                                    text: root.paused ? "Resume" : "Pause";
+                                    text: root.paused ? @tr("Resume") : @tr("Pause");
                                     primary: root.paused;
                                     enabled: root.stop-enabled;
                                     clicked => { root.toggle-pause(); }
@@ -260,11 +266,11 @@ export component AppWindow inherits Window {
                             }
                             if root.processing: VerticalLayout {
                                 alignment: center;
-                                Button { text: "Stop"; enabled: root.stop-enabled; clicked => { root.stop(); } }
+                                Button { text: @tr("Stop"); enabled: root.stop-enabled; clicked => { root.stop(); } }
                             }
                             if !root.processing: VerticalLayout {
                                 alignment: center;
-                                Button { text: "Start"; primary: true; enabled: root.can-start && !root.update-running; clicked => { root.start(); } }
+                                Button { text: @tr("Start"); primary: true; enabled: root.can-start && !root.update-running; clicked => { root.start(); } }
                             }
                         }
                         if root.scanning: BusyBar { }
@@ -301,7 +307,7 @@ export component AppWindow inherits Window {
                     if root.has-folder && !root.processing: Card {
                         vertical-stretch: 1;
                         HorizontalLayout {
-                            SectionTitle { glyph: "\u{E8FD}"; text: "In processing order"; }
+                            SectionTitle { glyph: "\u{E8FD}"; text: @tr("In processing order"); }
                             Rectangle { horizontal-stretch: 1; }
                             Text { text: root.queue-more; font-size: 12px; color: Theme.text-tertiary; vertical-alignment: center; }
                         }
@@ -311,7 +317,7 @@ export component AppWindow inherits Window {
                             background: Theme.well-background;
                             border-radius: Theme.radius-small;
                             if root.queue-items.length == 0: Text {
-                                text: "Nothing waiting: everything here is processed, or its type is switched off in Settings.";
+                                text: @tr("Nothing waiting: everything here is processed, or its type is switched off in Settings.");
                                 font-size: 13px;
                                 color: Theme.text-tertiary;
                                 horizontal-alignment: center;
@@ -351,7 +357,7 @@ export component AppWindow inherits Window {
                     }
                     if root.show-stats: Card {
                         HorizontalLayout {
-                            SectionTitle { glyph: "\u{E9D9}"; text: "Progress"; }
+                            SectionTitle { glyph: "\u{E9D9}"; text: @tr("Progress"); }
                             Rectangle { horizontal-stretch: 1; }
                             Text { text: root.overall-percent; font-size: 15px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
                         }
@@ -400,12 +406,12 @@ export component AppWindow inherits Window {
                     if root.show-log: Card {
                         vertical-stretch: 1;
                         HorizontalLayout {
-                            SectionTitle { glyph: "\u{E7C3}"; text: "Activity"; }
+                            SectionTitle { glyph: "\u{E7C3}"; text: @tr("Activity"); }
                             Rectangle { horizontal-stretch: 1; }
                             HorizontalLayout {
                                 spacing: 12px;
-                                LinkText { text: "Open log folder"; clicked => { root.open-logs(); } }
-                                Button { text: "Clear"; clicked => { root.clear-log(); } }
+                                LinkText { text: @tr("Open log folder"); clicked => { root.open-logs(); } }
+                                Button { text: @tr("Clear"); clicked => { root.clear-log(); } }
                             }
                         }
                         Rectangle {
@@ -472,14 +478,14 @@ export component AppWindow inherits Window {
                         border-color: drop-touch.has-hover && !root.busy ? Theme.accent.with-alpha(0.6) : #FFFFFF2E;
                         background: drop-touch.has-hover && !root.busy ? Theme.accent.with-alpha(0.04) : #FFFFFF05;
                         accessible-role: button;
-                        accessible-label: "Choose folders";
+                        accessible-label: @tr("Choose folders");
                         accessible-action-default => { if (!root.busy) { root.choose-folder(); } }
                         VerticalLayout {
                             alignment: center;
                             spacing: 8px;
                             Glyph { glyph: "\u{E896}"; font-size: 32px; color: drop-touch.has-hover && !root.busy ? Theme.accent : Theme.text-tertiary; }
-                            Text { text: "Drop files or folders here, or click to choose"; font-size: 16px; color: Theme.text-secondary; horizontal-alignment: center; }
-                            Text { text: "Videos, images, audio and documents. Folders include their subfolders."; font-size: 12px; color: Theme.text-tertiary; horizontal-alignment: center; }
+                            Text { text: @tr("Drop files or folders here, or click to choose"); font-size: 16px; color: Theme.text-secondary; horizontal-alignment: center; }
+                            Text { text: @tr("Videos, images, audio and documents. Folders include their subfolders."); font-size: 12px; color: Theme.text-tertiary; horizontal-alignment: center; }
                         }
                         drop-touch := TouchArea {
                             enabled: !root.busy;
@@ -510,17 +516,17 @@ export component AppWindow inherits Window {
 
                     HorizontalLayout {
                         spacing: 12px;
-                        Text { text: "Settings"; font-size: 26px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                        Text { text: @tr("Settings"); font-size: 26px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
                         Rectangle { horizontal-stretch: 1; }
                         Text {
-                            text: root.locked ? "Locked" : "Saved automatically";
+                            text: root.locked ? @tr("Locked") : @tr("Saved automatically");
                             font-size: 12px;
                             color: Theme.text-tertiary;
                             vertical-alignment: center;
                         }
                         VerticalLayout {
                             alignment: center;
-                            Button { text: "Restore defaults"; enabled: !root.locked; clicked => { root.restore-defaults(); } }
+                            Button { text: @tr("Restore defaults"); enabled: !root.locked; clicked => { root.restore-defaults(); } }
                         }
                     }
 
@@ -541,19 +547,38 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 spacing: 2px;
                                 Text {
-                                    text: root.scanning ? "Settings can't be changed while folders are being scanned"
-                                        : "Settings can't be changed while files are being processed";
+                                    text: root.scanning ? @tr("Settings can't be changed while folders are being scanned")
+                                        : @tr("Settings can't be changed while files are being processed");
                                     font-weight: 600;
                                     color: Theme.text;
                                     wrap: word-wrap;
                                 }
                                 Text {
-                                    text: root.scanning ? "They unlock when the scan finishes."
-                                        : "This includes a paused batch. Stop it to change them; the next Start uses the new settings.";
+                                    text: root.scanning ? @tr("They unlock when the scan finishes.")
+                                        : @tr("This includes a paused batch. Stop it to change them; the next Start uses the new settings.");
                                     font-size: 12px;
                                     color: Theme.text-secondary;
                                     wrap: word-wrap;
                                 }
+                            }
+                        }
+                    }
+
+                    // ---- interface (only changes the window: allowed during a run too)
+                    Card {
+                        gap: 16px;
+                        GridLayout {
+                            spacing-horizontal: 24px;
+                            Row {
+                                SettingField {
+                                    glyph: "\u{E774}";
+                                    label: @tr("Language");
+                                    hint: @tr("The window's language. The log files on disk stay in English.");
+                                    model: root.language-options;
+                                    current-index <=> root.language-index;
+                                    changed => { root.language-changed(); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
                             }
                         }
                     }
@@ -563,8 +588,8 @@ export component AppWindow inherits Window {
                         gap: 16px;
                         GroupHeader {
                             glyph: "\u{E714}";
-                            title: "Videos";
-                            formats: "mp4, mkv, mov, avi, wmv, webm, flv, m4v, mts, m2ts, ts, 3gp, mpg, mpeg, and animated GIFs over the size limit";
+                            title: @tr("Videos");
+                            formats: @tr("mp4, mkv, mov, avi, wmv, webm, flv, m4v, mts, m2ts, ts, 3gp, mpg, mpeg, ogv, asf, bik, xmv, pss, animated WebP, and animated GIFs over the size limit");
                             enabled: !root.locked;
                             on <=> root.videos-on;
                             toggled => { root.settings-changed(); }
@@ -575,8 +600,8 @@ export component AppWindow inherits Window {
                             Row {
                                 SettingField {
                                     glyph: "\u{E7F4}";
-                                    label: "Encoder";
-                                    hint: "AV1 makes the smallest files (RTX 40+).";
+                                    label: @tr("Encoder");
+                                    hint: @tr("AV1 makes the smallest files (RTX 40+).");
                                     enabled: !root.locked;
                                     model: root.encoder-options;
                                     current-index <=> root.encoder-index;
@@ -584,8 +609,8 @@ export component AppWindow inherits Window {
                                 }
                                 SettingField {
                                     glyph: "\u{E9F5}";
-                                    label: "Parallel jobs";
-                                    hint: "Videos encoded at the same time (4 keeps both NVENC units busy).";
+                                    label: @tr("Parallel jobs");
+                                    hint: @tr("Videos encoded at the same time (4 keeps both NVENC units busy).");
                                     enabled: !root.locked;
                                     model: root.jobs-options;
                                     current-index <=> root.jobs-index;
@@ -595,8 +620,8 @@ export component AppWindow inherits Window {
                             Row {
                                 SettingField {
                                     glyph: "\u{E7B3}";
-                                    label: "Quality";
-                                    hint: "More detail means less space saved.";
+                                    label: @tr("Quality");
+                                    hint: @tr("More detail means less space saved.");
                                     enabled: !root.locked;
                                     model: root.quality-options;
                                     current-index <=> root.quality-index;
@@ -604,8 +629,8 @@ export component AppWindow inherits Window {
                                 }
                                 SettingField {
                                     glyph: "\u{EC4A}";
-                                    label: "Encoding speed";
-                                    hint: "Slower presets compress better.";
+                                    label: @tr("Encoding speed");
+                                    hint: @tr("Slower presets compress better.");
                                     enabled: !root.locked;
                                     model: root.speed-options;
                                     current-index <=> root.speed-index;
@@ -615,8 +640,8 @@ export component AppWindow inherits Window {
                             Row {
                                 SettingField {
                                     glyph: "\u{E73E}";
-                                    label: "If not smaller";
-                                    hint: "Retry stronger settings, keeping the measured quality (VMAF) at or above this.";
+                                    label: @tr("If not smaller");
+                                    hint: @tr("Retry stronger settings, keeping the measured quality (VMAF) at or above this.");
                                     enabled: !root.locked;
                                     model: root.check-options;
                                     current-index <=> root.check-index;
@@ -624,8 +649,8 @@ export component AppWindow inherits Window {
                                 }
                                 SettingField {
                                     glyph: "\u{E8B9}";
-                                    label: "Animated GIFs";
-                                    hint: "Smaller GIFs stay GIFs (optimized as images).";
+                                    label: @tr("Animated GIFs");
+                                    hint: @tr("Smaller GIFs stay GIFs (optimized as images).");
                                     enabled: !root.locked;
                                     model: root.gifs-options;
                                     current-index <=> root.gifs-index;
@@ -640,8 +665,8 @@ export component AppWindow inherits Window {
                         gap: 16px;
                         GroupHeader {
                             glyph: "\u{EB9F}";
-                            title: "Images";
-                            formats: "png, jpg, jpeg, jpe, jfif, gif, bmp, tga";
+                            title: @tr("Images");
+                            formats: @tr("png, jpg, jpeg, jpe, jfif, gif, bmp, tga");
                             enabled: !root.locked;
                             on <=> root.images-on;
                             toggled => { root.settings-changed(); }
@@ -652,8 +677,8 @@ export component AppWindow inherits Window {
                             Row {
                                 SettingField {
                                     glyph: "\u{E7B3}";
-                                    label: "Quality";
-                                    hint: "Also used for comic pages and audio cover art.";
+                                    label: @tr("Quality");
+                                    hint: @tr("Also used for comic pages and audio cover art.");
                                     enabled: !root.locked;
                                     model: root.images-options;
                                     current-index <=> root.images-index;
@@ -661,8 +686,8 @@ export component AppWindow inherits Window {
                                 }
                                 SettingField {
                                     glyph: "\u{E8AC}";
-                                    label: "Wrong extensions";
-                                    hint: "A JPEG named .png becomes .jpg (may break saved web pages).";
+                                    label: @tr("Wrong extensions");
+                                    hint: @tr("A JPEG named .png becomes .jpg (may break saved web pages).");
                                     enabled: !root.locked;
                                     model: root.fix-ext-options;
                                     current-index <=> root.fix-ext-index;
@@ -677,8 +702,8 @@ export component AppWindow inherits Window {
                         gap: 16px;
                         GroupHeader {
                             glyph: "\u{E8D6}";
-                            title: "Audio";
-                            formats: "flac, mp3, ogg, oga, wav, and lossless m4a (ALAC), aiff, ape, wv, tta (AAC .m4a and other lossy files are left alone)";
+                            title: @tr("Audio");
+                            formats: @tr("flac, mp3, ogg, oga, opus, wav, and lossless m4a (ALAC), aiff, ape, wv, tta (AAC .m4a and other lossy files are left alone)");
                             enabled: !root.locked;
                             on <=> root.audio-on;
                             toggled => { root.settings-changed(); }
@@ -688,8 +713,8 @@ export component AppWindow inherits Window {
                             Row {
                                 SettingField {
                                     glyph: "\u{E7B3}";
-                                    label: "Cover art";
-                                    hint: "Uses the Images level (93 if that is lossless only); the sound never changes.";
+                                    label: @tr("Cover art");
+                                    hint: @tr("Uses the Images level (93 if that is lossless only); the sound never changes.");
                                     enabled: !root.locked;
                                     model: root.audio-options;
                                     current-index <=> root.audio-index;
@@ -705,8 +730,8 @@ export component AppWindow inherits Window {
                         gap: 16px;
                         GroupHeader {
                             glyph: "\u{E8A5}";
-                            title: "Documents";
-                            formats: "pdf, docx, xlsx, pptx (and docm, xlsm, pptm), odt, ods, odp, odg, epub, cbz, cbr";
+                            title: @tr("Documents");
+                            formats: @tr("pdf, docx, xlsx, pptx (and docm, xlsm, pptm), odt, ods, odp, odg, epub, cbz, cbr, zip");
                             enabled: !root.locked;
                             on <=> root.docs-on;
                             toggled => { root.settings-changed(); }
@@ -716,8 +741,8 @@ export component AppWindow inherits Window {
                             Row {
                                 SettingField {
                                     glyph: "\u{EA90}";
-                                    label: "PDF";
-                                    hint: "Text and drawings never change; every page is rendered and compared.";
+                                    label: @tr("PDF");
+                                    hint: @tr("Text and drawings never change; every page is rendered and compared.");
                                     enabled: !root.locked;
                                     model: root.pdf-options;
                                     current-index <=> root.pdf-index;
@@ -733,8 +758,8 @@ export component AppWindow inherits Window {
                         gap: 16px;
                         GroupHeader {
                             glyph: "\u{E8B7}";
-                            title: "Files";
-                            formats: "Conversions, replaced originals and work folders";
+                            title: @tr("Files");
+                            formats: @tr("Conversions, replaced originals and work folders");
                             has-switch: false;
                         }
                         HorizontalLayout {
@@ -748,10 +773,10 @@ export component AppWindow inherits Window {
                                     spacing: 8px;
                                     padding-bottom: 4px;
                                     Glyph { glyph: "\u{E8AB}"; font-size: 14px; color: Theme.text-secondary; width: 16px; }
-                                    Text { text: "Conversions"; font-size: 14px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                                    Text { text: @tr("Conversions"); font-size: 14px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
                                 }
                                 Check {
-                                    text: "All";
+                                    text: @tr("All");
                                     enabled: !root.locked;
                                     checked: root.conv-wav && root.conv-img && root.conv-cbr;
                                     clicked => {
@@ -768,24 +793,24 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 Check {
-                                    text: "WAV, AIFF, ALAC, APE, WavPack, TTA → FLAC (when smaller)";
+                                    text: @tr("WAV, AIFF, ALAC, APE, WavPack, TTA → FLAC (when smaller)");
                                     enabled: !root.locked;
                                     checked: root.conv-wav;
                                     clicked => { root.conv-wav = !root.conv-wav; root.settings-changed(); }
                                 }
                                 Check {
-                                    text: "BMP / TGA → PNG";
+                                    text: @tr("BMP / TGA → PNG");
                                     enabled: !root.locked;
                                     checked: root.conv-img;
                                     clicked => { root.conv-img = !root.conv-img; root.settings-changed(); }
                                 }
                                 Check {
-                                    text: "CBR → CBZ";
+                                    text: @tr("CBR → CBZ");
                                     enabled: !root.locked;
                                     checked: root.conv-cbr;
                                     clicked => { root.conv-cbr = !root.conv-cbr; root.settings-changed(); }
                                 }
-                                Text { text: "Lossless and verified. The file extension changes."; font-size: 12px; color: Theme.text-tertiary; wrap: word-wrap; }
+                                Text { text: @tr("Lossless and verified. The file extension changes."); font-size: 12px; color: Theme.text-tertiary; wrap: word-wrap; }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1;
@@ -794,8 +819,8 @@ export component AppWindow inherits Window {
                                 alignment: LayoutAlignment.start;
                                 SettingField {
                                     glyph: "\u{E74D}";
-                                    label: "Replaced originals";
-                                    hint: "Recycle Bin or backup folder: restorable.";
+                                    label: @tr("Replaced originals");
+                                    hint: @tr("Recycle Bin or backup folder: restorable.");
                                     enabled: !root.locked;
                                     model: root.originals-options;
                                     current-index <=> root.originals-index;
@@ -809,17 +834,17 @@ export component AppWindow inherits Window {
                             Glyph { glyph: "\u{E8B7}"; font-size: 13px; color: Theme.text-tertiary; width: 14px; }
                             Text {
                                 text: root.backup-dir != ""
-                                    ? "Originals go to " + root.backup-dir + ", in the same subfolders."
-                                    : "Originals go next to the scanned folder, into \"<folder> (originals)\", in the same subfolders.";
+                                    ? @tr("Originals go to ") + root.backup-dir + @tr(", in the same subfolders.")
+                                    : @tr("Originals go next to the scanned folder, into \"<folder> (originals)\", in the same subfolders.");
                                 font-size: 13px;
                                 color: Theme.text-secondary;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
                             }
-                            LinkText { text: "Change folder…"; enabled: !root.locked; clicked => { root.choose-backup-folder(); } }
+                            LinkText { text: @tr("Change folder…"); enabled: !root.locked; clicked => { root.choose-backup-folder(); } }
                             if root.backup-dir != "": LinkText {
-                                text: "Use default";
+                                text: @tr("Use default");
                                 enabled: !root.locked;
                                 clicked => {
                                     root.backup-dir = "";
@@ -831,17 +856,17 @@ export component AppWindow inherits Window {
                             spacing: 12px;
                             Glyph { glyph: "\u{E8B7}"; font-size: 13px; color: Theme.text-tertiary; width: 14px; }
                             Text {
-                                text: "Temporary files go to " + (root.temp-dir != "" ? root.temp-dir : root.system-temp)
-                                    + " (a drive short on space uses a hidden folder on the file's own drive).";
+                                text: @tr("Temporary files go to ") + (root.temp-dir != "" ? root.temp-dir : root.system-temp)
+                                    + @tr(" (a drive short on space uses a hidden folder on the file's own drive).");
                                 font-size: 13px;
                                 color: Theme.text-secondary;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
                             }
-                            LinkText { text: "Change folder…"; enabled: !root.locked; clicked => { root.choose-temp-folder(); } }
+                            LinkText { text: @tr("Change folder…"); enabled: !root.locked; clicked => { root.choose-temp-folder(); } }
                             if root.temp-dir != "": LinkText {
-                                text: "Use default";
+                                text: @tr("Use default");
                                 enabled: !root.locked;
                                 clicked => {
                                     root.temp-dir = "";
@@ -870,7 +895,7 @@ export component AppWindow inherits Window {
                     spacing: 14px;
                     alignment: LayoutAlignment.start;
 
-                    Text { text: "About"; font-size: 26px; font-weight: 600; color: Theme.text; }
+                    Text { text: @tr("About"); font-size: 26px; font-weight: 600; color: Theme.text; }
 
                     Card {
                         HorizontalLayout {
@@ -879,9 +904,9 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 alignment: center;
                                 spacing: 2px;
-                                Text { text: "mediaopti " + root.app-version; font-size: 18px; font-weight: 600; color: Theme.text; }
+                                Text { text: @tr("mediaopti ") + root.app-version; font-size: 18px; font-weight: 600; color: Theme.text; }
                                 Text {
-                                    text: "Makes a media library smaller. A file is replaced only when the result is smaller and passes verification (identical pixels or audio, or the chosen quality floor: SSIMULACRA2 ≥ 93 by default, VMAF ≥ 93); dates and attributes are kept.";
+                                    text: @tr("Makes a media library smaller. A file is replaced only when the result is smaller and passes verification (identical pixels or audio, or the chosen quality floor: SSIMULACRA2 ≥ 93 by default, VMAF ≥ 93); dates and attributes are kept.");
                                     font-size: 13px;
                                     color: Theme.text-secondary;
                                     wrap: word-wrap;
@@ -891,7 +916,7 @@ export component AppWindow inherits Window {
                     }
 
                     Card {
-                        SectionTitle { glyph: "\u{E895}"; text: "Updates"; }
+                        SectionTitle { glyph: "\u{E895}"; text: @tr("Updates"); }
                         HorizontalLayout {
                             spacing: 12px;
                             Text {
@@ -903,17 +928,17 @@ export component AppWindow inherits Window {
                                 horizontal-stretch: 1;
                                 vertical-alignment: center;
                             }
-                            if root.update-version != "": LinkText { text: "What's new"; clicked => { root.open-release-page(); } }
-                            if root.update-version == "" && !root.update-running: LinkText { text: "Check again"; clicked => { root.check-update(); } }
+                            if root.update-version != "": LinkText { text: @tr("What's new"); clicked => { root.open-release-page(); } }
+                            if root.update-version == "" && !root.update-running: LinkText { text: @tr("Check again"); clicked => { root.check-update(); } }
                             if root.update-version != "": Button {
-                                text: "Update and restart";
+                                text: @tr("Update and restart");
                                 primary: true;
                                 enabled: !root.locked && !root.update-running;
                                 clicked => { root.install-update(); }
                             }
                         }
                         if root.update-version != "": Text {
-                            text: root.locked ? "Available when nothing is queued or running." : "The new version is downloaded from GitHub, checked against its published checksum and installed in the app's folder; settings and history are kept.";
+                            text: root.locked ? @tr("Available when nothing is queued or running.") : @tr("The new version is downloaded from GitHub, checked against its published checksum and installed in the app's folder; settings and history are kept.");
                             font-size: 12px;
                             color: Theme.text-tertiary;
                             wrap: word-wrap;
@@ -921,8 +946,8 @@ export component AppWindow inherits Window {
                     }
 
                     Card {
-                        SectionTitle { glyph: "\u{E90F}"; text: "Tools"; }
-                        if root.tool-rows.length == 0: Text { text: "Found: " + root.tools-found; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
+                        SectionTitle { glyph: "\u{E90F}"; text: @tr("Tools"); }
+                        if root.tool-rows.length == 0: Text { text: @tr("Found: ") + root.tools-found; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
                         // Two compact columns in a well (16 rows in one column left the right
                         // half empty and pushed Data off the page); a hairline before the footer.
                         if root.tool-rows.length > 0: Rectangle {
@@ -948,7 +973,7 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 12px;
                             Text {
-                                text: root.tools-checking ? "Looking for new pingo and beeim versions…" : root.tools-new-text;
+                                text: root.tools-checking ? @tr("Looking for new pingo and beeim versions…") : root.tools-new-text;
                                 font-size: 13px;
                                 font-weight: root.tools-new ? 600 : 400;
                                 color: root.tools-new ? Theme.text : Theme.text-secondary;
@@ -956,17 +981,17 @@ export component AppWindow inherits Window {
                                 horizontal-stretch: 1;
                                 vertical-alignment: center;
                             }
-                            if !root.tools-new && !root.tools-checking: LinkText { text: "Check again"; clicked => { root.check-tools(); } }
+                            if !root.tools-new && !root.tools-checking: LinkText { text: @tr("Check again"); clicked => { root.check-tools(); } }
                             if root.tools-new: Button {
-                                text: "Install";
+                                text: @tr("Install");
                                 primary: true;
                                 enabled: !root.locked && !root.tools-checking;
                                 clicked => { root.install-tools(); }
                             }
                         }
-                        if root.tools-missing != "": Text { text: "Missing (their steps are skipped): " + root.tools-missing; font-size: 13px; color: Theme.caution; wrap: word-wrap; }
+                        if root.tools-missing != "": Text { text: @tr("Missing (their steps are skipped): ") + root.tools-missing; font-size: 13px; color: Theme.caution; wrap: word-wrap; }
                         Text {
-                            text: "The included tools are updated with mediaopti's releases, after testing (licences in THIRD-PARTY.txt). pingo and beeim (css-ig.net) are free for private use and are never bundled: the app downloads them and looks for new versions once a week, but installs one only when you click Install. Every result is verified either way. Run scripts\\fetch-tools.ps1 to install missing tools.";
+                            text: @tr("The included tools are updated with mediaopti's releases, after testing (licences in THIRD-PARTY.txt). pingo and beeim (css-ig.net) are free for private use and are never bundled: the app downloads them and looks for new versions once a week, but installs one only when you click Install. Every result is verified either way. Run scripts\\fetch-tools.ps1 to install missing tools.");
                             font-size: 12px;
                             color: Theme.text-tertiary;
                             wrap: word-wrap;
@@ -974,15 +999,15 @@ export component AppWindow inherits Window {
                     }
 
                     Card {
-                        SectionTitle { glyph: "\u{E8B7}"; text: "Data"; }
+                        SectionTitle { glyph: "\u{E8B7}"; text: @tr("Data"); }
                         HorizontalLayout {
                             spacing: 12px;
                             Text { text: root.data-dir; font-size: 13px; color: Theme.text-secondary; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                            LinkText { text: "Open folder"; clicked => { root.open-data-folder(); } }
-                            LinkText { text: "Open logs"; clicked => { root.open-logs(); } }
+                            LinkText { text: @tr("Open folder"); clicked => { root.open-data-folder(); } }
+                            LinkText { text: @tr("Open logs"); clicked => { root.open-logs(); } }
                         }
                         Text {
-                            text: "Settings, the processed history (by location and by content) and the logs are stored there.";
+                            text: @tr("Settings, the processed history (by location and by content) and the logs are stored there.");
                             font-size: 12px;
                             color: Theme.text-tertiary;
                             wrap: word-wrap;
@@ -992,7 +1017,7 @@ export component AppWindow inherits Window {
                             Glyph { glyph: "\u{E81C}"; font-size: 13px; color: Theme.text-tertiary; width: 14px; }
                             Text { text: root.history-text; font-size: 13px; color: Theme.text-tertiary; vertical-alignment: center; horizontal-stretch: 1; }
                             LinkText {
-                                text: "Forget processed history";
+                                text: @tr("Forget processed history");
                                 enabled: !root.busy && root.show-history;
                                 clicked => { root.forget-history(); }
                             }
@@ -1001,7 +1026,7 @@ export component AppWindow inherits Window {
 
                     HorizontalLayout {
                         alignment: LayoutAlignment.start;
-                        LinkText { text: "Advanced options"; clicked => { root.page = 3; } }
+                        LinkText { text: @tr("Advanced options"); clicked => { root.page = 3; } }
                     }
                 }
             }
@@ -1025,23 +1050,23 @@ export component AppWindow inherits Window {
 
                     HorizontalLayout {
                         spacing: 12px;
-                        LinkText { text: "‹ About"; clicked => { root.page = 2; } }
+                        LinkText { text: @tr("‹ About"); clicked => { root.page = 2; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                     HorizontalLayout {
                         spacing: 12px;
-                        Text { text: "Advanced options"; font-size: 26px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                        Text { text: @tr("Advanced options"); font-size: 26px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
                         Rectangle { horizontal-stretch: 1; }
                         // Same wording as Settings; "Changed" marks values off the defaults.
                         Text {
-                            text: root.locked ? "Locked" : root.adv-default ? "Saved automatically" : "Changed · saved automatically";
+                            text: root.locked ? @tr("Locked") : root.adv-default ? @tr("Saved automatically") : @tr("Changed · saved automatically");
                             font-size: 12px;
                             color: root.adv-default || root.locked ? Theme.text-tertiary : Theme.caution;
                             vertical-alignment: center;
                         }
                         VerticalLayout {
                             alignment: center;
-                            Button { text: "Restore defaults"; enabled: !root.locked && !root.adv-default; clicked => { root.restore-advanced(); } }
+                            Button { text: @tr("Restore defaults"); enabled: !root.locked && !root.adv-default; clicked => { root.restore-advanced(); } }
                         }
                     }
 
@@ -1062,13 +1087,13 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 spacing: 2px;
                                 Text {
-                                    text: "These options can break things";
+                                    text: @tr("These options can break things");
                                     font-weight: 600;
                                     color: Theme.text;
                                     wrap: word-wrap;
                                 }
                                 Text {
-                                    text: "They exist for testing and troubleshooting. The defaults were measured on real libraries; other values can make runs much slower, gain nothing, or fail on some systems. Results are still verified before any file is replaced. If something goes wrong, use Restore defaults.";
+                                    text: @tr("They exist for testing and troubleshooting. The defaults were measured on real libraries; other values can make runs much slower, gain nothing, or fail on some systems. Results are still verified before any file is replaced. If something goes wrong, use Restore defaults.");
                                     font-size: 12px;
                                     color: Theme.text-secondary;
                                     wrap: word-wrap;
@@ -1081,8 +1106,8 @@ export component AppWindow inherits Window {
                     Card {
                         GroupHeader {
                             glyph: "\u{E950}";
-                            title: "GPU decoding";
-                            formats: "Decode H.264, HEVC, AV1 and VP9 on the GPU when encoding to AV1 or HEVC (NVENC). The output is identical to CPU decoding; turn it off if the graphics driver misbehaves.";
+                            title: @tr("GPU decoding");
+                            formats: @tr("Decode H.264, HEVC, AV1 and VP9 on the GPU when encoding to AV1 or HEVC (NVENC). The output is identical to CPU decoding; turn it off if the graphics driver misbehaves.");
                             enabled: !root.locked;
                             on <=> root.gpu-decoding;
                             toggled => { root.advanced-changed(); }
@@ -1092,8 +1117,8 @@ export component AppWindow inherits Window {
                     Card {
                         GroupHeader {
                             glyph: "\u{E74D}";
-                            title: "Remove data tracks";
-                            formats: "Videos with a data track no container can carry over (GoPro telemetry, iPhone metadata) are left as they are. On, they are optimized and lose that track: GPS, sensor and camera data in it is gone. QuickTime VR panoramas and Dolby Vision are always left alone.";
+                            title: @tr("Remove data tracks");
+                            formats: @tr("Videos with a data track no container can carry over (GoPro telemetry, iPhone metadata) are left as they are. On, they are optimized and lose that track: GPS, sensor and camera data in it is gone. QuickTime VR panoramas and Dolby Vision are always left alone.");
                             enabled: !root.locked;
                             on <=> root.drop-data;
                             toggled => { root.advanced-changed(); }
@@ -1103,14 +1128,14 @@ export component AppWindow inherits Window {
                     Card {
                         GroupHeader {
                             glyph: "\u{E8EC}";
-                            title: "Remove metadata";
-                            formats: "Removes EXIF (camera, date, GPS), comments and text from PNG, JPEG and GIF (also inside comics, Office and EPUB files) and the empty padding in FLAC and MP3 tags. Colour profiles and rotation are always kept, and so are audio tags.";
+                            title: @tr("Remove metadata");
+                            formats: @tr("Removes EXIF (camera, date, GPS), comments and text from PNG, JPEG and GIF (also inside comics, Office and EPUB files) and the empty padding in FLAC and MP3 tags. Colour profiles and rotation are always kept, and so are audio tags.");
                             enabled: !root.locked;
                             on <=> root.strip;
                             toggled => { root.advanced-changed(); }
                         }
                         Check {
-                            text: "Also redo files already processed without it (they are read and optimized again)";
+                            text: @tr("Also redo files already processed without it (they are read and optimized again)");
                             enabled: !root.locked && root.strip;
                             checked: root.redo-stripped;
                             clicked => { root.redo-stripped = !root.redo-stripped; root.advanced-changed(); }
@@ -1120,8 +1145,8 @@ export component AppWindow inherits Window {
                     Card {
                         GroupHeader {
                             glyph: "\u{E9E9}";
-                            title: "Maximum-effort parts";
-                            formats: "Extra optimizer steps for images, audio and PDFs. Each was measured alone; only the default one paid off. Files already in the processed history are not redone when these change.";
+                            title: @tr("Maximum-effort parts");
+                            formats: @tr("Extra optimizer steps for images, audio and PDFs. Each was measured alone; only the default one paid off. Files already in the processed history are not redone when these change.");
                             has-switch: false;
                         }
                         for part[i] in root.adv-parts: VerticalLayout {
@@ -1204,7 +1229,7 @@ export component AppWindow inherits Window {
                         alignment: LayoutAlignment.end;
                         spacing: 8px;
                         padding-top: 6px;
-                        Button { text: "Cancel"; clicked => { root.confirm-open = false; } }
+                        Button { text: @tr("Cancel"); clicked => { root.confirm-open = false; } }
                         Button {
                             text: root.confirm-yes;
                             primary: true;
@@ -1240,14 +1265,14 @@ export component AppWindow inherits Window {
                 spacing: 10px;
                 Glyph { glyph: "\u{E896}"; font-size: 40px; color: Theme.accent; }
                 Text {
-                    text: root.processing ? "Drop to add them to the running queue" : "Drop to add them to the queue";
+                    text: root.processing ? @tr("Drop to add them to the running queue") : @tr("Drop to add them to the queue");
                     font-size: 20px;
                     font-weight: 600;
                     color: Theme.text;
                     horizontal-alignment: center;
                 }
                 Text {
-                    text: "Folders are scanned with their subfolders.";
+                    text: @tr("Folders are scanned with their subfolders.");
                     font-size: 13px;
                     color: Theme.text-secondary;
                     horizontal-alignment: center;

@@ -76,6 +76,21 @@ These protect user files; [How it works](docs/how-it-works.md) explains each one
   memory ends the whole process.
 - External tools run through `tools::run` so Stop, Pause, and timeouts apply consistently.
 
+## Translations
+
+The window speaks English and Brazilian Portuguese. Every translation lives in one file,
+`translations/pt_BR/LC_MESSAGES/mediaopti.po`: Slint bundles it into the exe for the `.slint`
+texts, and `src/i18n.rs` reads the same file for the texts the Rust side shows.
+
+- A visible text in a `.slint` file is written `@tr("...")`; one set from Rust goes through
+  `i18n::tr("...")`, or `i18n::trf("... {} ...", &[&value])` when it carries values.
+- Its translation is an entry without context in the `.po` file. The test
+  `every_marked_text_is_translated` fails when one is missing.
+- Activity-log lines are translated only for display, from entries with `msgctxt "log"`: `{}`
+  is copied, `{t}` is translated again (a reason after "Failed on x:"). The log files stay in
+  English. `MEDIAOPTI_I18N_SAMPLE=<log> cargo test log_sample -- --ignored --nocapture` lists
+  the lines of a real log that are left in English.
+
 ## Releases
 
 `scripts/release.ps1 -Version X.Y.Z -Notes notes.md` checks the working tree and tool versions,

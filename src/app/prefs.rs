@@ -102,6 +102,8 @@ pub(super) struct Prefs {
     pub(super) fix_ext: u32,
     /// The side navigation shows only icons.
     pub(super) nav_compact: bool,
+    /// The window's language (`i18n::Lang::code`); empty: follow Windows until one is chosen.
+    pub(super) language: String,
     /// Advanced: GPU decoding allowed.
     pub(super) gpu_decoding: bool,
     /// Advanced: the maximum-effort parts in use (`image::Max` field names). Saved only when
@@ -140,6 +142,7 @@ impl Default for Prefs {
             temp_dir: String::new(),
             fix_ext: 0,
             nav_compact: false,
+            language: String::new(),
             gpu_decoding: true,
             version: PREFS_VERSION,
             max_parts: crate::image::Max::chosen().names().into_iter().map(String::from).collect(),
@@ -252,6 +255,7 @@ impl Prefs {
             temp_dir: w.get_temp_dir().into(),
             fix_ext: FIX_EXT[pick(w.get_fix_ext_index(), FIX_EXT.len())].0,
             nav_compact: w.get_nav_compact(),
+            language: w.get_language_code().into(),
             gpu_decoding: w.get_gpu_decoding(),
             max_parts: w.get_adv_parts().iter().filter(|p| p.on).map(|p| p.name.to_string()).collect(),
             drop_data: w.get_drop_data(),
@@ -285,6 +289,9 @@ impl Prefs {
         w.set_temp_dir(self.temp_dir.as_str().into());
         w.set_fix_ext_index(position(FIX_EXT, &self.fix_ext, &d.fix_ext));
         w.set_nav_compact(self.nav_compact);
+        w.set_language_code(self.language.as_str().into());
+        let lang = self.lang();
+        w.set_language_index(i18n::Lang::ALL.iter().position(|l| *l == lang).unwrap_or(0) as i32);
         w.set_gpu_decoding(self.gpu_decoding);
         w.set_drop_data(self.drop_data);
         w.set_strip(self.strip);
@@ -293,8 +300,8 @@ impl Prefs {
             .iter()
             .map(|(name, label, detail)| AdvPart {
                 name: (*name).into(),
-                label: (*label).into(),
-                detail: (*detail).into(),
+                label: i18n::tr(label).into(),
+                detail: i18n::tr(detail).into(),
                 on: self.max_parts.iter().any(|p| p == name),
             })
             .collect();
@@ -378,10 +385,36 @@ impl Prefs {
     }
 }
 
+/// A setting's choices as the window lists them, in the current language.
 pub(super) fn labels<K>(choices: &[(K, &str)]) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
-        choices.iter().map(|(_, l)| SharedString::from(*l)).collect::<Vec<_>>(),
+        choices.iter().map(|(_, l)| SharedString::from(i18n::tr(l))).collect::<Vec<_>>(),
     ))
+}
+
+impl Prefs {
+    /// The language to show: the saved one, else the one Windows shows.
+    pub(super) fn lang(&self) -> i18n::Lang {
+        i18n::Lang::from_code(&self.language).unwrap_or_else(i18n::system)
+    }
+}
+
+/// Fills every list of choices in the current language (at start and after a switch).
+pub(super) fn set_choice_labels(w: &AppWindow) {
+    w.set_language_options(ModelRc::new(VecModel::from(
+        i18n::Lang::ALL.iter().map(|l| SharedString::from(l.name())).collect::<Vec<_>>(),
+    )));
+    w.set_encoder_options(labels(ENCODERS));
+    w.set_jobs_options(labels(JOBS));
+    w.set_quality_options(labels(QUALITY));
+    w.set_speed_options(labels(SPEEDS));
+    w.set_originals_options(labels(ORIGINALS));
+    w.set_gifs_options(labels(GIFS));
+    w.set_check_options(labels(QUALITY_CHECK));
+    w.set_images_options(labels(IMAGES));
+    w.set_pdf_options(labels(PDFS));
+    w.set_fix_ext_options(labels(FIX_EXT));
+    w.set_audio_options(labels(AUDIO));
 }
 
 #[cfg(test)]

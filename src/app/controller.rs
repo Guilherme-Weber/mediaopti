@@ -61,6 +61,8 @@ pub(super) struct Controller {
     pub(super) inbox: Arc<Inbox>,
     pub(super) state: StateDto,
     pub(super) log_model: Rc<VecModel<LogLine>>,
+    /// The lines of `log_model` as the engine wrote them (English), for a language switch.
+    pub(super) log_source: std::collections::VecDeque<String>,
     pub(super) worker_model: Rc<VecModel<WorkerRow>>,
     pub(super) files_left: Rc<VecModel<FileRow>>,
     pub(super) files_right: Rc<VecModel<FileRow>>,
@@ -166,7 +168,7 @@ pub(super) fn format_eta(elapsed: std::time::Duration, fraction: f64) -> Option<
 
 /// "1 video" / "3 videos"
 pub(super) fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{} {}", group_thousands(n), if n == 1 { one } else { many })
+    format!("{} {}", group_thousands(n), i18n::tr(if n == 1 { one } else { many }))
 }
 
 impl Controller {
@@ -176,6 +178,10 @@ impl Controller {
         let logs = std::mem::take(&mut *self.inbox.logs.lock().unwrap_or_else(PoisonError::into_inner));
 
         if !logs.is_empty() {
+            // The English lines are kept so a language switch can show them again.
+            self.log_source.extend(logs.iter().cloned());
+            let over = self.log_source.len().saturating_sub(MAX_LOG_LINES);
+            self.log_source.drain(..over);
             append_log(&self.log_model, logs);
 
             self.log_revision += 1;
@@ -187,7 +193,16 @@ impl Controller {
     }
 
     pub(super) fn clear_log(&mut self) {
+        self.log_source.clear();
         self.log_model.set_vec(Vec::new());
+        self.render();
+    }
+
+    /// After a language switch: the log and every text the Rust side sets, shown again.
+    pub(super) fn relanguage(&mut self) {
+        let lines: Vec<LogLine> = self.log_source.iter().cloned().map(LogLine::from).collect();
+        self.log_model.set_vec(lines);
+        self.queue_shown = None;
         self.render();
     }
 
@@ -200,7 +215,7 @@ impl Controller {
             .iter()
             .zip(s.queue_counts)
             .map(|((label, glyph), (n, bytes))| QueueCount {
-                label: (*label).into(),
+                label: i18n::tr(label).into(),
                 count: group_thousands(n).into(),
                 size: if n == 0 { "—".into() } else { format_bytes(bytes).into() },
                 glyph: (*glyph).into(),
@@ -216,14 +231,14 @@ impl Controller {
         let items = self.engine.queue_preview(QUEUE_LIST_MAX);
         let waiting: usize = s.queue_counts.iter().map(|c| c.0).sum();
         w.set_queue_more(if waiting > items.len() {
-            format!("first {} of {}", group_thousands(items.len()), group_thousands(waiting)).into()
+            i18n::trf("first {} of {}", &[&group_thousands(items.len()), &group_thousands(waiting)]).into()
         } else {
             plural(waiting, "file", "files").into()
         });
         self.queue_model.set_vec(
             items
                 .into_iter()
-                .map(|(name, kind, size)| QueueItem { name: name.into(), kind: kind.into(), size: format_bytes(size).into() })
+                .map(|(name, kind, size)| QueueItem { name: name.into(), kind: i18n::tr(kind).into(), size: format_bytes(size).into() })
                 .collect::<Vec<_>>(),
         );
     }
@@ -249,23 +264,23 @@ impl Controller {
         let empty_folder = s.status == Status::Ready && s.total_files == 0;
         if empty_folder {
             w.set_status("idle".into());
-            w.set_status_label("Nothing to do".into());
+            w.set_status_label(i18n::tr("Nothing to do").into());
         } else {
             w.set_status(status_key(s.status).into());
-            w.set_status_label(status_label(s.status).into());
+            w.set_status_label(i18n::tr(status_label(s.status)).into());
         }
         w.set_has_folder(has_folder);
         w.set_empty_folder(empty_folder);
         w.set_folder_title(match s.dir.as_deref() {
             Some(dir) => folder_name(dir).into(),
-            None => "No folder selected".into(),
+            None => i18n::tr("No folder selected").into(),
         });
         w.set_folder_path(s.dir.as_deref().unwrap_or_default().into());
         w.set_folder_summary(if has_folder || s.status == Status::Scanning {
             file_count_text(s).into()
         } else {
             // The drop zone below says how (drop or click) and that subfolders count.
-            "Choose the folders to optimize.".into()
+            i18n::tr("Choose the folders to optimize.").into()
         });
         w.set_busy(busy);
         w.set_scanning(s.status == Status::Scanning);
@@ -288,13 +303,13 @@ impl Controller {
         let video_stage = processing && (!t.workers.is_empty() || s.type_progress[0].0 < s.type_progress[0].1);
         let none = || (String::from("—"), String::new());
         let speed = if paused {
-            ("Paused".into(), String::new())
+            (i18n::tr("Paused"), String::new())
         } else if video_stage && t.total_fps > 0 {
             (format!("{} fps", t.total_fps), format!("{}x", t.total_speed))
         } else if video_stage {
-            ("Starting…".into(), String::new())
+            (i18n::tr("Starting…"), String::new())
         } else if processing {
-            self.clock.sample_rate(false, s.completed_this_run).map_or_else(none, |rate| (rate, "files/min".into()))
+            self.clock.sample_rate(false, s.completed_this_run).map_or_else(none, |rate| (rate, i18n::tr("files/min")))
         } else {
             none()
         };
@@ -311,7 +326,7 @@ impl Controller {
         };
         let metrics = [
             ("Queued", (group_thousands(s.pending_files), String::new()), "\u{E8FD}"),
-            ("Completed", (group_thousands(s.completed_this_run), format!("of {}", group_thousands(s.run_total))), "\u{E73E}"),
+            ("Completed", (group_thousands(s.completed_this_run), i18n::trf("of {}", &[&group_thousands(s.run_total)])), "\u{E73E}"),
             ("Space saved", (format_saved(s.space_saved_mb), String::new()), "\u{E74E}"),
             ("Speed", speed, "\u{EC4A}"),
             (gpu_label, gpu, "\u{E950}"),
@@ -324,7 +339,7 @@ impl Controller {
                 .map(|(label, (value, detail), glyph)| Metric {
                     // Failed files are the one figure that wants attention.
                     alert: label == "Failed" && s.failed_this_run > 0,
-                    label: label.into(),
+                    label: i18n::tr(label).into(),
                     value: value.into(),
                     detail: detail.into(),
                     glyph: glyph.into(),
@@ -345,16 +360,15 @@ impl Controller {
         w.set_current_file(if processing {
             let elapsed = format_duration(self.clock.elapsed());
             let running: usize = s.type_progress.iter().map(|t| t.2).sum();
-            let files = format!(
-                "All files · {} of {} · {running} running",
-                group_thousands(s.completed_this_run),
-                group_thousands(s.run_total)
+            let files = i18n::trf(
+                "All files · {} of {} · {} running",
+                &[&group_thousands(s.completed_this_run), &group_thousands(s.run_total), &running],
             );
-            let left = format_eta(self.clock.elapsed(), fraction).map_or_default(|eta| format!(" · {eta} left"));
+            let left = format_eta(self.clock.elapsed(), fraction).map_or_default(|eta| i18n::trf(" · {} left", &[&eta]));
             match s.status {
-                Status::Paused => format!("Paused · {files} · {elapsed} elapsed{left}"),
-                Status::Stopping => "Stopping…".to_string(),
-                _ => format!("{files} · {elapsed} elapsed{left}"),
+                Status::Paused => i18n::trf("Paused · {} · {} elapsed{}", &[&files, &elapsed, &left]),
+                Status::Stopping => i18n::tr("Stopping…"),
+                _ => i18n::trf("{} · {} elapsed{}", &[&files, &elapsed, &left]),
             }
             .into()
         } else {
@@ -364,8 +378,8 @@ impl Controller {
         let pct = (fraction * 100.0).round();
         w.set_window_title(match s.status {
             Status::Running => format!("{pct}% · mediaopti"),
-            Status::Paused => format!("Paused {pct}% · mediaopti"),
-            Status::Stopping => "Stopping… · mediaopti".to_string(),
+            Status::Paused => i18n::trf("Paused {}% · mediaopti", &[&pct]),
+            Status::Stopping => i18n::tr("Stopping… · mediaopti"),
             _ => "mediaopti".to_string(),
         }
         .into());
@@ -374,7 +388,7 @@ impl Controller {
         let mut workers: Vec<WorkerRow> = Vec::new();
         if processing {
             let row = |title: String, done: usize, total: usize, meta: String| WorkerRow {
-                title: format!("{title} · {} of {}", group_thousands(done), group_thousands(total)).into(),
+                title: i18n::trf("{} · {} of {}", &[&title, &group_thousands(done), &group_thousands(total)]).into(),
                 meta: meta.into(),
                 progress: if total == 0 { 0.0 } else { done as f32 / total as f32 },
             };
@@ -384,17 +398,17 @@ impl Controller {
                     continue;
                 }
                 let meta = if done >= total {
-                    "done".to_string()
+                    i18n::tr("done")
                 } else if i > 0 && s.cpu_waiting_memory && active == 0 {
-                    "waiting for memory".to_string()
+                    i18n::tr("waiting for memory")
                 } else if active > 0 {
-                    format!("{active} {verb}")
+                    format!("{active} {}", i18n::tr(verb))
                 } else if i > 0 {
-                    "waiting for its turn".to_string()
+                    i18n::tr("waiting for its turn")
                 } else {
                     String::new()
                 };
-                workers.push(row((*name).into(), done, total, meta));
+                workers.push(row(i18n::tr(name), done, total, meta));
             }
         }
         sync_model(&self.worker_model, workers);
@@ -405,15 +419,18 @@ impl Controller {
             for wk in &t.workers {
                 let share = (wk.percent > 0).then(|| wk.percent as f32 / 100.0);
                 let fps = (wk.fps > 0).then(|| format!("{} fps ({}x)", wk.fps, wk.speed));
-                files.push(file_row(&wk.file, &wk.step, share, fps, wk.secs));
+                // Steps can carry numbers ("quality retry +3"): translated as log text.
+                files.push(file_row(&wk.file, &i18n::log_line(&wk.step), share, false, fps, wk.secs));
             }
             for job in &s.cpu_jobs {
-                let (step, share) = match (job.phase, job.parts) {
-                    (Some((phase, _)), Some((done, total))) => (format!("{phase} {done} of {total}"), Some(done as f32 / total.max(1) as f32)),
-                    (Some((phase, share)), None) => (phase.to_string(), share),
-                    (None, _) => ("starting".to_string(), None),
+                let (step, share, parts) = match (job.phase, job.parts) {
+                    (Some((phase, _)), Some((done, total))) => {
+                        (i18n::trf("{} {} of {}", &[&i18n::tr(phase), &done, &total]), Some(done as f32 / total.max(1) as f32), true)
+                    }
+                    (Some((phase, share)), None) => (i18n::tr(phase), share, false),
+                    (None, _) => (i18n::tr("starting"), None, false),
                 };
-                files.push(file_row(&job.name, &step, share, None, job.secs));
+                files.push(file_row(&job.name, &step, share, parts, None, job.secs));
             }
         }
         // The first half on the left, the rest on the right: each column reads top to bottom,
@@ -453,9 +470,9 @@ impl Controller {
 /// One file's line: its name, its folder shortened, its step ("verifying 45% · 120 fps") and
 /// its time so far; the bar only when the share is known (a step with parts already says
 /// "12 of 150", so no percentage is added).
-pub(super) fn file_row(path: &str, step: &str, share: Option<f32>, extra: Option<String>, secs: u64) -> FileRow {
+pub(super) fn file_row(path: &str, step: &str, share: Option<f32>, parts: bool, extra: Option<String>, secs: u64) -> FileRow {
     let mut step = step.to_string();
-    if let Some(f) = share.filter(|_| !step.contains(" of ")) {
+    if let Some(f) = share.filter(|_| !parts) {
         step += &format!(" {:.0}%", f * 100.0);
     }
     if let Some(part) = extra {
@@ -497,13 +514,13 @@ pub(super) fn cpu_jobs_metric(s: &StateDto, slots: usize) -> (String, String) {
     let running = s.cpu_jobs.len();
     let waiting_gate = s.cpu_jobs.iter().filter(|j| j.phase.is_some_and(|(p, _)| p == "waiting for memory")).count();
     let detail = if s.cpu_waiting_memory {
-        format!("of {slots} · memory limit")
+        i18n::trf("of {} · memory limit", &[&slots])
     } else if let Some((limit, stage)) = crate::engine::active_stage_limit(&s.type_progress, slots).filter(|&(l, _)| running <= l) {
-        format!("of {limit} ({stage})")
+        i18n::trf("of {} ({})", &[&limit, &i18n::tr(stage)])
     } else if waiting_gate > 0 {
-        format!("of {slots} · {waiting_gate} waiting")
+        i18n::trf("of {} · {} waiting", &[&slots, &waiting_gate])
     } else {
-        format!("of {slots} slots")
+        i18n::trf("of {} slots", &[&slots])
     };
     (group_thousands(running), detail)
 }
@@ -550,11 +567,12 @@ impl From<String> for LogLine {
         if let Some(rest) = line.strip_prefix('[') {
             if let Some((time, text)) = rest.split_once("] ") {
                 if time.len() <= 8 && time.bytes().all(|b| b.is_ascii_digit() || b == b':') {
-                    return LogLine { time: time.into(), tone: log_tone(text).into(), text: text.into() };
+                    // The tone reads the engine's English wording; the text is shown translated.
+                    return LogLine { time: time.into(), tone: log_tone(text).into(), text: i18n::log_line(text).into() };
                 }
             }
         }
-        LogLine { time: SharedString::new(), tone: log_tone(&line).into(), text: line.into() }
+        LogLine { time: SharedString::new(), tone: log_tone(&line).into(), text: i18n::log_line(&line).into() }
     }
 }
 
@@ -630,6 +648,10 @@ pub(super) fn format_mb(value: f64) -> String {
 
 /// Bytes as "38 B", "812 KB", "45.2 MB", "1.3 GB".
 pub(super) fn format_bytes(b: u64) -> String {
+    local_decimals(format_bytes_en(b))
+}
+
+fn format_bytes_en(b: u64) -> String {
     if b >= 1024 * 1024 * 1024 {
         format!("{:.1} GB", b as f64 / (1024.0 * 1024.0 * 1024.0))
     } else if b >= 1024 * 1024 {
@@ -646,6 +668,10 @@ pub(super) const QUEUE_LIST_MAX: usize = 5000;
 
 /// Space saved: B below 1 KB, KB below 1 MB, MB below 1 GB, otherwise GB with one decimal.
 pub(super) fn format_saved(mb: f64) -> String {
+    local_decimals(format_saved_en(mb))
+}
+
+fn format_saved_en(mb: f64) -> String {
     if mb <= 0.0 {
         "0 MB".into()
     } else if mb >= 1024.0 {
@@ -664,42 +690,48 @@ pub(super) fn format_saved(mb: f64) -> String {
 
 pub(super) fn file_count_text(s: &StateDto) -> String {
     if s.status == Status::Scanning {
-        return format!("Scanning… {} found so far", plural(s.scan_found, "media file", "media files"));
+        return i18n::trf("Scanning… {} found so far", &[&plural(s.scan_found, "media file", "media files")]);
     }
     if s.total_files == 0 {
-        return "No videos or images in this folder or its subfolders. Choose another folder.".into();
+        return i18n::tr("No videos or images in this folder or its subfolders. Choose another folder.");
     }
     let mut parts = vec![
         plural(s.total_files, "file found", "files found"),
-        format!("{} ready", group_thousands(s.pending_files)),
+        i18n::trf("{} ready", &[&group_thousands(s.pending_files)]),
     ];
     if s.skipped_known > 0 {
-        parts.push(format!("{} already processed", group_thousands(s.skipped_known)));
+        parts.push(i18n::trf("{} already processed", &[&group_thousands(s.skipped_known)]));
     }
     if s.skipped_small_gifs > 0 {
-        parts.push(format!("{} kept as GIF", plural(s.skipped_small_gifs, "GIF", "GIFs")));
+        parts.push(i18n::trf("{} kept as GIF", &[&plural(s.skipped_small_gifs, "GIF", "GIFs")]));
     }
     if s.skipped_generated > 0 {
-        parts.push(format!("{} ignored", group_thousands(s.skipped_generated)));
+        parts.push(i18n::trf("{} ignored", &[&group_thousands(s.skipped_generated)]));
     }
     parts.join(" · ")
 }
 
 pub(super) fn history_text(count: usize) -> String {
-    format!("{} remembered", plural(count, "processed file is", "processed files are"))
+    i18n::trf("{} remembered", &[&plural(count, "processed file is", "processed files are")])
 }
 
-/// 337426 -> "337,426"
+/// 337426 -> "337,426" ("337.426" in Portuguese)
 pub(super) fn group_thousands(n: usize) -> String {
     let digits = n.to_string();
+    let sep = if i18n::current() == i18n::Lang::PtBr { '.' } else { ',' };
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
+            out.push(sep);
         }
         out.push(c);
     }
     out
+}
+
+/// "45.2 MB" -> "45,2 MB" in Portuguese (the decimal comma).
+pub(super) fn local_decimals(s: String) -> String {
+    if i18n::current() == i18n::Lang::PtBr { s.replace('.', ",") } else { s }
 }
 
 /// Last path component ("D:\\Videos\\Trip" -> "Trip"); a drive root stays as it is.
@@ -711,13 +743,13 @@ pub(super) fn folder_name(dir: &str) -> String {
 
 pub(super) fn idle_file_text(s: &StateDto) -> String {
     match s.status {
-        Status::Done if s.run_total > 0 => format!(
+        Status::Done if s.run_total > 0 => i18n::trf(
             "Batch complete · {} made smaller · {} kept · {} skipped · {} failed",
-            s.compressed_this_run, s.kept_this_run, s.skipped_this_run, s.failed_this_run
+            &[&s.compressed_this_run, &s.kept_this_run, &s.skipped_this_run, &s.failed_this_run],
         ),
-        Status::Done => "Batch complete".into(),
-        Status::Ready if s.pending_files > 0 => "Ready to process".into(),
-        Status::Error => "Check the activity log".into(),
-        _ => "No active file".into(),
+        Status::Done => i18n::tr("Batch complete"),
+        Status::Ready if s.pending_files > 0 => i18n::tr("Ready to process"),
+        Status::Error => i18n::tr("Check the activity log"),
+        _ => i18n::tr("No active file"),
     }
 }

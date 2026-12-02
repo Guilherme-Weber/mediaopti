@@ -5,6 +5,7 @@
 
 use crate::args::{Conversions, ImageMode, Options, Originals, ALLOWED_GIF_MIN_MB, ALLOWED_VMAF_FLOOR, NO_GIFS};
 use crate::engine::{Engine, StateDto, Status, Ui};
+use crate::i18n;
 use crate::system;
 use crate::taskbar::{Taskbar, TaskbarProgress};
 
@@ -105,22 +106,14 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
 
     // Settings
     let prefs_path = data_dir.join("ui-settings.json");
-    window.set_encoder_options(labels(ENCODERS));
-    window.set_jobs_options(labels(JOBS));
-    window.set_quality_options(labels(QUALITY));
-    window.set_speed_options(labels(SPEEDS));
-    window.set_originals_options(labels(ORIGINALS));
-    window.set_gifs_options(labels(GIFS));
-    window.set_check_options(labels(QUALITY_CHECK));
-    window.set_images_options(labels(IMAGES));
-    window.set_pdf_options(labels(PDFS));
-    window.set_fix_ext_options(labels(FIX_EXT));
     window.set_system_temp(std::env::temp_dir().to_string_lossy().trim_end_matches('\\').into());
-    window.set_audio_options(labels(AUDIO));
     let (prefs, prefs_problem) = Prefs::load(&prefs_path);
     if let Some(problem) = prefs_problem {
         engine.log(problem);
     }
+    // The language first: the lists of choices and every text below follow it.
+    i18n::set(prefs.lang());
+    set_choice_labels(&window);
     prefs.apply_to_window(&window);
     engine.apply_options(prefs.to_options());
 
@@ -142,7 +135,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
     // About page.
     window.set_app_version(env!("CARGO_PKG_VERSION").into());
     let (found, missing) = engine.tool_lists();
-    window.set_tools_found(if found.is_empty() { "none".into() } else { found.join(", ").into() });
+    window.set_tools_found(if found.is_empty() { i18n::tr("none").into() } else { found.join(", ").into() });
     window.set_tools_missing(missing.join(", ").into());
     window.set_data_dir(data_dir.to_string_lossy().as_ref().into());
 
@@ -249,7 +242,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         let scratch = data_dir.to_path_buf();
         window.on_check_update(move || {
             if let Some(w) = weak.upgrade() {
-                w.set_update_text("Checking for updates…".into());
+                w.set_update_text(i18n::tr("Checking for updates…").into());
             }
             spawn_update_check(&engine, weak.clone(), scratch.clone());
         });
@@ -274,6 +267,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             inbox,
             state: engine.snapshot(),
             log_model,
+            log_source: std::collections::VecDeque::new(),
             worker_model,
             files_left,
             files_right,
@@ -295,7 +289,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             let handle = w.window().window_handle();
             // Several folders can be picked at once (Ctrl or Shift + click).
             let picked = rfd::FileDialog::new()
-                .set_title("Choose one or more folders (Ctrl + click for several)")
+                .set_title(i18n::tr("Choose one or more folders (Ctrl + click for several)"))
                 .set_parent(&handle)
                 .pick_folders()
                 .unwrap_or_default();
@@ -323,17 +317,15 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             // A whole drive holds program and game files: ask first.
             if let Some(root) = engine.loaded_drive_root() {
                 pending.set(ConfirmAction::StartWholeDrive);
-                w.set_confirm_title("Process a whole drive?".into());
+                w.set_confirm_title(i18n::tr("Process a whole drive?").into());
                 w.set_confirm_text(
-                    format!(
-                        "{} is the root of a drive. Every media file on it would be processed, including program and game \
-                         files that rely on their exact names (a .bik or .webm made into .mp4 stops working). \
-                         Choose the folders of your library instead unless this is what you want.",
-                        root.display()
+                    i18n::trf(
+                        "{} is the root of a drive. Every media file on it would be processed, including program and game files that rely on their exact names (a .bik or .webm made into .mp4 stops working). Choose the folders of your library instead unless this is what you want.",
+                        &[&root.display()],
                     )
                     .into(),
                 );
-                w.set_confirm_yes("Process the whole drive".into());
+                w.set_confirm_yes(i18n::tr("Process the whole drive").into());
                 w.set_confirm_open(true);
                 return;
             }
@@ -361,13 +353,12 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         window.on_forget_history(move || {
             let Some(w) = weak.upgrade() else { return };
             pending.set(ConfirmAction::ForgetHistory);
-            w.set_confirm_title("Forget the processed history?".into());
+            w.set_confirm_title(i18n::tr("Forget the processed history?").into());
             w.set_confirm_text(
-                "Every file will be processed again at the next run, as if it were new. Nothing changes on disk now. \
-                 Videos and lossy pictures already made smaller would be compressed again on top of the previous pass."
+                i18n::tr("Every file will be processed again at the next run, as if it were new. Nothing changes on disk now. Videos and lossy pictures already made smaller would be compressed again on top of the previous pass.")
                     .into(),
             );
-            w.set_confirm_yes("Forget history".into());
+            w.set_confirm_yes(i18n::tr("Forget history").into());
             w.set_confirm_open(true);
         });
         window.on_confirm_accepted(move || match pending_confirm.get() {
@@ -410,10 +401,28 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             // The layout of the window isn't a setting, and Advanced options have their own
             // Restore: both stay as they are.
             let current = Prefs::from_window(&w);
-            let prefs = Prefs { nav_compact: current.nav_compact, gpu_decoding: current.gpu_decoding, max_parts: current.max_parts, drop_data: current.drop_data, strip: current.strip, redo_stripped: current.redo_stripped, ..Prefs::default() };
+            let prefs = Prefs { nav_compact: current.nav_compact, language: current.language, gpu_decoding: current.gpu_decoding, max_parts: current.max_parts, drop_data: current.drop_data, strip: current.strip, redo_stripped: current.redo_stripped, ..Prefs::default() };
             prefs.apply_to_window(&w);
             prefs.save(&prefs_path);
             engine.apply_options_in_background(prefs.to_options());
+        });
+    }
+    {
+        // The window's language: lists of choices, Rust-side texts, the activity log shown
+        // and the .slint texts switch at once; the choice is saved.
+        let weak = window.as_weak();
+        let prefs_path = prefs_path.clone();
+        window.on_language_changed(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let lang = i18n::Lang::ALL.get(w.get_language_index().max(0) as usize).copied().unwrap_or(i18n::Lang::En);
+            i18n::set(lang);
+            w.set_language_code(lang.code().into());
+            set_choice_labels(&w);
+            // Shown again for the Advanced page's own texts; the values don't change.
+            let prefs = Prefs::from_window(&w);
+            prefs.apply_to_window(&w);
+            prefs.save(&prefs_path);
+            with_controller(Controller::relanguage);
         });
     }
     {
@@ -459,7 +468,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
                 let Some(w) = weak.upgrade() else { return };
                 let handle = w.window().window_handle();
                 let Some(dir) = rfd::FileDialog::new()
-                    .set_title("Choose the folder for temporary files")
+                    .set_title(i18n::tr("Choose the folder for temporary files"))
                     .set_parent(&handle)
                     .pick_folder()
                 else {
@@ -475,7 +484,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             let Some(w) = weak.upgrade() else { return };
             let handle = w.window().window_handle();
             let Some(dir) = rfd::FileDialog::new()
-                .set_title("Choose the folder for replaced originals")
+                .set_title(i18n::tr("Choose the folder for replaced originals"))
                 .set_parent(&handle)
                 .pick_folder()
             else {
@@ -638,13 +647,13 @@ fn tool_info(engine: &Arc<Engine>, weak: &slint::Weak<AppWindow>, force: bool) {
         let Some(w) = weak.upgrade() else { return };
         let mut model: Vec<ToolRow> = rows
             .into_iter()
-            .map(|(name, version, source)| ToolRow { name: name.into(), version: version.into(), source: source.into() })
+            .map(|(name, version, source)| ToolRow { name: name.into(), version: version.into(), source: i18n::tr(&source).into() })
             .collect();
         // Two columns, each read top to bottom (the first half on the left).
         let right = model.split_off(model.len().div_ceil(2));
         w.set_tool_rows(ModelRc::new(VecModel::from(model)));
         w.set_tool_rows_right(ModelRc::new(VecModel::from(right)));
-        w.set_tools_new_text(text.into());
+        w.set_tools_new_text(i18n::log_line(&text).into());
         w.set_tools_new(available);
         w.set_tools_checking(false);
     });
@@ -664,13 +673,13 @@ fn spawn_update_check(engine: &Arc<Engine>, weak: slint::Weak<AppWindow>, scratc
             match result {
                 Ok(Some(release)) => {
                     w.set_update_version(release.version.as_str().into());
-                    w.set_update_text(format!("Version {} is available.", release.version).into());
+                    w.set_update_text(i18n::trf("Version {} is available.", &[&release.version]).into());
                 }
                 Ok(None) => {
                     w.set_update_version(SharedString::new());
-                    w.set_update_text("mediaopti is up to date.".into());
+                    w.set_update_text(i18n::tr("mediaopti is up to date.").into());
                 }
-                Err(why) => w.set_update_text(format!("Could not check for updates: {why}.").into()),
+                Err(why) => w.set_update_text(i18n::trf("Could not check for updates: {}.", &[&why]).into()),
             }
         });
     });
@@ -684,7 +693,7 @@ fn install_update(engine: &Arc<Engine>, weak: &slint::Weak<AppWindow>) {
         return;
     }
     w.set_update_running(true);
-    w.set_update_text(format!("Downloading and installing version {}…", release.version).into());
+    w.set_update_text(i18n::trf("Downloading and installing version {}…", &[&release.version]).into());
     let (engine, weak) = (engine.clone(), weak.clone());
     std::thread::spawn(move || {
         engine.log(format!("Updating to mediaopti {}", release.version));
@@ -697,12 +706,12 @@ fn install_update(engine: &Arc<Engine>, weak: &slint::Weak<AppWindow>) {
             match result {
                 Ok(()) => {
                     crate::update::request_restart();
-                    w.set_update_text("Restarting…".into());
+                    w.set_update_text(i18n::tr("Restarting…").into());
                     let _ = slint::quit_event_loop();
                 }
                 Err(why) => {
                     w.set_update_running(false);
-                    w.set_update_text(format!("The update failed: {why}. Nothing was changed.").into());
+                    w.set_update_text(i18n::trf("The update failed: {}. Nothing was changed.", &[&why]).into());
                 }
             }
         });
@@ -784,9 +793,9 @@ mod tests {
         for (path, folder, name) in cases {
             assert_eq!(split_display_path(path), (folder.to_string(), name), "{path}");
         }
-        let row = file_row(r"Jogos\Doom\x.cbz", "pictures 3 of 9", Some(0.33), None, 75);
+        let row = file_row(r"Jogos\Doom\x.cbz", "pictures 3 of 9", Some(0.33), true, None, 75);
         assert_eq!((row.name.as_str(), row.folder.as_str(), row.step.as_str(), row.time.as_str()), ("x.cbz", r"Jogos\Doom", "pictures 3 of 9", "1:15"));
-        let row = file_row("v.mp4", "encoding", Some(0.45), Some("120 fps (4.0x)".into()), 12);
+        let row = file_row("v.mp4", "encoding", Some(0.45), false, Some("120 fps (4.0x)".into()), 12);
         assert_eq!((row.step.as_str(), row.time.as_str()), ("encoding 45% · 120 fps (4.0x)", "0:12"));
     }
 

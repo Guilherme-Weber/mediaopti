@@ -555,7 +555,7 @@ export component GroupHeader inherits HorizontalLayout {
     if root.has-switch: VerticalLayout {
         alignment: center;
         Switch {
-            text: root.on ? "On" : "Off";
+            text: root.on ? @tr("On") : @tr("Off");
             enabled: root.enabled;
             checked <=> root.on;
             toggled => { root.toggled(); }

@@ -27,6 +27,7 @@ mod engine;
 mod engine_tests;
 mod format;
 mod history;
+mod i18n;
 mod image;
 mod logfile;
 mod pdf;

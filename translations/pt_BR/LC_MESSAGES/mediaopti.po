@@ -1,0 +1,1334 @@
+# Brazilian Portuguese texts of mediaopti: the window (no context) and the activity log
+# as shown (msgctxt "log"). Source texts are the English ones in the code.
+msgid ""
+msgstr ""
+"Project-Id-Version: mediaopti\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Idle"
+msgstr "Ocioso"
+
+msgid "mediaopti"
+msgstr "mediaopti"
+
+msgid "No folder selected"
+msgstr "Nenhuma pasta escolhida"
+
+msgid "Choose the folders to optimize."
+msgstr "Escolha as pastas a otimizar."
+
+msgid "No active file"
+msgstr "Nenhum arquivo em andamento"
+
+msgid "Checking for updates…"
+msgstr "Procurando atualizações…"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Show names"
+msgstr "Mostrar nomes"
+
+msgid "Hide names"
+msgstr "Ocultar nomes"
+
+msgid "Batch media optimizer"
+msgstr "Otimizador de mídia em lote"
+
+msgid "Queue"
+msgstr "Fila"
+
+msgid "Settings"
+msgstr "Configurações"
+
+msgid "About"
+msgstr "Sobre"
+
+msgid "Change folders"
+msgstr "Trocar pastas"
+
+msgid "Choose folders"
+msgstr "Escolher pastas"
+
+msgid "Clear queue"
+msgstr "Limpar fila"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Resume"
+msgstr "Retomar"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Stop"
+msgstr "Parar"
+
+msgid "Start"
+msgstr "Iniciar"
+
+msgid "In processing order"
+msgstr "Na ordem de processamento"
+
+msgid "Nothing waiting: everything here is processed, or its type is switched off in Settings."
+msgstr "Nada na fila: tudo aqui já foi processado, ou o tipo está desligado em Configurações."
+
+msgid "Progress"
+msgstr "Progresso"
+
+msgid "Activity"
+msgstr "Atividade"
+
+msgid "Open log folder"
+msgstr "Abrir pasta de logs"
+
+msgid "Clear"
+msgstr "Limpar"
+
+msgid "Drop files or folders here, or click to choose"
+msgstr "Solte arquivos ou pastas aqui, ou clique para escolher"
+
+msgid "Videos, images, audio and documents. Folders include their subfolders."
+msgstr "Vídeos, imagens, áudios e documentos. As pastas incluem as subpastas."
+
+msgid "Locked"
+msgstr "Bloqueado"
+
+msgid "Saved automatically"
+msgstr "Salvo automaticamente"
+
+msgid "Restore defaults"
+msgstr "Restaurar padrões"
+
+msgid "Settings can't be changed while folders are being scanned"
+msgstr "As configurações não podem ser alteradas enquanto as pastas são examinadas"
+
+msgid "Settings can't be changed while files are being processed"
+msgstr "As configurações não podem ser alteradas enquanto os arquivos são processados"
+
+msgid "They unlock when the scan finishes."
+msgstr "Elas são liberadas quando o exame termina."
+
+msgid "This includes a paused batch. Stop it to change them; the next Start uses the new settings."
+msgstr "Isso inclui um lote pausado. Pare o lote para alterá-las; o próximo Iniciar usa as novas configurações."
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "The window's language. The log files on disk stay in English."
+msgstr "O idioma da janela. Os arquivos de log no disco continuam em inglês."
+
+msgid "Videos"
+msgstr "Vídeos"
+
+msgid "mp4, mkv, mov, avi, wmv, webm, flv, m4v, mts, m2ts, ts, 3gp, mpg, mpeg, ogv, asf, bik, xmv, pss, animated WebP, and animated GIFs over the size limit"
+msgstr "mp4, mkv, mov, avi, wmv, webm, flv, m4v, mts, m2ts, ts, 3gp, mpg, mpeg, ogv, asf, bik, xmv, pss, WebP animado e GIFs animados acima do limite de tamanho"
+
+msgid "Encoder"
+msgstr "Codificador"
+
+msgid "AV1 makes the smallest files (RTX 40+)."
+msgstr "AV1 gera os menores arquivos (RTX 40 ou mais nova)."
+
+msgid "Parallel jobs"
+msgstr "Tarefas em paralelo"
+
+msgid "Videos encoded at the same time (4 keeps both NVENC units busy)."
+msgstr "Vídeos codificados ao mesmo tempo (4 mantêm as duas unidades NVENC ocupadas)."
+
+msgid "Quality"
+msgstr "Qualidade"
+
+msgid "More detail means less space saved."
+msgstr "Mais detalhe significa menos espaço economizado."
+
+msgid "Encoding speed"
+msgstr "Velocidade de codificação"
+
+msgid "Slower presets compress better."
+msgstr "Presets mais lentos comprimem melhor."
+
+msgid "If not smaller"
+msgstr "Se não ficar menor"
+
+msgid "Retry stronger settings, keeping the measured quality (VMAF) at or above this."
+msgstr "Tenta configurações mais fortes, mantendo a qualidade medida (VMAF) neste valor ou acima."
+
+msgid "Animated GIFs"
+msgstr "GIFs animados"
+
+msgid "Smaller GIFs stay GIFs (optimized as images)."
+msgstr "GIFs menores continuam GIF (otimizados como imagem)."
+
+msgid "Images"
+msgstr "Imagens"
+
+msgid "png, jpg, jpeg, jpe, jfif, gif, bmp, tga"
+msgstr "png, jpg, jpeg, jpe, jfif, gif, bmp, tga"
+
+msgid "Also used for comic pages and audio cover art."
+msgstr "Vale também para páginas de quadrinhos e capas de áudio."
+
+msgid "Wrong extensions"
+msgstr "Extensões erradas"
+
+msgid "A JPEG named .png becomes .jpg (may break saved web pages)."
+msgstr "Um JPEG chamado .png vira .jpg (pode quebrar páginas da web salvas)."
+
+msgid "Audio"
+msgstr "Áudio"
+
+msgid "flac, mp3, ogg, oga, opus, wav, and lossless m4a (ALAC), aiff, ape, wv, tta (AAC .m4a and other lossy files are left alone)"
+msgstr "flac, mp3, ogg, oga, opus, wav e m4a sem perdas (ALAC), aiff, ape, wv, tta (m4a AAC e outros arquivos com perdas não são alterados)"
+
+msgid "Cover art"
+msgstr "Capas"
+
+msgid "Uses the Images level (93 if that is lossless only); the sound never changes."
+msgstr "Usa o nível de Imagens (93 se ele for só sem perdas); o som nunca muda."
+
+msgid "Documents"
+msgstr "Documentos"
+
+msgid "pdf, docx, xlsx, pptx (and docm, xlsm, pptm), odt, ods, odp, odg, epub, cbz, cbr, zip"
+msgstr "pdf, docx, xlsx, pptx (e docm, xlsm, pptm), odt, ods, odp, odg, epub, cbz, cbr, zip"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Text and drawings never change; every page is rendered and compared."
+msgstr "Texto e desenhos nunca mudam; cada página é renderizada e comparada."
+
+msgid "Files"
+msgstr "Arquivos"
+
+msgid "Conversions, replaced originals and work folders"
+msgstr "Conversões, originais substituídos e pastas de trabalho"
+
+msgid "Conversions"
+msgstr "Conversões"
+
+msgid "All"
+msgstr "Todas"
+
+msgid "WAV, AIFF, ALAC, APE, WavPack, TTA → FLAC (when smaller)"
+msgstr "WAV, AIFF, ALAC, APE, WavPack, TTA → FLAC (quando menor)"
+
+msgid "BMP / TGA → PNG"
+msgstr "BMP / TGA → PNG"
+
+msgid "CBR → CBZ"
+msgstr "CBR → CBZ"
+
+msgid "Lossless and verified. The file extension changes."
+msgstr "Sem perdas e verificadas. A extensão do arquivo muda."
+
+msgid "Replaced originals"
+msgstr "Originais substituídos"
+
+msgid "Recycle Bin or backup folder: restorable."
+msgstr "Lixeira ou pasta de backup: dá para restaurar."
+
+msgid "Originals go to "
+msgstr "Os originais vão para "
+
+msgid ", in the same subfolders."
+msgstr ", nas mesmas subpastas."
+
+msgid "Originals go next to the scanned folder, into \"<folder> (originals)\", in the same subfolders."
+msgstr "Os originais vão para ao lado da pasta examinada, em \"<pasta> (originals)\", nas mesmas subpastas."
+
+msgid "Change folder…"
+msgstr "Trocar pasta…"
+
+msgid "Use default"
+msgstr "Usar o padrão"
+
+msgid "Temporary files go to "
+msgstr "Arquivos temporários vão para "
+
+msgid " (a drive short on space uses a hidden folder on the file's own drive)."
+msgstr " (com pouco espaço no disco, usa uma pasta oculta no disco do próprio arquivo)."
+
+msgid "mediaopti "
+msgstr "mediaopti "
+
+msgid "Makes a media library smaller. A file is replaced only when the result is smaller and passes verification (identical pixels or audio, or the chosen quality floor: SSIMULACRA2 ≥ 93 by default, VMAF ≥ 93); dates and attributes are kept."
+msgstr "Deixa uma biblioteca de mídia menor. Um arquivo só é substituído quando o resultado é menor e passa na verificação (pixels ou áudio idênticos, ou o piso de qualidade escolhido: SSIMULACRA2 ≥ 93 por padrão, VMAF ≥ 93); datas e atributos são mantidos."
+
+msgid "Updates"
+msgstr "Atualizações"
+
+msgid "What's new"
+msgstr "Novidades"
+
+msgid "Check again"
+msgstr "Verificar de novo"
+
+msgid "Update and restart"
+msgstr "Atualizar e reiniciar"
+
+msgid "Available when nothing is queued or running."
+msgstr "Disponível quando nada está na fila nem em andamento."
+
+msgid "The new version is downloaded from GitHub, checked against its published checksum and installed in the app's folder; settings and history are kept."
+msgstr "A nova versão é baixada do GitHub, conferida com o checksum publicado e instalada na pasta do app; configurações e histórico são mantidos."
+
+msgid "Tools"
+msgstr "Ferramentas"
+
+msgid "Found: "
+msgstr "Encontradas: "
+
+msgid "Looking for new pingo and beeim versions…"
+msgstr "Procurando novas versões do pingo e do beeim…"
+
+msgid "Install"
+msgstr "Instalar"
+
+msgid "Missing (their steps are skipped): "
+msgstr "Ausentes (as etapas delas são puladas): "
+
+msgid "The included tools are updated with mediaopti's releases, after testing (licences in THIRD-PARTY.txt). pingo and beeim (css-ig.net) are free for private use and are never bundled: the app downloads them and looks for new versions once a week, but installs one only when you click Install. Every result is verified either way. Run scripts\\fetch-tools.ps1 to install missing tools."
+msgstr "As ferramentas incluídas são atualizadas junto com as versões do mediaopti, depois de testadas (licenças em THIRD-PARTY.txt). pingo e beeim (css-ig.net) são gratuitos para uso pessoal e nunca vêm junto: o app os baixa e procura novas versões uma vez por semana, mas só instala quando você clica em Instalar. Todo resultado é verificado do mesmo jeito. Rode scripts\\fetch-tools.ps1 para instalar as ferramentas que faltam."
+
+msgid "Data"
+msgstr "Dados"
+
+msgid "Open folder"
+msgstr "Abrir pasta"
+
+msgid "Open logs"
+msgstr "Abrir logs"
+
+msgid "Settings, the processed history (by location and by content) and the logs are stored there."
+msgstr "Configurações, o histórico de processados (por local e por conteúdo) e os logs ficam guardados ali."
+
+msgid "Forget processed history"
+msgstr "Esquecer o histórico de processados"
+
+msgid "Advanced options"
+msgstr "Opções avançadas"
+
+msgid "‹ About"
+msgstr "‹ Sobre"
+
+msgid "Changed · saved automatically"
+msgstr "Alterado · salvo automaticamente"
+
+msgid "These options can break things"
+msgstr "Estas opções podem causar problemas"
+
+msgid "They exist for testing and troubleshooting. The defaults were measured on real libraries; other values can make runs much slower, gain nothing, or fail on some systems. Results are still verified before any file is replaced. If something goes wrong, use Restore defaults."
+msgstr "Elas existem para testes e diagnóstico. Os padrões foram medidos em bibliotecas reais; outros valores podem deixar as execuções bem mais lentas, não ganhar nada ou falhar em alguns sistemas. Os resultados continuam sendo verificados antes de qualquer arquivo ser substituído. Se algo der errado, use Restaurar padrões."
+
+msgid "GPU decoding"
+msgstr "Decodificação na GPU"
+
+msgid "Decode H.264, HEVC, AV1 and VP9 on the GPU when encoding to AV1 or HEVC (NVENC). The output is identical to CPU decoding; turn it off if the graphics driver misbehaves."
+msgstr "Decodifica H.264, HEVC, AV1 e VP9 na GPU ao codificar para AV1 ou HEVC (NVENC). O resultado é idêntico à decodificação na CPU; desligue se o driver de vídeo se comportar mal."
+
+msgid "Remove data tracks"
+msgstr "Remover faixas de dados"
+
+msgid "Videos with a data track no container can carry over (GoPro telemetry, iPhone metadata) are left as they are. On, they are optimized and lose that track: GPS, sensor and camera data in it is gone. QuickTime VR panoramas and Dolby Vision are always left alone."
+msgstr "Vídeos com uma faixa de dados que nenhum contêiner consegue levar adiante (telemetria da GoPro, metadados do iPhone) ficam como estão. Ligado, eles são otimizados e perdem essa faixa: os dados de GPS, sensores e câmera nela somem. Panoramas QuickTime VR e Dolby Vision nunca são alterados."
+
+msgid "Remove metadata"
+msgstr "Remover metadados"
+
+msgid "Removes EXIF (camera, date, GPS), comments and text from PNG, JPEG and GIF (also inside comics, Office and EPUB files) and the empty padding in FLAC and MP3 tags. Colour profiles and rotation are always kept, and so are audio tags."
+msgstr "Remove EXIF (câmera, data, GPS), comentários e textos de PNG, JPEG e GIF (também dentro de quadrinhos, arquivos do Office e EPUB) e o preenchimento vazio das tags de FLAC e MP3. Perfis de cor e rotação são sempre mantidos, assim como as tags de áudio."
+
+msgid "Also redo files already processed without it (they are read and optimized again)"
+msgstr "Refazer também os arquivos já processados sem isso (eles são lidos e otimizados de novo)"
+
+msgid "Maximum-effort parts"
+msgstr "Partes do esforço máximo"
+
+msgid "Extra optimizer steps for images, audio and PDFs. Each was measured alone; only the default one paid off. Files already in the processed history are not redone when these change."
+msgstr "Etapas extras de otimização para imagens, áudio e PDFs. Cada uma foi medida isoladamente; só a padrão compensou. Arquivos que já estão no histórico de processados não são refeitos quando elas mudam."
+
+msgid "Drop to add them to the running queue"
+msgstr "Solte para adicionar à fila em andamento"
+
+msgid "Drop to add them to the queue"
+msgstr "Solte para adicionar à fila"
+
+msgid "Folders are scanned with their subfolders."
+msgstr "As pastas são examinadas com as subpastas."
+
+msgid "On"
+msgstr "Ligado"
+
+msgid "Off"
+msgstr "Desligado"
+
+msgid "none"
+msgstr "nenhuma"
+
+msgid "Choose one or more folders (Ctrl + click for several)"
+msgstr "Escolha uma ou mais pastas (Ctrl + clique para várias)"
+
+msgid "Process a whole drive?"
+msgstr "Processar um disco inteiro?"
+
+msgid "Process the whole drive"
+msgstr "Processar o disco inteiro"
+
+msgid "Forget the processed history?"
+msgstr "Esquecer o histórico de processados?"
+
+msgid "Every file will be processed again at the next run, as if it were new. Nothing changes on disk now. Videos and lossy pictures already made smaller would be compressed again on top of the previous pass."
+msgstr "Todos os arquivos serão processados de novo na próxima execução, como se fossem novos. Nada muda no disco agora. Vídeos e imagens com perdas já reduzidos seriam comprimidos de novo sobre a passada anterior."
+
+msgid "Forget history"
+msgstr "Esquecer histórico"
+
+msgid "Choose the folder for temporary files"
+msgstr "Escolha a pasta para arquivos temporários"
+
+msgid "Choose the folder for replaced originals"
+msgstr "Escolha a pasta para os originais substituídos"
+
+msgid "Version {} is available."
+msgstr "A versão {} está disponível."
+
+msgid "mediaopti is up to date."
+msgstr "O mediaopti está atualizado."
+
+msgid "Could not check for updates: {}."
+msgstr "Não foi possível procurar atualizações: {}."
+
+msgid "Downloading and installing version {}…"
+msgstr "Baixando e instalando a versão {}…"
+
+msgid "Restarting…"
+msgstr "Reiniciando…"
+
+msgid "The update failed: {}. Nothing was changed."
+msgstr "A atualização falhou: {}. Nada foi alterado."
+
+msgid "first {} of {}"
+msgstr "primeiros {} de {}"
+
+msgid "Nothing to do"
+msgstr "Nada a fazer"
+
+msgid "Paused"
+msgstr "Pausado"
+
+msgid "Starting…"
+msgstr "Iniciando…"
+
+msgid "files/min"
+msgstr "arquivos/min"
+
+msgid "of {}"
+msgstr "de {}"
+
+msgid " · {} left"
+msgstr " · faltam {}"
+
+msgid "Paused · {} · {} elapsed{}"
+msgstr "Pausado · {} · {} decorridos{}"
+
+msgid "Stopping…"
+msgstr "Parando…"
+
+msgid "{} · {} elapsed{}"
+msgstr "{} · {} decorridos{}"
+
+msgid "Paused {}% · mediaopti"
+msgstr "Pausado {}% · mediaopti"
+
+msgid "Stopping… · mediaopti"
+msgstr "Parando… · mediaopti"
+
+msgid "{} · {} of {}"
+msgstr "{} · {} de {}"
+
+msgid "done"
+msgstr "concluído"
+
+msgid "waiting for memory"
+msgstr "aguardando memória"
+
+msgid "waiting for its turn"
+msgstr "aguardando a vez"
+
+msgid "{} {} of {}"
+msgstr "{} {} de {}"
+
+msgid "starting"
+msgstr "iniciando"
+
+msgid "of {} · memory limit"
+msgstr "de {} · limite de memória"
+
+msgid "of {} ({})"
+msgstr "de {} ({})"
+
+msgid "of {} · {} waiting"
+msgstr "de {} · {} aguardando"
+
+msgid "of {} slots"
+msgstr "de {} vagas"
+
+msgid "Scanning… {} found so far"
+msgstr "Examinando… {} encontrados até agora"
+
+msgid "No videos or images in this folder or its subfolders. Choose another folder."
+msgstr "Nenhum vídeo ou imagem nesta pasta ou nas subpastas. Escolha outra pasta."
+
+msgid "{} ready"
+msgstr "{} prontos"
+
+msgid "{} already processed"
+msgstr "{} já processados"
+
+msgid "{} kept as GIF"
+msgstr "{} mantidos como GIF"
+
+msgid "{} ignored"
+msgstr "{} ignorados"
+
+msgid "{} remembered"
+msgstr "{} no histórico"
+
+msgid "Batch complete"
+msgstr "Lote concluído"
+
+msgid "Ready to process"
+msgstr "Pronto para processar"
+
+msgid "Check the activity log"
+msgstr "Confira o log de atividade"
+
+msgid "1 (single stream)"
+msgstr "1 (um fluxo)"
+
+msgid "2 streams"
+msgstr "2 fluxos"
+
+msgid "3 streams"
+msgstr "3 fluxos"
+
+msgid "4 streams (fastest)"
+msgstr "4 fluxos (mais rápido)"
+
+msgid "High quality (camera / raw)"
+msgstr "Alta qualidade (câmera / bruto)"
+
+msgid "Balanced (web / re-encode)"
+msgstr "Equilibrada (web / recodificação)"
+
+msgid "Compact (max space saver)"
+msgstr "Compacta (máxima economia)"
+
+msgid "Move to the Recycle Bin"
+msgstr "Mover para a Lixeira"
+
+msgid "Move to a backup folder"
+msgstr "Mover para uma pasta de backup"
+
+msgid "Delete permanently"
+msgstr "Excluir permanentemente"
+
+msgid "Over 1 MB to video"
+msgstr "Acima de 1 MB viram vídeo"
+
+msgid "Over 5 MB to video"
+msgstr "Acima de 5 MB viram vídeo"
+
+msgid "All animated GIFs to video"
+msgstr "Todos os GIFs animados viram vídeo"
+
+msgid "Keep all GIFs as GIF"
+msgstr "Manter todos os GIFs como GIF"
+
+msgid "Visually lossless (SSIMULACRA2 ≥ 93)"
+msgstr "Visualmente sem perdas (SSIMULACRA2 ≥ 93)"
+
+msgid "High quality, smaller (≥ 85)"
+msgstr "Alta qualidade, menor (≥ 85)"
+
+msgid "Smallest, slight banding up close (≥ 80, like Pinga)"
+msgstr "Menor, leve banding de perto (≥ 80, como o Pinga)"
+
+msgid "Lossless only (pixel-identical)"
+msgstr "Só sem perdas (pixels idênticos)"
+
+msgid "Visually lossless images (pages checked)"
+msgstr "Imagens visualmente sem perdas (páginas conferidas)"
+
+msgid "Lossless only"
+msgstr "Só sem perdas"
+
+msgid "Lossy, at the Images quality level"
+msgstr "Com perdas, no nível de qualidade de Imagens"
+
+msgid "Keep file names"
+msgstr "Manter os nomes"
+
+msgid "Rename to the real format"
+msgstr "Renomear para o formato real"
+
+msgid "VMAF 93 (recommended)"
+msgstr "VMAF 93 (recomendado)"
+
+msgid "VMAF 95 (stricter)"
+msgstr "VMAF 95 (mais rigoroso)"
+
+msgid "Off (preset only)"
+msgstr "Desligado (só o preset)"
+
+msgid "AV1 NVENC (10-bit GPU)"
+msgstr "AV1 NVENC (GPU, 10 bits)"
+
+msgid "HEVC NVENC (10-bit GPU)"
+msgstr "HEVC NVENC (GPU, 10 bits)"
+
+msgid "H.264 NVENC (GPU)"
+msgstr "H.264 NVENC (GPU)"
+
+msgid "x264 (CPU)"
+msgstr "x264 (CPU)"
+
+msgid "Slow (NVENC p7, best)"
+msgstr "Lento (NVENC p7, melhor)"
+
+msgid "Medium (NVENC p7)"
+msgstr "Médio (NVENC p7)"
+
+msgid "Very fast (NVENC p5)"
+msgstr "Muito rápido (NVENC p5)"
+
+msgid "PNG: ECT after oxipng"
+msgstr "PNG: ECT depois do oxipng"
+
+msgid "Default. 80 real PNGs: -2.57% -> -2.87%, for about a quarter more time."
+msgstr "Padrão. 80 PNGs reais: -2,57% -> -2,87%, com cerca de um quarto a mais de tempo."
+
+msgid "PNG: oxipng -o max instead of -o 4"
+msgstr "PNG: oxipng -o max em vez de -o 4"
+
+msgid "+0.03 points for +77% time."
+msgstr "+0,03 ponto por +77% de tempo."
+
+msgid "PNG (lossy): pingo -quality as a third method"
+msgstr "PNG (com perdas): pingo -quality como terceiro método"
+
+msgid "No gain measured."
+msgstr "Nenhum ganho medido."
+
+msgid "JPEG: ECT -9 instead of -4"
+msgstr "JPEG: ECT -9 em vez de -4"
+
+msgid "No gain measured on 80 real JPEGs."
+msgstr "Nenhum ganho medido em 80 JPEGs reais."
+
+msgid "JPEG: pingo -s4 after ECT"
+msgstr "JPEG: pingo -s4 depois do ECT"
+
+msgid "JPEG (lossy): also JPEGs saved below quality 90"
+msgstr "JPEG (com perdas): também JPEGs salvos abaixo da qualidade 90"
+
+msgid "JPEG (lossy): search from quality 50 instead of 84"
+msgstr "JPEG (com perdas): buscar a partir da qualidade 50 em vez de 84"
+
+msgid "No gain measured; +65% time."
+msgstr "Nenhum ganho medido; +65% de tempo."
+
+msgid "FLAC: re-encode files from libFLAC 1.4+ too"
+msgstr "FLAC: recodificar também arquivos do libFLAC 1.4+"
+
+msgid "-0.11%: under the replace threshold for almost every file."
+msgstr "-0,11%: abaixo do limite de substituição em quase todos os arquivos."
+
+msgid "FLAC: exhaustive model search (-e)"
+msgstr "FLAC: busca exaustiva de modelo (-e)"
+
+msgid "+0.02 points for 8x the time."
+msgstr "+0,02 ponto por 8 vezes o tempo."
+
+msgid "PDF (lossy): re-encode JPEGs whatever their quality"
+msgstr "PDF (com perdas): recodificar JPEGs qualquer que seja a qualidade"
+
+msgid "No gain measured on 21 PDFs."
+msgstr "Nenhum ganho medido em 21 PDFs."
+
+msgid "Scanning"
+msgstr "Examinando"
+
+msgid "Ready"
+msgstr "Pronto"
+
+msgid "Running"
+msgstr "Em andamento"
+
+msgid "Stopping"
+msgstr "Parando"
+
+msgid "Done"
+msgstr "Concluído"
+
+msgid "Needs attention"
+msgstr "Requer atenção"
+
+msgid "Queued"
+msgstr "Na fila"
+
+msgid "Completed"
+msgstr "Concluídos"
+
+msgid "Space saved"
+msgstr "Espaço economizado"
+
+msgid "Speed"
+msgstr "Velocidade"
+
+msgid "NVENC / VRAM"
+msgstr "NVENC / VRAM"
+
+msgid "CPU jobs"
+msgstr "Tarefas na CPU"
+
+msgid "Failed"
+msgstr "Falhas"
+
+msgid "encoding"
+msgstr "codificando"
+
+msgid "running"
+msgstr "em andamento"
+
+msgid "audio"
+msgstr "áudio"
+
+msgid "documents"
+msgstr "documentos"
+
+msgid "file"
+msgstr "arquivo"
+
+msgid "files"
+msgstr "arquivos"
+
+msgid "media file"
+msgstr "arquivo de mídia"
+
+msgid "media files"
+msgstr "arquivos de mídia"
+
+msgid "file found"
+msgstr "arquivo encontrado"
+
+msgid "files found"
+msgstr "arquivos encontrados"
+
+msgid "GIF"
+msgstr "GIF"
+
+msgid "GIFs"
+msgstr "GIFs"
+
+msgid "processed file is"
+msgstr "arquivo processado está"
+
+msgid "processed files are"
+msgstr "arquivos processados estão"
+
+msgid "Video"
+msgstr "Vídeo"
+
+msgid "Document"
+msgstr "Documento"
+
+msgid "Image"
+msgstr "Imagem"
+
+msgid "on this PC"
+msgstr "neste PC"
+
+msgid "downloaded"
+msgstr "baixado"
+
+msgid "included"
+msgstr "incluído"
+
+msgid "checking pages"
+msgstr "conferindo páginas"
+
+msgid "converting"
+msgstr "convertendo"
+
+msgid "cover art"
+msgstr "capa"
+
+msgid "extracting"
+msgstr "extraindo"
+
+msgid "lossless"
+msgstr "sem perdas"
+
+msgid "lossy search"
+msgstr "busca com perdas"
+
+msgid "optimizing"
+msgstr "otimizando"
+
+msgid "pictures"
+msgstr "imagens"
+
+msgid "re-encoding"
+msgstr "recodificando"
+
+msgid "reading"
+msgstr "lendo"
+
+msgid "recompressing zip"
+msgstr "recomprimindo zip"
+
+msgid "rewriting"
+msgstr "reescrevendo"
+
+msgid "verifying"
+msgstr "verificando"
+
+msgctxt "log"
+msgid "[{t}] {t}"
+msgstr "[{t}] {t}"
+
+msgctxt "log"
+msgid "Images"
+msgstr "Imagens"
+
+msgctxt "log"
+msgid "Audio"
+msgstr "Áudio"
+
+msgctxt "log"
+msgid "Documents"
+msgstr "Documentos"
+
+msgctxt "log"
+msgid "Memory"
+msgstr "Memória"
+
+msgctxt "log"
+msgid "Saved {} from {}"
+msgstr "Economizados {} em {}"
+
+msgctxt "log"
+msgid "Saved {} from {} (lossy, SSIMULACRA2 {})"
+msgstr "Economizados {} em {} (com perdas, SSIMULACRA2 {})"
+
+msgctxt "log"
+msgid "Saved {} from {} (lossy)"
+msgstr "Economizados {} em {} (com perdas)"
+
+msgctxt "log"
+msgid "Converted {} to {}, saved {}"
+msgstr "Convertido {} para {}, economizados {}"
+
+msgctxt "log"
+msgid "Converted {} to {}, saved {} (lossy, SSIMULACRA2 {})"
+msgstr "Convertido {} para {}, economizados {} (com perdas, SSIMULACRA2 {})"
+
+msgctxt "log"
+msgid "Kept {} (already optimal)"
+msgstr "Mantido {} (já está no ótimo)"
+
+msgctxt "log"
+msgid "Kept {}: {t}"
+msgstr "Mantido {}: {t}"
+
+msgctxt "log"
+msgid "Skipped {}: {t}"
+msgstr "Pulado {}: {t}"
+
+msgctxt "log"
+msgid "Renamed {} to {} (its real format)"
+msgstr "Renomeado {} para {} (o formato real dele)"
+
+msgctxt "log"
+msgid "Failed on {}: {t}"
+msgstr "Falhou em {}: {t}"
+
+msgctxt "log"
+msgid "{t} (a tool problem, not the file's: tried again next run)"
+msgstr "{t} (problema de ferramenta, não do arquivo: tentado de novo na próxima execução)"
+
+msgctxt "log"
+msgid "{t} (remembered in history, will not retry)"
+msgstr "{t} (registrado no histórico, não será tentado de novo)"
+
+msgctxt "log"
+msgid "not enough memory; left as it was, tried again next run"
+msgstr "memória insuficiente; deixado como estava, tentado de novo na próxima execução"
+
+msgctxt "log"
+msgid "no free name for the converted file"
+msgstr "nenhum nome livre para o arquivo convertido"
+
+msgctxt "log"
+msgid "it has data after the end of the picture (a motion photo, second picture or gain map): kept as it is"
+msgstr "tem dados depois do fim da imagem (foto com movimento, segunda imagem ou gain map): mantido como está"
+
+msgctxt "log"
+msgid "its Samsung trailer could not be set aside: kept as it is"
+msgstr "o trailer Samsung não pôde ser separado: mantido como está"
+
+msgctxt "log"
+msgid "its Samsung trailer could not be put back: kept as it is"
+msgstr "o trailer Samsung não pôde ser recolocado: mantido como está"
+
+msgctxt "log"
+msgid "7-Zip cannot read it"
+msgstr "o 7-Zip não consegue lê-lo"
+
+msgctxt "log"
+msgid "7-Zip could not extract it"
+msgstr "o 7-Zip não conseguiu extraí-lo"
+
+msgctxt "log"
+msgid "7-Zip is missing"
+msgstr "o 7-Zip está ausente"
+
+msgctxt "log"
+msgid "an extracted file does not match its CRC: {}"
+msgstr "um arquivo extraído não confere com o CRC: {}"
+
+msgctxt "log"
+msgid "could not convert it to PNG"
+msgstr "não foi possível convertê-lo para PNG"
+
+msgctxt "log"
+msgid "damaged (qpdf reports problems) and its pages can't be checked: left as it is"
+msgstr "danificado (o qpdf relata problemas) e as páginas não podem ser conferidas: mantido como está"
+
+msgctxt "log"
+msgid "damaged zip"
+msgstr "zip danificado"
+
+msgctxt "log"
+msgid "digitally signed: skipped"
+msgstr "assinado digitalmente: pulado"
+
+msgctxt "log"
+msgid "ect is missing"
+msgstr "o ect está ausente"
+
+msgctxt "log"
+msgid "empty archive (or not one 7-Zip lists)"
+msgstr "arquivo compactado vazio (ou que o 7-Zip não lista)"
+
+msgctxt "log"
+msgid "encrypted: skipped"
+msgstr "criptografado: pulado"
+
+msgctxt "log"
+msgid "non-UTF-8 file name inside the zip: skipped"
+msgstr "nome de arquivo fora do UTF-8 dentro do zip: pulado"
+
+msgctxt "log"
+msgid "not a BMP/TGA image"
+msgstr "não é uma imagem BMP/TGA"
+
+msgctxt "log"
+msgid "not a valid zip"
+msgstr "não é um zip válido"
+
+msgctxt "log"
+msgid "qpdf cannot read it"
+msgstr "o qpdf não consegue lê-lo"
+
+msgctxt "log"
+msgid "qpdf is missing"
+msgstr "o qpdf está ausente"
+
+msgctxt "log"
+msgid "the CBZ did not verify: kept"
+msgstr "o CBZ não passou na verificação: mantido"
+
+msgctxt "log"
+msgid "the PNG is not pixel-identical: kept"
+msgstr "o PNG não tem pixels idênticos: mantido"
+
+msgctxt "log"
+msgid "too large to convert"
+msgstr "grande demais para converter"
+
+msgctxt "log"
+msgid "unsafe path inside the archive: skipped"
+msgstr "caminho inseguro dentro do arquivo compactado: pulado"
+
+msgctxt "log"
+msgid "unsupported zip compression (e.g. LZMA/Deflate64): skipped"
+msgstr "compressão de zip não suportada (ex.: LZMA/Deflate64): pulado"
+
+msgctxt "log"
+msgid "not a PNG"
+msgstr "não é um PNG"
+
+msgctxt "log"
+msgid "not a JPEG"
+msgstr "não é um JPEG"
+
+msgctxt "log"
+msgid "Processing: {}"
+msgstr "Processando: {}"
+
+msgctxt "log"
+msgid "Video was not smaller for {}; kept the original file ({})"
+msgstr "O vídeo não ficou menor para {}; o arquivo original foi mantido ({})"
+
+msgctxt "log"
+msgid "Quality retry for {}: +{} CQ, {} of the original, VMAF {} (worst 5%: {})"
+msgstr "Nova tentativa de qualidade para {}: +{} CQ, {} do original, VMAF {} (pior 5%: {})"
+
+msgctxt "log"
+msgid "{} was {} of the original at the preset; retrying stronger settings with a VMAF {} check"
+msgstr "{} ficou com {} do original no preset; tentando configurações mais fortes com conferência de VMAF {}"
+
+msgctxt "log"
+msgid "{}: +{} CQ gives {} of the original at VMAF {} (worst 5%: {})"
+msgstr "{}: +{} CQ dá {} do original com VMAF {} (pior 5%: {})"
+
+msgctxt "log"
+msgid "Waiting for free memory before starting {} ({} commit, {} RAM, {} GPU free)"
+msgstr "Aguardando memória livre antes de iniciar {} ({} de commit, {} de RAM, {} de GPU livres)"
+
+msgctxt "log"
+msgid "Waiting for free memory before starting {}"
+msgstr "Aguardando memória livre antes de iniciar {}"
+
+msgctxt "log"
+msgid "Memory available again; starting {}"
+msgstr "Memória disponível de novo; iniciando {}"
+
+msgctxt "log"
+msgid "GPU decoding failed on {}; decoding on the CPU instead"
+msgstr "A decodificação na GPU falhou em {}; decodificando na CPU"
+
+msgctxt "log"
+msgid "NVENC hardware limit on {}; falling back to CPU software encoder..."
+msgstr "Limite do hardware NVENC em {}; passando para o codificador de software na CPU..."
+
+msgctxt "log"
+msgid "Hardware pipeline failed on {}; attempting final CPU software fallback..."
+msgstr "O pipeline de hardware falhou em {}; tentando a última alternativa por software na CPU..."
+
+msgctxt "log"
+msgid "Stream copy failed on {}; retrying with AAC audio transcode..."
+msgstr "A cópia de fluxo falhou em {}; tentando de novo com o áudio convertido para AAC..."
+
+msgctxt "log"
+msgid "{} stays a GIF: {} smaller as an image"
+msgstr "{} continua GIF: {} menor como imagem"
+
+msgctxt "log"
+msgid "{} changes frame size mid-stream; encoding again with CPU decoding"
+msgstr "{} muda o tamanho do quadro no meio do vídeo; codificando de novo com decodificação na CPU"
+
+msgctxt "log"
+msgid "ffmpeg did not quit on {}; ending it"
+msgstr "o ffmpeg não encerrou em {}; finalizando"
+
+msgctxt "log"
+msgid "Out of memory starting {} next to {} other job(s); retrying when one finishes"
+msgstr "Sem memória ao iniciar {} junto com {} outra(s) tarefa(s); tentando de novo quando uma terminar"
+
+msgctxt "log"
+msgid "{}: ffmpeg ran out of memory mid-encode; discarding its output"
+msgstr "{}: o ffmpeg ficou sem memória no meio da codificação; descartando o resultado"
+
+msgctxt "log"
+msgid "{}: not enough memory to measure quality; waiting to retry"
+msgstr "{}: memória insuficiente para medir a qualidade; aguardando para tentar de novo"
+
+msgctxt "log"
+msgid "{}: the +{} encode was done before the pause; measuring it"
+msgstr "{}: a codificação +{} foi feita antes da pausa; medindo"
+
+msgctxt "log"
+msgid "{}: the preset encode was done before the pause; continuing with the quality retry"
+msgstr "{}: a codificação no preset foi feita antes da pausa; continuando a nova tentativa de qualidade"
+
+msgctxt "log"
+msgid "{}: {} is the same video and smaller; the original was removed"
+msgstr "{}: {} é o mesmo vídeo e menor; o original foi removido"
+
+msgctxt "log"
+msgid "{}: {} was the same video; it now holds the smaller new version and the original was removed"
+msgstr "{}: {} era o mesmo vídeo; agora guarda a nova versão menor e o original foi removido"
+
+msgctxt "log"
+msgid "{}: its data tracks ({}) are left out (Advanced option)"
+msgstr "{}: as faixas de dados ({}) ficam de fora (opção avançada)"
+
+msgctxt "log"
+msgid "The first encode failed on {}; its audio is lossless, so it is not re-encoded to AAC"
+msgstr "A primeira codificação falhou em {}; o áudio é sem perdas, então não é recodificado para AAC"
+
+msgctxt "log"
+msgid "Stall watchdog triggered on {} ({} without frame progress). Terminating process."
+msgstr "O vigia de travamento disparou em {} ({} sem avanço de quadros). Encerrando o processo."
+
+msgctxt "log"
+msgid "internal error: {}; left as it was (tried again next run)"
+msgstr "erro interno: {}; deixado como estava (tentado de novo na próxima execução)"
+
+msgctxt "log"
+msgid "{} could not be checked (ffmpeg didn't finish in time or couldn't start); left as it was (tried again next run)"
+msgstr "{} não pôde ser conferido (o ffmpeg não terminou a tempo ou não iniciou); deixado como estava (tentado de novo na próxima execução)"
+
+msgctxt "log"
+msgid "corrupt or unreadable, ffmpeg can't decode it ({}); remembered in history (will not retry)"
+msgstr "corrompido ou ilegível, o ffmpeg não consegue decodificá-lo ({}); registrado no histórico (não será tentado de novo)"
+
+msgctxt "log"
+msgid "could not start ffmpeg ({}): {}"
+msgstr "não foi possível iniciar o ffmpeg ({}): {}"
+
+msgctxt "log"
+msgid "not enough memory to encode it (GPU or system); it will be tried again next run"
+msgstr "memória insuficiente para codificá-lo (GPU ou sistema); será tentado de novo na próxima execução"
+
+msgctxt "log"
+msgid "stopped unexpectedly: {}"
+msgstr "parou inesperadamente: {}"
+
+msgctxt "log"
+msgid "encoding"
+msgstr "codificando"
+
+msgctxt "log"
+msgid "encoding on the CPU"
+msgstr "codificando na CPU"
+
+msgctxt "log"
+msgid "encoding, audio as AAC"
+msgstr "codificando, áudio em AAC"
+
+msgctxt "log"
+msgid "measuring quality at +{}"
+msgstr "medindo a qualidade em +{}"
+
+msgctxt "log"
+msgid "optimizing as GIF"
+msgstr "otimizando como GIF"
+
+msgctxt "log"
+msgid "paused"
+msgstr "pausado"
+
+msgctxt "log"
+msgid "quality retry +{}"
+msgstr "nova tentativa de qualidade +{}"
+
+msgctxt "log"
+msgid "waiting for memory"
+msgstr "aguardando memória"
+
+msgctxt "log"
+msgid "waiting to start"
+msgstr "aguardando para começar"
+
+msgctxt "log"
+msgid "Scanning {}"
+msgstr "Examinando {}"
+
+msgctxt "log"
+msgid "Found {} files in {} ({} videos and {} images, audio or documents to process)"
+msgstr "Encontrados {} arquivos em {} ({} vídeos e {} imagens, áudios ou documentos para processar)"
+
+msgctxt "log"
+msgid "Added {} files in {} ({} videos and {} images, audio or documents to process)"
+msgstr "Adicionados {} arquivos em {} ({} vídeos e {} imagens, áudios ou documentos para processar)"
+
+msgctxt "log"
+msgid "{} files are already in the processed history"
+msgstr "{} arquivos já estão no histórico de processados"
+
+msgctxt "log"
+msgid "{} moved, renamed or copied files recognised as already processed"
+msgstr "{} arquivos movidos, renomeados ou copiados reconhecidos como já processados"
+
+msgctxt "log"
+msgid "{} GIF(s) kept as GIF (still, or under the size limit)"
+msgstr "{} GIF(s) mantido(s) como GIF (estáticos ou abaixo do limite de tamanho)"
+
+msgctxt "log"
+msgid "{} empty (0-byte) file(s) left out: nothing to optimize"
+msgstr "{} arquivo(s) vazio(s) (0 byte) deixado(s) de fora: nada a otimizar"
+
+msgctxt "log"
+msgid "{} files or folders could not be read (permissions or broken links) and were skipped"
+msgstr "{} arquivos ou pastas não puderam ser lidos (permissões ou links quebrados) e foram pulados"
+
+msgctxt "log"
+msgid "{} generated or temporary files will be ignored"
+msgstr "{} arquivos gerados ou temporários serão ignorados"
+
+msgctxt "log"
+msgid "Removed {} leftover temporary (.mediaopti) file(s)"
+msgstr "Removido(s) {} arquivo(s) temporário(s) (.mediaopti) que sobraram"
+
+msgctxt "log"
+msgid "Removed {} empty name placeholder(s) left by an interrupted run"
+msgstr "Removido(s) {} marcador(es) de nome vazio(s) deixado(s) por uma execução interrompida"
+
+msgctxt "log"
+msgid "Scan cancelled"
+msgstr "Exame cancelado"
+
+msgctxt "log"
+msgid "No new files to process"
+msgstr "Nenhum arquivo novo para processar"
+
+msgctxt "log"
+msgid "Processing is already running"
+msgstr "O processamento já está em andamento"
+
+msgctxt "log"
+msgid "Select a folder before starting"
+msgstr "Escolha uma pasta antes de iniciar"
+
+msgctxt "log"
+msgid "Queue cleared"
+msgstr "Fila limpa"
+
+msgctxt "log"
+msgid "Processed history cleared"
+msgstr "Histórico de processados apagado"
+
+msgctxt "log"
+msgid "No folder selected"
+msgstr "Nenhuma pasta escolhida"
+
+msgctxt "log"
+msgid "Folder not found: {}"
+msgstr "Pasta não encontrada: {}"
+
+msgctxt "log"
+msgid "Could not scan: {}"
+msgstr "Não foi possível examinar: {}"
+
+msgctxt "log"
+msgid "Nothing to add (the dropped items no longer exist)"
+msgstr "Nada a adicionar (os itens soltos não existem mais)"
+
+msgctxt "log"
+msgid "A scan is running; add the files again when it has finished"
+msgstr "Há um exame em andamento; adicione os arquivos de novo quando ele terminar"
+
+msgctxt "log"
+msgid "Stop processing before choosing another folder"
+msgstr "Pare o processamento antes de escolher outra pasta"
+
+msgctxt "log"
+msgid "Stop processing before clearing processed history"
+msgstr "Pare o processamento antes de apagar o histórico de processados"
+
+msgctxt "log"
+msgid "Stop processing before clearing the queue"
+msgstr "Pare o processamento antes de limpar a fila"
+
+msgctxt "log"
+msgid "Checking {} files by content (same size as a processed one)"
+msgstr "Conferindo {} arquivos pelo conteúdo (mesmo tamanho de um já processado)"
+
+msgctxt "log"
+msgid "Starting {} videos | Encoder: {} | Workers: {} | Base CRF: {} | Preset: {}"
+msgstr "Iniciando {} vídeos | Codificador: {} | Tarefas: {} | CRF base: {} | Preset: {}"
+
+msgctxt "log"
+msgid "Starting {} images and other files | images {}, audio {}"
+msgstr "Iniciando {} imagens e outros arquivos | imagens {}, áudio {}"
+
+msgctxt "log"
+msgid "Done. Made smaller {}, kept as they were {}, skipped for now {}, failed {}. Saved {} MB total"
+msgstr "Concluído. Reduzidos {}, mantidos como estavam {}, pulados por enquanto {}, falhas {}. Total economizado: {} MB"
+
+msgctxt "log"
+msgid "Stopped. Completed {}/{}; saved {} MB"
+msgstr "Parado. Concluídos {}/{}; economizados {} MB"
+
+msgctxt "log"
+msgid "Stopped after an ffmpeg startup error; saved {} MB"
+msgstr "Parado depois de um erro ao iniciar o ffmpeg; economizados {} MB"
+
+msgctxt "log"
+msgid "Images and other files: {} processed, {} made smaller with a lossy pass (scores in their lines)"
+msgstr "Imagens e outros arquivos: {} processados, {} reduzidos com uma passada com perdas (notas nas linhas deles)"
+
+msgctxt "log"
+msgid "CPU work waits for free memory ({} GB available, 2 GB needed per new file)"
+msgstr "O trabalho na CPU aguarda memória livre ({} GB disponíveis, 2 GB necessários por arquivo novo)"
+
+msgctxt "log"
+msgid "Closing once the running jobs have stopped (encoders are asked to quit; this can take a few seconds)"
+msgstr "Fechando quando as tarefas em andamento pararem (os codificadores recebem o pedido de encerrar; pode levar alguns segundos)"
+
+msgctxt "log"
+msgid "Could not install the new tool versions ({})"
+msgstr "Não foi possível instalar as novas versões das ferramentas ({})"
+
+msgctxt "log"
+msgid "Installed the new {} from css-ig.net"
+msgstr "Instalado o novo {} de css-ig.net"
+
+msgctxt "log"
+msgid "Downloaded {} from css-ig.net to {}"
+msgstr "Baixado {} de css-ig.net para {}"
+
+msgctxt "log"
+msgid "Update failed: {}; nothing was changed"
+msgstr "A atualização falhou: {}; nada foi alterado"
+
+msgctxt "log"
+msgid "Updating to mediaopti {}"
+msgstr "Atualizando para o mediaopti {}"
+
+msgctxt "log"
+msgid "mediaopti {} is available (About > Update and restart)"
+msgstr "O mediaopti {} está disponível (Sobre > Atualizar e reiniciar)"
+
+msgctxt "log"
+msgid "{t} (About > Tools > Install)"
+msgstr "{t} (Sobre > Ferramentas > Instalar)"
+
+msgctxt "log"
+msgid "New version available: {}"
+msgstr "Nova versão disponível: {}"
+
+msgctxt "log"
+msgid "pingo and beeim are up to date."
+msgstr "pingo e beeim estão atualizados."
+
+msgctxt "log"
+msgid "Could not look for new pingo and beeim versions ({})."
+msgstr "Não foi possível procurar novas versões do pingo e do beeim ({})."
+
+msgctxt "log"
+msgid "Not started: {} is the root of a drive. Check the queue and click Start to process it"
+msgstr "Não iniciado: {} é a raiz de um disco. Confira a fila e clique em Iniciar para processá-lo"
+
+msgctxt "log"
+msgid "Could not remove temporary file {} ({}: {}); the next scan removes it"
+msgstr "Não foi possível remover o arquivo temporário {} ({}: {}); o próximo exame o remove"
+
+msgctxt "log"
+msgid "Could not save the processed history (tried again at the next save): {}"
+msgstr "Não foi possível salvar o histórico de processados (tentado de novo no próximo salvamento): {}"
+
+msgctxt "log"
+msgid "Some saved settings had unexpected values and are back to their defaults: {}"
+msgstr "Algumas configurações salvas tinham valores inesperados e voltaram ao padrão: {}"

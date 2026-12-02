@@ -35,6 +35,14 @@ page.
 
 Settings are saved as soon as they change. **Restore defaults** resets them.
 
+### Language
+
+The window is in English or Brazilian Portuguese. On the first start it follows the language
+Windows shows; **Language** at the top of Settings changes it at once, also during a run, and
+**Restore defaults** keeps it. The activity log in the window follows it too, but the log files on
+disk stay in English, so `scripts/log-summary.ps1` and [Known failures](known-failures.md) keep
+working with them. A message without a translation is shown in English.
+
 ### Videos
 
 | Setting | Choices (default first) |
