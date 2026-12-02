@@ -1,0 +1,98 @@
+# Contributing
+
+mediaopti is a personal project in a stable state: changes are mostly bug fixes and tool
+updates. Bug reports are the most useful contribution; see [Reporting a problem](#reporting-a-problem).
+
+## Build from source
+
+Requirements:
+
+- Windows 10 or 11, 64-bit (the crate refuses to build elsewhere).
+- [Rust](https://rustup.rs) 1.99 or newer with the MSVC toolchain and Visual Studio C++ build
+  tools.
+- [Scoop](https://scoop.sh) for the open-source media tools.
+- An NVIDIA GPU with NVENC for the video tests.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1   # pinned FFmpeg build into bin/
+powershell -ExecutionPolicy Bypass -File scripts/fetch-tools.ps1    # Scoop tools, cjpegli, OptiVorbis, pingo, beeim
+cargo run
+```
+
+`bin/` is not tracked. The app locates FFmpeg, cjpegli and OptiVorbis in `bin/`, and Scoop tools
+on `PATH`. `scripts/build-jpegli.ps1` builds a newer cjpegli from
+[google/jpegli](https://github.com/google/jpegli) using CMake and Ninja with MinGW-w64 gcc;
+without it, `fetch-tools.ps1` installs the libjxl 0.11.2 build.
+
+## Checks before a change
+
+```powershell
+cargo clippy --all-targets --locked -- -D warnings
+cargo test
+cargo audit
+```
+
+Clippy runs with warnings as errors. Tests that need a missing tool skip themselves and say so;
+set `MEDIAOPTI_REQUIRE_TOOLS=1` to make any skip fail (as `scripts/release.ps1` does). CI runs
+Clippy, `cargo audit`, and the non-GPU tests on every push, and rejects text files containing
+control characters.
+
+The end-to-end tests live in `src/engine_tests/`, grouped by area:
+
+| File | Covers |
+|---|---|
+| `batch.rs` | Whole runs: every file kind, queue stages, dropped files, multiple folders |
+| `control.rs` | Pause and Stop lifecycle; NVENC encoders asked to quit instead of killed |
+| `video.rs` | Preserved tracks, tags, chapters, HDR metadata, quality retries, unfinished probes |
+| `gif.rs` | Animated GIFs as video and static/small GIFs as pictures |
+| `cpu.rs` | Pictures, audio, and documents; quality floors; conversions; name clashes |
+| `safety.rs` | Backup folders, long paths, per-job panic isolation |
+| `real.rs` | Opt-in runs on real files (see below) |
+
+Opt-in tests are marked `#[ignore]` and read their input from environment variables:
+
+```powershell
+cargo test recycles -- --ignored                                    # moves a temp file to the Recycle Bin
+$env:MEDIAOPTI_BENCH_DIR = 'D:\bench'; cargo test --release bench_folder -- --ignored --nocapture
+$env:MEDIAOPTI_REAL_DIR = 'D:\copies'; $env:MEDIAOPTI_REAL_DATA = 'D:\history'
+cargo test --release real_folder_run -- --ignored --nocapture
+```
+
+Run them on copies of files, never on originals. [Benchmarks](docs/benchmarks.md) describes the
+benchmark corpus and how to reproduce its numbers.
+
+## Rules a change must keep
+
+These protect user files; [How it works](docs/how-it-works.md) explains each one.
+
+- A file is replaced only after the result is verified: identical pixels or audio for
+  lossless steps, the quality floor for lossy ones. A tool's exit code is not enough.
+- Temporary files use the names `is_orphan_temp` recognizes (`x.mediaopti.w<n>.<ext>`,
+  `x.mediaopti.i<n>.<ext>`); any other name is either left behind or, worse, could match a
+  user's file during cleanup.
+- An existing file name is never overwritten, and the new version is never deleted once the
+  original has been set aside.
+- Anything new that runs in parallel needs a memory admission check: running out of commit
+  memory ends the whole process.
+- External tools run through `tools::run` so Stop, Pause, and timeouts apply consistently.
+
+## Releases
+
+`scripts/release.ps1 -Version X.Y.Z -Notes notes.md` checks the working tree and tool versions,
+runs Clippy, runs tests with `MEDIAOPTI_REQUIRE_TOOLS=1`, runs `cargo audit`, packages the zip,
+and stops for inspection. Passing `-Publish` also commits, tags, pushes, creates the GitHub
+release, and verifies the uploaded zip digest. The release asset must keep the
+`mediaopti-<version>-win64.zip` name so the updater finds it. Never bundle pingo or beeim;
+their licence forbids redistribution.
+
+## Reporting a problem
+
+Open an [issue](https://github.com/Guilherme-Weber/mediaopti/issues) with the mediaopti
+version (on the **About** page) and the failure lines from the log. To collect them:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/log-summary.ps1 -Failures
+```
+
+Known causes are listed in [Known failures](docs/known-failures.md). Security problems go
+through [SECURITY.md](SECURITY.md) instead.

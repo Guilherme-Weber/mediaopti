@@ -1,111 +1,149 @@
-# mediaopti
+<div align="center">
+  <img src="assets/icon.png" alt="mediaopti icon" width="84" height="84" />
+  <h1>mediaopti</h1>
+  <p><strong>Shrink a media library of a million files without trusting any encoder: every replacement is verified and crash-safe, and the original goes to the Recycle Bin.</strong></p>
 
-A Windows batch optimizer that makes a media library smaller. It scans folders and replaces a file
-only when the new version is smaller **and** passes verification. Dates and attributes are kept,
-and replaced originals go to the Recycle Bin (or a backup folder) by default.
+  <p>
+    <a href="https://github.com/Guilherme-Weber/mediaopti/releases/latest"><img src="https://img.shields.io/github/v/release/Guilherme-Weber/mediaopti?style=flat-square" alt="Latest release" /></a>
+    <a href="https://github.com/Guilherme-Weber/mediaopti/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Guilherme-Weber/mediaopti/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/Guilherme-Weber/mediaopti?style=flat-square" alt="MIT license" /></a>
+    <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square" alt="Windows 10/11 x64" />
+    <img src="https://img.shields.io/badge/rust-1.99%2B-orange?style=flat-square" alt="Rust 1.99+" />
+  </p>
 
-## What it does
+  <p>
+    <strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a>
+  </p>
+</div>
 
-| Type | Formats | Method |
-|---|---|---|
-| Videos | mp4, mkv, mov, avi, wmv, webm, flv, m4v, mts, m2ts, ts, 3gp, mpg, mpeg; GIFs over 1 MB | NVENC AV1/HEVC/H.264 or x264. If the preset isn't smaller, stronger settings are retried while VMAF stays ≥ 93. Audio tracks, subtitles, attachments, cover pictures, chapters, tags (recording date, place, camera) and HDR10 metadata are kept (MKV when MP4 can't hold them); PCM audio becomes FLAC. |
-| Images | png, jpg, gif, bmp, tga | beeim/pingo, oxipng, ECT, mozjpeg, jpegli, gifsicle. Lossless, or lossy at a chosen floor: SSIMULACRA2 ≥ 93 (visually lossless), 85 or 80. The log gives each lossy result's score. |
-| Audio | flac, mp3, ogg, wav, m4a (ALAC), aiff, ape, wv, tta | FLAC and OptiVorbis. Cover art optimized; FLAC and Ogg repacked; the decoded audio stays identical. |
-| Documents | pdf, docx/xlsx/pptx, odt/ods/odp/odg, epub, cbz, cbr | qpdf, MuPDF and 7-Zip. Pictures inside optimized. Text and drawings are never changed, and PDF pages are rendered and compared. |
+<p align="center">
+  <img src="docs/images/queue.png" alt="mediaopti Queue page showing 26 files staged across Videos, Audio, Documents, and Images in processing order" width="100%" />
+</p>
 
-Lossless conversions, on by default and each switchable in **Settings**: WAV, AIFF, ALAC, APE,
-WavPack and TTA → FLAC (when smaller, tags and cover art kept), BMP/TGA → PNG, CBR → CBZ.
+`mediaopti` is a Windows desktop app in Rust and Slint for shrinking large libraries of videos, pictures, audio, and documents. It drives FFmpeg (NVENC or x264), oxipng, ECT, pingo, beeim, jpegtran, jpegli, gifsicle, FLAC, OptiVorbis, qpdf, MuPDF, and 7-Zip through one staged queue, replacing a file only when the output is smaller and passes verification.
 
-## Safety
+Lossless steps must decode to identical pixels or audio samples. Lossy pictures must meet a measured SSIMULACRA2 floor of 93 by default (85 or 80 if selected). Re-encoded videos must keep every audio track, subtitle, attachment, cover, chapter, container tag, and HDR10 metadata, and any stronger retry when the first encode is not smaller must keep VMAF at 93 or above. **Status:** stable, maintained with bug fixes and tool updates.
 
-- Every result is verified: identical pixels or audio, or a quality floor (SSIMULACRA2 / VMAF ≥ 93).
-  A tool's exit code is never trusted on its own.
-- Skipped: hard-linked files, files that change during processing, encrypted or signed documents,
-  and pictures with data after their end (motion photos, gain maps, game cards).
-- A new name is never overwritten. If it already holds the same content, the smaller copy is
-  kept; otherwise the new file is numbered (`clip (2).mp4`).
-- Processed files are remembered by path and by content, so moved or copied files are not
-  processed again.
-- A replacement interrupted by a crash or power loss is completed or undone at the next scan,
-  from a journal written before any original is set aside. Paths longer than 260 characters
-  are supported.
+<details>
+<summary><strong>More screenshots: Settings page</strong></summary>
 
-## Requirements
+<p><strong>Settings page:</strong> per-type toggles, NVENC/x264 encoder controls, VMAF retry floor, animated GIF threshold, and SSIMULACRA2 image quality levels.</p>
+<p><img src="docs/images/settings.png" alt="mediaopti Settings page" width="100%" /></p>
 
-- Windows 10 or 11, 64-bit.
-- An NVIDIA GPU with NVENC for GPU video encoding (AV1 needs an RTX 40 series or newer).
+</details>
 
-## Usage
+## Why mediaopti
 
-1. Extract the release zip and run `mediaopti.exe`.
-2. **Queue:** choose a folder, or drag files and folders onto the window. Files dropped during a
-   run join the running queue.
-3. **Settings:** switch each type on or off and choose its quality. Settings are saved
-   automatically.
-4. Click **Start**. **Pause** and **Stop** work at any time.
+Picture optimizers, batch compressors, and video transcoders each cover part of a library. `mediaopti` treats the whole library as one unit of work where a tool's exit code is never trusted on its own:
 
-Files run in stages, each sized to its bottleneck: videos (on the GPU), then audio (2 at a time,
-disk-bound), documents, and images (on every free core).
+| Capability | `mediaopti` | Pinga / pingo | FileOptimizer | HandBrake / Tdarr |
+| --- | --- | --- | --- | --- |
+| Media scope in one staged queue | Video, pictures, audio, documents | Pictures (PNG, JPEG, WebP) | Many formats (incl. EXE, 7Z, GZ) | Video only |
+| Lossless pixel / audio verification | Yes (row-streamed PNG, decoded audio, ZIP CRCs) | No | No | No |
+| Measured perceptual quality floor | Yes (SSIMULACRA2 ≥ 93/85/80; VMAF ≥ 93/95) | Quality slider (no floor check) | Lossless default | Manual / plugin |
+| Keeps EXIF, HDR10, gain maps, and trailers | Yes (by default; preserves Samsung SEF metadata) | Strips by default | Strips by default | Configurable (video) |
+| Crash-safe replacement journal + ADS | Yes (durable journal + Recycle Bin or backup) | Direct overwrite | Direct / Recycle Bin | Direct / staging |
+| Content-hash history (moved/copied files) | Yes (SHA-256 path + BLAKE2b-128 content; 1M queue) | No | No | Tdarr DB / HandBrake no |
 
-Command line: `mediaopti.exe [--start] [folder]` opens a folder; `--start` begins at once with the
-last settings (useful with Task Scheduler).
+### When to use something else
 
-Updates: at start-up mediaopti checks the latest GitHub release. When a newer version exists, the
-**About** page offers **Update and restart**, which downloads the release zip, verifies its
-SHA-256 against the checksum GitHub publishes, and replaces the program files in place (all or
-nothing). Settings and history are kept. It is available only while no batch is queued or running.
-The same page lists each tool with its version. The included tools are updated with mediaopti's
-releases; pingo and beeim are checked for new versions once a week and installed only when
-**Install** is clicked.
+- **[Pinga](https://css-ig.net/pinga) or [pingo](https://css-ig.net/pingo):** you only optimize PNG and JPEG files, or want WebP output. `mediaopti` uses pingo internally and never converts pictures to WebP, AVIF, or JPEG XL ([ADR-005](docs/decisions/ADR-005-no-new-picture-formats.md)).
+- **[FileOptimizer](https://nikkhokkho.sourceforge.io/?page=FileOptimizer):** you need formats `mediaopti` intentionally skips, such as executables (EXE, DLL) or 7Z and GZ archives.
+- **[HandBrake](https://handbrake.fr):** you want to tune each video encode by hand, or run on macOS or Linux.
+- **[Tdarr](https://github.com/HaveAGitGat/Tdarr):** you transcode across multiple machines or in Docker using custom plugin flows.
 
-**About > Advanced options** holds settings meant for testing and troubleshooting, with a warning:
-GPU decoding on or off, removing data tracks no container can carry over (GoPro telemetry,
-iPhone metadata; otherwise such videos are left as they are), removing metadata (EXIF,
-comments and text from pictures, padding from FLAC and MP3 tags; colour profiles, rotation and
-audio tags are always kept; optionally also for files already processed without it), and each extra optimizer step of the maximum effort (only the
-measured default is on). Every result is still verified before a file is replaced.
+## Measured results and safety
 
-For very large libraries, choose *Move to a backup folder*: the Recycle Bin handles only about 25
-files per second and drops its oldest items when full.
+Benchmark numbers below come from public and real-world corpora on Windows 11 x64 (Ryzen 7 5700X3D, RTX 5070 Ti, NVMe SSDs) with default settings. Full tables, comparison runs against pingo 1.29 rc3 and FileOptimizer 18.10, and the SHA-256 corpus manifest are in [docs/benchmarks.md](docs/benchmarks.md).
 
-## External tools
+- **Video (AV1 NVENC 10-bit):** 10 NASA H.264 originals shrank `81.7%` (2,203.8 MB to 404.0 MB in 116 s) at median VMAF `95.5` (range `92.8–97.5`); 3 Blender films shrank `53.2%` at VMAF `95.8–96.5`.
+- **Animated GIFs:** 15 Wikimedia Commons GIFs shrank `89.3%` in 30 s (10 over 1 MB became AV1 MP4 with exact frame count and timing, median VMAF `96.1`).
+- **Pictures with metadata intact:** 40 Wikimedia Commons PNGs shrank `20.8%` (SSIMULACRA2 min `92.9`, median `100`); 24 Kodak PNGs shrank `36.9%` (min `93.0`, median `93.4`). On 40 phone JPEGs, `mediaopti` kept every EXIF block and all 15 Ultra HDR gain maps (which pingo and FileOptimizer stripped) and shrank 8 Samsung Galaxy S20 photos by `7.2%` with their SEF metadata trailer restored byte for byte.
+- **Crash-safe commit and drive guard:** every replacement flushes the candidate to disk, copies Windows alternate data streams (such as Mark of the Web), writes a durable line to `pending-replacements.txt`, and moves the original to the Recycle Bin or a mirrored backup folder. `--start` refuses to start unattended on a drive root (`C:\`, `\`), and **Start** prompts before touching a whole drive.
+- **Verified builds:** 182 active tests (including end-to-end FFmpeg, NVENC, and image checks where missing tools fail under `MEDIAOPTI_REQUIRE_TOOLS=1`), 13 opt-in hardware/benchmark tests, Clippy with `-D warnings`, and `cargo audit` on every push and release.
 
-Image, audio and document optimizers are external programs. The release zip includes them all
-except pingo and beeim, which are free for private use only and may not be redistributed. When
-they are missing, mediaopti downloads them from their author's site (css-ig.net) at start-up into
-`%APPDATA%\mediaopti\tools`. Missing tools are skipped; the **About** page lists what was found.
+## Installation
 
-For development, install the tools with:
+1. Download `mediaopti-<version>-win64.zip` from [GitHub Releases](https://github.com/Guilherme-Weber/mediaopti/releases/latest), extract it anywhere, and run `mediaopti.exe`.
+2. On first start, `mediaopti` downloads `pingo` and `beeim` from their author's site (`css-ig.net`) into `%APPDATA%\mediaopti\tools`; their licence forbids bundling them. Every other tool ships inside the zip.
+3. Future updates install in place via **About > Update and restart**, which verifies the release zip's SHA-256 against GitHub's published digest and swaps program files all-or-nothing while keeping settings and history.
+
+> [!NOTE]
+> `mediaopti.exe` is not Authenticode-signed, so Windows SmartScreen may show an unknown publisher warning on first launch.
+
+<details>
+<summary><strong>Verify SHA-256 before running</strong></summary>
 
 ```powershell
+# Compare the local zip SHA-256 against the asset digest shown on the GitHub Release page
+(Get-FileHash mediaopti-<version>-win64.zip -Algorithm SHA256).Hash
+```
+
+</details>
+
+## Requirements and supported formats
+
+| Component | Requirement | Notes |
+| --- | --- | --- |
+| OS | Windows 10 or 11 (64-bit) | Native Win32 + Slint desktop app; no admin rights required. |
+| Video encoding | NVIDIA GPU with NVENC (RTX 40+ for AV1) | HEVC and H.264 NVENC work on older NVIDIA GPUs; `x264` on CPU works on any machine. |
+| Bundled tools | Included in release zip | FFmpeg, oxipng, ECT, mozjpeg (`jpegtran`/`cjpeg`/`djpeg`), cjpegli, gifsicle, libjxl (`ssimulacra2`), FLAC, OptiVorbis, qpdf, MuPDF, 7-Zip. |
+| Optional download | `pingo` and `beeim` | Fetched on first start from `css-ig.net` into `%APPDATA%\mediaopti\tools` (checked weekly; installed only when clicked). |
+
+| Type | Extensions | Method |
+| --- | --- | --- |
+| Video | `mp4`, `mkv`, `mov`, `avi`, `wmv`, `webm`, `flv`, `m4v`, `mts`, `m2ts`, `ts`, `3gp`, `mpg`, `mpeg`, `ogv`, `asf`, `bik`, `xmv`, `pss`; animated `gif` and `webp` | NVENC AV1, HEVC, or H.264, or `x264` |
+| Pictures | `png`, `jpg` (`jpeg`, `jpe`, `jfif`), `gif`, `bmp`, `tga` | oxipng, ECT, pingo, beeim, jpegtran, jpegli, gifsicle |
+| Audio | `flac`, `mp3`, `ogg`, `oga`, `opus`, `wav`, `m4a` (ALAC), `aif`, `aiff`, `aifc`, `ape`, `wv`, `tta` | FLAC, OptiVorbis; cover art via the picture pipeline |
+| Documents | `pdf`, `docx`, `xlsx`, `pptx`, `docm`, `xlsm`, `pptm`, `odt`, `ods`, `odp`, `odg`, `epub`, `cbz`, `cbr`, `zip` | qpdf, MuPDF, 7-Zip, ECT; embedded pictures via the picture pipeline |
+
+Switchable lossless conversions (enabled by default in **Settings**): WAV, AIFF, ALAC, APE, WavPack, and TTA to FLAC; BMP and TGA to PNG; CBR to CBZ. See [docs/formats.md](docs/formats.md) for per-format checks and exclusions.
+
+## Quick start and CLI
+
+1. On the **Queue** page, choose folders or drag files and folders onto the window.
+2. Click **Start**. Stages run in bottleneck order: GPU videos, then audio and documents, then pictures across all free CPU cores.
+3. **Pause** stops active encoders cleanly (asking NVENC to quit with `q`, never killing it) and resumes videos from their last finished step; **Stop** leaves unfinished originals untouched.
+
+```powershell
+mediaopti.exe [--start] [--page=settings|about|advanced] [folder]
+```
+
+`--start` runs immediately with saved settings for Task Scheduler automation (never on a drive root, where the folder loads without starting). For libraries of hundreds of thousands of files, switch **Replaced originals** in **Settings** to **Move to a backup folder** instead of the Recycle Bin.
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [docs/benchmarks.md](docs/benchmarks.md) | Corpus results, comparison vs pingo and FileOptimizer, quality scoring, and reproduction commands |
+| [docs/how-it-works.md](docs/how-it-works.md) | Staged pipeline, `ResourceBudget` admission, verification rules, crash recovery, and history format |
+| [docs/formats.md](docs/formats.md) | Per-format methods, checks, conversions, and files intentionally left untouched |
+| [docs/user-guide.md](docs/user-guide.md) | Queue controls, CLI flags, every setting, Advanced options, and `%APPDATA%\mediaopti` files |
+| [docs/decisions/](docs/decisions/) | Eight Architecture Decision Records (ADRs) documenting measured trade-offs and rejected ideas |
+| [docs/known-failures.md](docs/known-failures.md) | Real-run failure causes, log signatures, and fixes |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Build setup, test suites, safety invariants, and release process |
+| [SECURITY.md](SECURITY.md) | Supported versions, trust boundaries, updater checks, and vulnerability reporting |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
+
+## Data and network
+
+Settings, history, journal, and logs live in `%APPDATA%\mediaopti`. The app contacts only two hosts: GitHub (release checks and SHA-256-verified updates) and `css-ig.net` (downloading `pingo` and `beeim` and checking weekly for updates). It sends no telemetry. See [SECURITY.md](SECURITY.md) for the trust model and reporting process.
+
+## Building from source
+
+Requires Windows 10/11 x64, Rust 1.99+ (MSVC), Visual Studio C++ build tools, and Scoop. Full instructions, tool setup, and opt-in tests are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1
 powershell -ExecutionPolicy Bypass -File scripts/fetch-tools.ps1
-```
-
-## Data
-
-Stored in `%APPDATA%\mediaopti`: settings, the processed history (`processedFiles.txt`,
-`processed-content.tsv`), and logs. The batchviproc and imageopti histories are imported on first
-start.
-
-## Development
-
-Requires [Rust](https://rustup.rs) (MSVC) and the Visual Studio C++ build tools.
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1   # FFmpeg into bin/
-cargo run
-cargo test                                                          # needs bin/ffmpeg.exe and an NVIDIA GPU
 cargo clippy --all-targets --locked -- -D warnings
-powershell -ExecutionPolicy Bypass -File scripts/package.ps1        # dist/mediaopti-<version>-win64.zip
+cargo test --locked
 ```
-
-The release zip includes FFmpeg and the redistributable tools with their licences
-(`THIRD-PARTY.txt`); pingo and beeim are downloaded by the app itself.
 
 ## Credits and license
 
-Based on [batchviproc](https://github.com/kachurovskiy/batchviproc) by Maxim Kachurovskiy. MIT
-License, see [LICENSE](LICENSE). FFmpeg and the bundled tools keep their own licenses.
+`mediaopti` grew out of [batchviproc](https://github.com/kachurovskiy/batchviproc) by Maxim Kachurovskiy and is distributed under the [MIT License](LICENSE). FFmpeg and the bundled tools keep their own licences, listed in `THIRD-PARTY.txt` inside the release zip.
 
-Developed with the help of [Claude Code](https://www.anthropic.com/claude-code), Anthropic's AI
-coding assistant.
+App icon: [Media icons created by Flat Icons - Flaticon](https://www.flaticon.com/free-icons/media), used under the Flaticon licence.
+
+Developed with the help of [Claude Code](https://www.anthropic.com/claude-code).

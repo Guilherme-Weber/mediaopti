@@ -1,9 +1,9 @@
 # Known failures
 
-Causes of failed files found in real runs, so the next one is recognised at once. Start a
-diagnosis with `scripts/log-summary.ps1` (the last run's failures grouped by cause), then
-look the cause up here. Add an entry for every new cause: the log line, what it really was,
-how it was checked and what was done.
+Causes of failed files diagnosed in real runs (`%APPDATA%\mediaopti\logs\failures.log`). Start
+with `scripts/log-summary.ps1 -Failures` to group entries by cause, then look the cause up
+below. Every new entry records the `[<tag>] Failed on <file>: <reason>` line, root cause,
+verification check, and fix.
 
 Every counted failure is logged as `[<tag>] Failed on <file>: <reason>` (since 3.2.1; before,
 video failures had other wordings, which `log-summary.ps1` still reads). Files a failure
@@ -35,6 +35,24 @@ be removed from the history for them to be redone.
 - Seen: Indeo 5 AVI (`IV50`, 1998): "[indeo5] Corrupted tile data encountered!" on many
   frames. ffmpeg's Indeo 5 decoder doesn't handle every file; re-encoding would lose frames.
   Left as it is (remembered). Before 3.2.1 the line gave no reason.
+
+### Animated WebP "doesn't match the WebP (...)": false, fixed in 3.5.2
+
+- Seen: 4 VFR animated `.webp` stickers (`STK-*.webp`) on 2026-11-24.
+- Cause: FFmpeg re-timed variable-frame-rate animated WebP frames to a constant frame rate when
+  encoding to MP4, shifting frame count and duration.
+- Fix: pass `-fps_mode passthrough -enc_time_base demux` for animated GIF and WebP inputs in
+  `src/args.rs` across NVENC, `libx264`, and CPU fallback (verified 0.000 s error on all 4
+  files).
+
+### Xbox `.xmv` length shorter than header duration: false, fixed in 3.5.2
+
+- Seen: 10 legacy Xbox `.xmv` videos on 2026-11-24 whose binary headers overstated their duration
+  by ~2x compared to actual encoded packets.
+- Cause: `streams_lost` compared the output duration only against the container header duration.
+- Fix: when `length_short` triggers, `src/engine/video.rs` verifies real video and audio packet
+  spans via stream-copy `framemd5` (`packet_timing` in `src/engine/ffmpeg.rs`) before rejecting
+  the output.
 
 ## Not failures
 
@@ -68,9 +86,9 @@ be removed from the history for them to be redone.
   so zero files were remembered as broken in history.
 - Fix: add a Windows Defender folder exclusion for `%APPDATA%\mediaopti\tools`, restore
   `beeim.exe` (or let `mediaopti` re-download it / copy it back from `bin/beeim.exe` on next
-  start), and start another run — all failed and deferred PNG/BMP files are retried cleanly.
+  start), and start another run so all failed and deferred PNG/BMP files retry cleanly.
 
-### "not enough memory; left as it was, tried again next run" on PNGs with >8 MB XMP (`iTXt`): false, fixed after 3.4.0
+### "not enough memory; left as it was, tried again next run" on PNGs with >8 MB XMP (`iTXt`): false, fixed in 3.5.0
 
 - Seen: 2 Division 2 mobile wallpaper PNGs on 2026-11-24 (~1.3 MB pixels + 10.8 MB Adobe Photoshop
   `DocumentAncestors` bloat inside an uncompressed `iTXt` chunk), with >20 GB RAM free.

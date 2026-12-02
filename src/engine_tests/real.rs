@@ -25,9 +25,18 @@ fn bench_folder() {
     let docs = std::env::var("MEDIAOPTI_BENCH_DOCS").ok().and_then(|e| e.parse::<u32>().ok()).is_some_and(|v| v != 0);
     // MEDIAOPTI_BENCH_JOBS=<n>: parallel video encodes (default 2).
     let jobs: u32 = std::env::var("MEDIAOPTI_BENCH_JOBS").ok().and_then(|e| e.parse().ok()).unwrap_or(2);
+    // MEDIAOPTI_BENCH_LOSSLESS=1: pictures and cover art lossless only.
+    let lossless = std::env::var("MEDIAOPTI_BENCH_LOSSLESS").ok().and_then(|e| e.parse::<u32>().ok()).is_some_and(|v| v != 0);
+    let mode = if lossless { ImageMode::Lossless } else { ImageMode::Lossy };
+    // MEDIAOPTI_BENCH_TARGET=93|85|80: the picture quality floor (default 93).
+    let target: u32 = std::env::var("MEDIAOPTI_BENCH_TARGET").ok().and_then(|e| e.parse().ok()).unwrap_or(93);
     let raw = || Options {
-        images: ImageMode::Lossy,
-        audio: ImageMode::Lossy,
+        images: mode,
+        audio: mode,
+        image_target: target,
+        // The app's defaults, not the tests': GIFs over 1 MB to video, VMAF 93 retry.
+        gif_min_bytes: 1024 * 1024,
+        vmaf_floor: Some(93.0),
         convert: if convert { Conversions::ALL } else { Conversions::NONE },
         lossy_docs: docs,
         ..opts("av1_nvenc", jobs)
@@ -58,7 +67,13 @@ fn bench_folder() {
     // MEDIAOPTI_BENCH_KEEP=<dir>: move the results there instead of deleting them.
     if let Some(keep) = std::env::var_os("MEDIAOPTI_BENCH_KEEP") {
         let _ = std::fs::remove_dir_all(&keep);
-        std::fs::rename(&media, &keep).unwrap();
+        if std::fs::rename(&media, &keep).is_err() {
+            // Another drive: copy the files instead.
+            std::fs::create_dir_all(&keep).unwrap();
+            for e in std::fs::read_dir(&media).unwrap().filter_map(Result::ok) {
+                std::fs::copy(e.path(), Path::new(&keep).join(e.file_name())).unwrap();
+            }
+        }
     }
     let _ = std::fs::remove_dir_all(&root);
 }

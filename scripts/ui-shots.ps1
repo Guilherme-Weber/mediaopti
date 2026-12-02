@@ -1,4 +1,4 @@
-# Screenshots of the app's window without touching the desktop: the window is captured with
+﻿# Screenshots of the app's window without touching the desktop: the window is captured with
 # PrintWindow (no focus, no clicks), so it works from a script while the user works.
 #
 # The app runs with its own data folder (-Data, created fresh: the real history and settings
@@ -61,7 +61,8 @@ public static class ShotWin {
       uint owner; GetWindowThreadProcessId(h, out owner);
       if (owner != pid || !IsWindowVisible(h)) return true;
       var sb = new System.Text.StringBuilder(256); GetWindowText(h, sb, 256);
-      if (sb.ToString().Contains("mediaopti")) { found = h; return false; }
+      var t = sb.ToString();
+      if (t.Contains("mediaopti") && !t.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { found = h; return false; }
       return true;
     }, IntPtr.Zero);
     return found;
