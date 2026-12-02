@@ -73,6 +73,9 @@ pub(super) enum CpuClaim {
 /// `cpu_queues`, `queue_bytes`, `queue_revision`, and active counts always stay consistent.
 pub(super) struct WorkQueue {
     dir: Option<PathBuf>,
+    /// Set only when an actual scanned input folder is the root of a drive (not merely when
+    /// several sibling folders under a drive share `C:\` as their common parent).
+    drive_root: Option<PathBuf>,
     files: Vec<PathBuf>,
     /// Size of each entry of `files` at scan time, same order.
     file_sizes: Vec<u64>,
@@ -118,6 +121,7 @@ impl WorkQueue {
     pub(super) fn new() -> Self {
         Self {
             dir: None,
+            drive_root: None,
             files: Vec::new(),
             file_sizes: Vec::new(),
             file_index: None,
@@ -141,6 +145,10 @@ impl WorkQueue {
 
     pub(super) fn dir(&self) -> Option<&Path> {
         self.dir.as_deref()
+    }
+
+    pub(super) fn drive_root(&self) -> Option<&Path> {
+        self.drive_root.as_deref()
     }
 
     pub(super) fn has_dir(&self) -> bool {
@@ -354,9 +362,14 @@ impl WorkQueue {
     // --------------------------------------------------------- mutations
 
     /// Prepares the queue for an idle folder scan (`add` keeps previously loaded files).
-    pub(super) fn begin_scan(&mut self, root: PathBuf, add: bool) {
+    pub(super) fn begin_scan(&mut self, root: PathBuf, drive_root: Option<PathBuf>, add: bool) {
         self.dir = Some(root);
-        if !add {
+        if add {
+            if self.drive_root.is_none() {
+                self.drive_root = drive_root;
+            }
+        } else {
+            self.drive_root = drive_root;
             self.files.clear();
             self.file_sizes.clear();
             self.file_index = None;
@@ -370,13 +383,22 @@ impl WorkQueue {
 
     /// Restores or clears the queue after a cancelled idle scan. Returns `true` if existing
     /// files were kept (ready), `false` if emptied (idle).
-    pub(super) fn cancel_scan(&mut self, old_dir: Option<PathBuf>, add: bool, options: &Options, history: &History) -> bool {
+    pub(super) fn cancel_scan(
+        &mut self,
+        old_dir: Option<PathBuf>,
+        old_drive_root: Option<PathBuf>,
+        add: bool,
+        options: &Options,
+        history: &History,
+    ) -> bool {
         if add && !self.files.is_empty() {
             self.dir = old_dir;
+            self.drive_root = old_drive_root;
             self.rebuild(options, history);
             true
         } else {
             self.dir = None;
+            self.drive_root = None;
             self.files.clear();
             self.file_sizes.clear();
             self.file_index = None;
@@ -455,6 +477,7 @@ impl WorkQueue {
     /// Empties every list and counter (called by `clear_queue`).
     pub(super) fn clear(&mut self) {
         self.dir = None;
+        self.drive_root = None;
         self.files.clear();
         self.file_sizes.clear();
         self.file_index = None;
@@ -1086,7 +1109,7 @@ mod bench {
         let m0 = private_mb();
         {
             let mut inner = engine.lock();
-            inner.queue.begin_scan(PathBuf::from(r"F:\USER\Pictures"), false);
+            inner.queue.begin_scan(PathBuf::from(r"F:\USER\Pictures"), None, false);
             for i in 0..N {
                 inner.queue.add_file(
                     PathBuf::from(format!(r"F:\USER\Pictures\Some Folder {}\Another Level\file number {i}.{}", i / 1000, exts[i % exts.len()])),

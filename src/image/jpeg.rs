@@ -333,6 +333,11 @@ pub fn end_of_image(d: &[u8]) -> Option<usize> {
 /// Returns `None` if invalid/truncated before `EOI`, `Some(true)` if non-zero trailing data
 /// exists (MPO, motion photo, Ultra HDR), and `Some(false)` if clean or zero-padded.
 pub fn trailing_data(path: &Path) -> Option<bool> {
+    scan_to_end(path).map(|(_, trailing)| trailing)
+}
+
+/// [`trailing_data`] plus the offset right after the first `EOI`.
+fn scan_to_end(path: &Path) -> Option<(u64, bool)> {
     use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
     let mut f = BufReader::with_capacity(64 * 1024, std::fs::File::open(path).ok()?);
     let mut soi = [0u8; 2];
@@ -368,14 +373,15 @@ pub fn trailing_data(path: &Path) -> Option<bool> {
         match m {
             0xD9 => {
                 // EOI reached: check if any non-zero byte remains.
+                let end = f.stream_position().ok()?;
                 let mut buf = [0u8; 8192];
                 loop {
                     let n = f.read(&mut buf).ok()?;
                     if n == 0 {
-                        return Some(false);
+                        return Some((end, false));
                     }
                     if buf[..n].iter().any(|&b| b != 0) {
-                        return Some(true);
+                        return Some((end, true));
                     }
                 }
             }
@@ -411,6 +417,45 @@ pub fn trailing_data(path: &Path) -> Option<bool> {
             }
         }
     }
+}
+
+/// Largest Samsung trailer kept as plain metadata. Measured: 98 bytes on Galaxy S20 photos
+/// (capture time only); motion photos put a whole video here and are refused below anyway.
+const SAMSUNG_TRAILER_MAX: u64 = 64 * 1024;
+
+/// A Samsung "SEF" trailer after the picture's end that holds only metadata (for example the
+/// capture time): `(offset of the trailer, its bytes)`. Such a photo can be optimized with the
+/// trailer put back unchanged. Anything else after the end (motion photo video, gain map, MPO
+/// second picture) returns `None` and keeps the photo out of reach.
+pub fn samsung_trailer(path: &Path) -> Option<(u64, Vec<u8>)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let (end, trailing) = scan_to_end(path)?;
+    let len = std::fs::metadata(path).ok()?.len();
+    let extra = len.checked_sub(end)?;
+    if !trailing || extra > SAMSUNG_TRAILER_MAX {
+        return None;
+    }
+    let mut f = std::fs::File::open(path).ok()?;
+    f.seek(SeekFrom::Start(end)).ok()?;
+    let mut t = Vec::new();
+    f.read_to_end(&mut t).ok()?;
+    is_samsung_metadata_trailer(&t).then_some((end, t))
+}
+
+fn is_samsung_metadata_trailer(t: &[u8]) -> bool {
+    let has = |needle: &[u8]| t.windows(needle.len()).any(|w| w == needle);
+    t.ends_with(b"SEFT")
+        && has(b"SEFH")
+        // Content, not metadata: motion photo video, embedded picture/PNG, gain map, depth map, audio.
+        && !has(b"MotionPhoto")
+        && !has(b"ftyp")
+        && !has(b"\xff\xd8\xff")
+        && !has(b"\x89PNG")
+        && !has(b"hdrgm")
+        && !has(b"GContainer")
+        && !has(b"DualShot")
+        && !has(b"SoundShot")
+        && !has(b"RIFF")
 }
 
 const STD_LUMA: [u32; 64] = [

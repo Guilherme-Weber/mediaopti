@@ -92,6 +92,14 @@ pub(super) fn same_path(a: &Path, b: &Path) -> bool {
     path_key(a) == path_key(b)
 }
 
+/// Whether `path` is the root of a drive or share (`C:\`, `\`, `\\server\share`). A whole
+/// drive holds program and game files that rely on their exact names (a `.bik` or `.webm`
+/// made into `.mp4` breaks them), so a run on one is never started without asking. An empty
+/// path (no common folder) counts as one.
+pub fn is_drive_root(path: &Path) -> bool {
+    std::path::absolute(path).map_or(true, |abs| abs.parent().is_none())
+}
+
 /// A folder Windows keeps for itself (hidden and system: `$RECYCLE.BIN`, `System Volume
 /// Information`): what is inside belongs to the system, not to the library.
 fn is_system_folder(e: &walkdir::DirEntry) -> bool {
@@ -273,6 +281,11 @@ pub(super) fn scan_folder(
 }
 
 impl Engine {
+    /// The loaded folder, when an actual scanned input is the root of a drive ([`is_drive_root`]).
+    pub fn loaded_drive_root(&self) -> Option<PathBuf> {
+        self.lock().queue.drive_root().map(Path::to_path_buf)
+    }
+
     /// Selects a folder and scans it (replacing what was loaded).
     pub async fn load_dir(self: &Arc<Self>, dir: PathBuf) {
         if !dir.is_dir() {
@@ -304,9 +317,9 @@ impl Engine {
             self.log("Nothing to add (the dropped items no longer exist)");
             return;
         }
-        let (working, old_dir) = {
+        let (working, old_dir, old_drive_root) = {
             let inner = self.lock();
-            (inner.working, inner.queue.dir().map(Path::to_path_buf))
+            (inner.working, inner.queue.dir().map(Path::to_path_buf), inner.queue.drive_root().map(Path::to_path_buf))
         };
         if working && !add {
             self.log("Stop processing before choosing another folder");
@@ -323,9 +336,10 @@ impl Engine {
             all.extend(old_dir.clone());
         }
         let root = if working { old_dir.clone().unwrap_or_else(|| common_root(&items)) } else { common_root(&all) };
+        let drive_root = items.iter().find(|p| p.is_dir() && is_drive_root(p)).cloned();
         if !working {
             let mut inner = self.lock();
-            inner.queue.begin_scan(root.clone(), add);
+            inner.queue.begin_scan(root.clone(), drive_root, add);
             inner.reset_run_tracking();
             inner.run = RunStats::default();
             inner.status = Status::Scanning;
@@ -381,7 +395,7 @@ impl Engine {
             if !working {
                 let mut inner = self.lock();
                 let Inner { queue, options, history, .. } = &mut *inner;
-                inner.status = if queue.cancel_scan(old_dir, add, options, history) {
+                inner.status = if queue.cancel_scan(old_dir, old_drive_root, add, options, history) {
                     Status::Ready
                 } else {
                     Status::Idle
@@ -475,5 +489,36 @@ impl Engine {
     pub fn spawn_load_dir(self: &Arc<Self>, dir: PathBuf) {
         let engine = Arc::clone(self);
         self.rt.spawn(async move { engine.load_dir(dir).await });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drive_roots_are_recognised() {
+        // `\` alone is the root of the current drive: the folder a mangled command line gave.
+        for root in [r"C:\", r"\", "D:/", r"\\server\share\"] {
+            assert!(is_drive_root(Path::new(root)), "{root}");
+        }
+        assert!(is_drive_root(Path::new("")), "no common folder");
+        for folder in [r"C:\Users", r"D:\mediaopti-bench\corpus", r"\\server\share\photos"] {
+            assert!(!is_drive_root(Path::new(folder)), "{folder}");
+        }
+        assert!(!is_drive_root(&std::env::temp_dir()));
+    }
+
+    #[test]
+    fn sibling_folders_sharing_drive_root_do_not_flag_whole_drive() {
+        let mut q = queue::WorkQueue::new();
+        // Two sibling folders under a drive share `C:\` as `common_root`, without scanning `C:\`.
+        q.begin_scan(PathBuf::from(r"C:\"), None, false);
+        assert!(q.drive_root().is_none());
+        // Adding a real drive root sets the guard; replacing with a subfolder clears it.
+        q.begin_scan(PathBuf::from(r"C:\"), Some(PathBuf::from(r"C:\")), true);
+        assert_eq!(q.drive_root(), Some(Path::new(r"C:\")));
+        q.begin_scan(PathBuf::from(r"C:\Photos"), None, false);
+        assert!(q.drive_root().is_none());
     }
 }

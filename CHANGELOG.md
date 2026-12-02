@@ -3,6 +3,26 @@
 Notable changes to mediaopti. Earlier versions are described in their
 [GitHub releases](https://github.com/Guilherme-Weber/mediaopti/releases).
 
+## Unreleased
+
+### Changed
+
+- **Samsung photos with a metadata trailer are optimized:** a Samsung "SEF" trailer after the
+  picture that holds only metadata (98 bytes of capture time on Galaxy S20 photos) no longer
+  makes the photo skip. The picture is optimized and the trailer put back byte for byte.
+  Motion photos (a video in the trailer), gain maps and second pictures still keep the file
+  as it is. On 8 real Galaxy S20 photos: 7.2% smaller, pixels, EXIF and trailer identical.
+- **New app icon** (window, taskbar, Explorer and About page).
+- **A whole drive is never processed unasked:** `--start` no longer starts a run when the
+  folder is the root of a drive (the folder is loaded and the log says why), and **Start**
+  asks for confirmation in that case.
+
+### Documentation
+
+- New English and Brazilian Portuguese READMEs (`README.md`, `README.pt-BR.md`), contributing
+  guide, security policy, user guide, format reference, architecture overview, benchmarks
+  against pingo and FileOptimizer on a public corpus, and eight decision records.
+
 ## 3.5.2
 
 ### Fixed

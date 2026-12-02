@@ -49,6 +49,13 @@ pub struct Launch {
     pub preview_confirm: bool,
 }
 
+/// Which question the in-app confirm dialog is asking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConfirmAction {
+    ForgetHistory,
+    StartWholeDrive,
+}
+
 impl Launch {
     pub fn from_args(args: impl Iterator<Item = String>) -> Self {
         let mut launch = Launch::default();
@@ -299,10 +306,13 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             }
         });
     }
+    // The in-app confirm dialog serves several questions; this says which one is open.
+    let pending_confirm = std::rc::Rc::new(std::cell::Cell::new(ConfirmAction::ForgetHistory));
     {
         let engine = engine.clone();
         let weak = window.as_weak();
         let prefs_path = prefs_path.clone();
+        let pending = pending_confirm.clone();
         window.on_start(move || {
             let Some(w) = weak.upgrade() else { return };
             if w.get_update_running() {
@@ -310,6 +320,23 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             }
             let prefs = Prefs::from_window(&w);
             prefs.save(&prefs_path);
+            // A whole drive holds program and game files: ask first.
+            if let Some(root) = engine.loaded_drive_root() {
+                pending.set(ConfirmAction::StartWholeDrive);
+                w.set_confirm_title("Process a whole drive?".into());
+                w.set_confirm_text(
+                    format!(
+                        "{} is the root of a drive. Every media file on it would be processed, including program and game \
+                         files that rely on their exact names (a .bik or .webm made into .mp4 stops working). \
+                         Choose the folders of your library instead unless this is what you want.",
+                        root.display()
+                    )
+                    .into(),
+                );
+                w.set_confirm_yes("Process the whole drive".into());
+                w.set_confirm_open(true);
+                return;
+            }
             engine.start(prefs.to_options());
         });
     }
@@ -328,9 +355,12 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
     {
         let engine = engine.clone();
         let weak = window.as_weak();
+        let weak_accept = window.as_weak();
+        let pending = pending_confirm.clone();
         // Asked in the app's own dialog (themed), answered through `confirm-accepted`.
         window.on_forget_history(move || {
             let Some(w) = weak.upgrade() else { return };
+            pending.set(ConfirmAction::ForgetHistory);
             w.set_confirm_title("Forget the processed history?".into());
             w.set_confirm_text(
                 "Every file will be processed again at the next run, as if it were new. Nothing changes on disk now. \
@@ -340,7 +370,16 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             w.set_confirm_yes("Forget history".into());
             w.set_confirm_open(true);
         });
-        window.on_confirm_accepted(move || engine.in_background(Engine::clear_history));
+        window.on_confirm_accepted(move || match pending_confirm.get() {
+            ConfirmAction::ForgetHistory => engine.in_background(Engine::clear_history),
+            ConfirmAction::StartWholeDrive => {
+                if let Some(w) = weak_accept.upgrade() {
+                    if !w.get_update_running() {
+                        engine.start(Prefs::from_window(&w).to_options());
+                    }
+                }
+            }
+        });
     }
     window.on_clear_log(|| with_controller(Controller::clear_log));
     {
@@ -503,7 +542,15 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         runtime.spawn(async move {
             engine.load_dir(dir).await;
             if launch.start {
-                engine.run_batch(opts).await;
+                // Never unattended on a whole drive (a mangled argument once gave `\`).
+                if let Some(root) = engine.loaded_drive_root() {
+                    engine.log(format!(
+                        "Not started: {} is the root of a drive. Check the queue and click Start to process it",
+                        root.display()
+                    ));
+                } else {
+                    engine.run_batch(opts).await;
+                }
             }
         });
     }

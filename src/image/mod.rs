@@ -108,12 +108,13 @@ fn gif_trailing_data(path: &Path) -> Option<bool> {
 
 /// Whether a picture carries data after its end: a motion photo's video, an Ultra HDR gain
 /// map, an MPO's second picture, an appended archive. Optimizers drop it and the pixel check
-/// can't see it, so such files are left alone. (Zero padding doesn't count.)
+/// can't see it, so such files are left alone. (Zero padding doesn't count, nor a Samsung
+/// trailer holding only metadata: [`optimize`] puts that back unchanged.)
 /// Streams from disk without loading full files into RAM.
 pub fn has_data_after_end(kind: Kind, path: &Path) -> bool {
     match kind {
         Kind::Png => png::trailing_data(path) == Some(true),
-        Kind::Jpg => jpeg::trailing_data(path) == Some(true),
+        Kind::Jpg => jpeg::trailing_data(path) == Some(true) && jpeg::samsung_trailer(path).is_none(),
         Kind::Gif => gif_trailing_data(path) == Some(true),
         _ => false,
     }
@@ -528,6 +529,41 @@ impl<'a> Chain<'a> {
     }
 }
 
+/// A JPEG with a metadata-only Samsung trailer: the picture before the trailer is optimized as
+/// usual (all its checks run on it), then the trailer is appended to the result byte for byte
+/// and checked to be there.
+fn optimize_keeping_trailer(ctx: &Ctx, src: &Path, work: &Path, end: u64, trailer: &[u8]) -> Result<Optimized, RunError> {
+    use std::io::{Read, Write};
+    let body = work.join("samsung-body.jpg");
+    let copied = (|| -> std::io::Result<()> {
+        let mut input = std::fs::File::open(src)?.take(end);
+        let mut out = std::fs::File::create(&body)?;
+        std::io::copy(&mut input, &mut out)?;
+        out.flush()
+    })();
+    if copied.is_err() {
+        return Ok(Optimized::skipped("its Samsung trailer could not be set aside: kept as it is"));
+    }
+    let mut r = optimize(ctx, Kind::Jpg, &body, work)?;
+    if let Some(best) = r.best.clone() {
+        let appended = (|| -> std::io::Result<bool> {
+            std::fs::OpenOptions::new().append(true).open(&best)?.write_all(trailer)?;
+            let len = std::fs::metadata(&best)?.len();
+            let mut tail = vec![0u8; trailer.len()];
+            let mut f = std::fs::File::open(&best)?;
+            std::io::Seek::seek(&mut f, std::io::SeekFrom::Start(len - trailer.len() as u64))?;
+            f.read_exact(&mut tail)?;
+            Ok(tail == trailer)
+        })();
+        if appended.unwrap_or(false) {
+            r.steps.push("samsung-trailer-kept".into());
+        } else {
+            r = Optimized::skipped("its Samsung trailer could not be put back: kept as it is");
+        }
+    }
+    Ok(r)
+}
+
 /// Optimizes `src` (a private copy inside `work`). Returns the best verified result.
 pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, RunError> {
     if kind.is_audio() {
@@ -541,6 +577,11 @@ pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimi
     }
     if matches!(kind, Kind::Bmp | Kind::Tga) {
         return to_png(ctx, kind, src, work);
+    }
+    if kind == Kind::Jpg {
+        if let Some((end, trailer)) = jpeg::samsung_trailer(src) {
+            return optimize_keeping_trailer(ctx, src, work, end, &trailer);
+        }
     }
     if has_data_after_end(kind, src) {
         return Ok(Optimized::skipped("it has data after the end of the picture (a motion photo, second picture or gain map): kept as it is"));
@@ -1516,7 +1557,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let c = ctx(t, false);
+        // A Samsung trailer: data block, then the SEFH directory, its size and "SEFT".
+        let sef = |data: &[u8]| {
+            let mut t = data.to_vec();
+            let dir_start = t.len();
+            t.extend(b"SEFH");
+            t.extend(107u32.to_le_bytes());
+            t.extend(1u32.to_le_bytes());
+            t.extend([0, 0, 0x01, 0x0a]);
+            t.extend(u32::try_from(dir_start + 8).unwrap().to_le_bytes());
+            t.extend(u32::try_from(data.len()).unwrap().to_le_bytes());
+            let dir_len = u32::try_from(t.len() - dir_start).unwrap();
+            t.extend(dir_len.to_le_bytes());
+            t.extend(b"SEFT");
+            t
+        };
         for (name, extra, kept) in [
+            ("samsung.jpg", sef(b"\x00\x00\x01\x0a\x0e\x00\x00\x00Image_UTC_Data1608041234567"), false),
+            ("samsung-motion.jpg", sef(b"MotionPhoto_Data\x00\x00\x00\x18ftypmp42video"), true),
             ("mpo.jpg", b"\xff\xd8\xff\xe1second picture\xff\xd9".to_vec(), true),
             ("zip.png", b"PK\x03\x04appended archive".to_vec(), true),
             ("anim.gif", b"trailing".to_vec(), true),
@@ -1542,7 +1600,14 @@ mod tests {
             if kept {
                 assert!(r.best.is_none() && r.note.as_deref().is_some_and(|n| n.contains("after the end")), "{name}: {:?}", r.note);
             } else {
-                assert!(r.best.is_some(), "{name}: zero padding must not block optimizing");
+                let best = r.best.unwrap_or_else(|| panic!("{name}: must not block optimizing: {:?}", r.note));
+                if name.starts_with("samsung") {
+                    // The trailer comes back byte for byte after the optimized picture.
+                    let out = std::fs::read(&best).unwrap();
+                    assert!(out.ends_with(&extra), "{name}: trailer not kept");
+                    assert!(out.len() < std::fs::metadata(&f).unwrap().len() as usize, "{name}: not smaller");
+                    assert!(r.steps.iter().any(|s| s == "samsung-trailer-kept"), "{name}: {:?}", r.steps);
+                }
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
