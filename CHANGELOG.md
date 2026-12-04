@@ -3,6 +3,28 @@
 Notable changes to mediaopti. Earlier versions are described in their
 [GitHub releases](https://github.com/Guilherme-Weber/mediaopti/releases).
 
+## 3.6.1
+
+### Changed
+
+- **Localized ETA and decimal formatting:** remaining-time estimates (`about a minute`,
+  `about {} min`, `about {} h {} min`, `about {} days {} h`) and numeric displays (`x` speed,
+  `GB VRAM`, worker speed, `files/min`) now follow the active interface language (comma
+  decimals and Portuguese strings in `pt-BR`) through centralized helpers in `src/i18n.rs`.
+- **Deepened module boundaries and testability:**
+  - Extracted standalone external tool execution (`src/tools.rs`), pure video stream/plan/FFmpeg
+    argument logic (`src/video_spec.rs`), typed `VideoEncoder` (`src/args.rs`), and a Slint-free
+    UI presentation layer (`src/app/presenter.rs`, `SettingsStore` + `AdvancedPrefs` in
+    `src/app/prefs.rs`, Inbox-routed About workflows in `src/app/controller.rs`).
+  - Moved VRAM and VMAF retry memory admission into `ResourceBudget`, encapsulated replacement
+    journal state in `CommitJournal`, replaced global test/cancellation hooks (`JOB_TOKEN`,
+    `PROBE_FAILS_ON`, `PANIC_ON`, `LOSSLESS_ONLY_ON`) with explicit cancellation tokens and
+    injectable `VideoRunner` / `CpuRunner` seams, and removed wildcard imports across
+    `src/engine/`.
+  - Added fast in-process unit test suites covering video planning/pipelines, CPU orchestration,
+    commit journal/replacement edge cases, settings persistence, localization formatting, and UI
+    presentation state (205 tests).
+
 ## 3.6.0
 
 ### Added
