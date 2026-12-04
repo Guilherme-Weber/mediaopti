@@ -96,6 +96,6 @@ be removed from the history for them to be redone.
   `PNG_USER_CHUNK_MALLOC_MAX` (8 MB) and prints `libpng warning: iTXt: out of memory` to stderr
   while still decoding all pixels and exiting 0 with the exact score. `ran_out_of_memory`
   matched `"out of memory"` on stderr even when `success == true`.
-- Fix: `ran_out_of_memory` in `src/image/tools.rs` ignores `libpng warning:` lines when the tool
+- Fix: `ran_out_of_memory` in `src/tools.rs` ignores `libpng warning:` lines when the tool
   exited successfully (`success == true`), while still catching `libpng error:` and ffmpeg
   `get_buffer() failed` OOMs. Test: `running_out_of_memory_is_recognised`.

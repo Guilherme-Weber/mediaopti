@@ -12,8 +12,9 @@
 //! - Every result must pass `qpdf --check` (as cleanly as the original) with the same page
 //!   count. Encrypted and digitally signed PDFs are left alone.
 
-use crate::image::tools::{self, Capture, RunError};
+use crate::budget::SlotStep;
 use crate::image::{self, jpeg, Ctx, Encoder, Optimized};
+use crate::tools::{self, Capture, RunError};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -139,7 +140,8 @@ pub fn optimize(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, RunErro
                 if update.lossy > 0 {
                     label += &image::scored_label(&format!("+{} img lossy=ssim{}", update.lossy, ctx.target), score);
                 }
-                return Ok(Optimized::found(Some(out), vec![label]));
+                let lossy_score = (update.lossy > 0).then(|| image::floor_tenth(score));
+                return Ok(Optimized::found(Some(out), vec![label]).with_lossy_score(lossy_score));
             }
         }
     }
@@ -157,11 +159,6 @@ pub fn optimize(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, RunErro
         });
     let label = if damaged { "qpdf (damaged original, pages checked)" } else { "qpdf" };
     Ok(if ok { Optimized::found(Some(out), vec![label.into()]) } else { Optimized::nothing() })
-}
-
-/// Borrows idle CPU slots for `items` parallel pieces of work, capped by free commit memory.
-fn borrow_for(ctx: &Ctx, items: usize) -> crate::budget::SlotGuard<'_> {
-    ctx.budget.borrow_slots(ctx.slots.as_ref(), items, crate::budget::PAGE_COMMIT)
 }
 
 /// Renders every page of both PDFs at 96 dpi (screen size); each page of `b` must be
@@ -196,51 +193,18 @@ fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<
     let lowest = if diff_pairs.is_empty() {
         Some(100.0_f64)
     } else {
-        let borrowed = borrow_for(ctx, diff_pairs.len());
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let failed = std::sync::atomic::AtomicBool::new(false);
-        let lowest = std::sync::Mutex::new(100.0_f64);
-        let err: std::sync::Mutex<Option<RunError>> = std::sync::Mutex::new(None);
-        std::thread::scope(|scope| {
-            for _ in 0..=borrowed.extra() {
-                scope.spawn(|| loop {
-                    if failed.load(std::sync::atomic::Ordering::Relaxed) {
-                        break;
-                    }
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(&(x, y)) = diff_pairs.get(i) else { break };
-                    if !ctx.gate.wait_while_paused() {
-                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                        err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(RunError::Cancelled);
-                        break;
-                    }
-                    match image::ssim_score(ctx, x, y) {
-                        Ok(Some(s)) if s >= ctx.target => {
-                            let mut low = lowest.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                            *low = low.min(s);
-                        }
-                        Ok(_) => {
-                            failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                            break;
-                        }
-                        Err(e) => {
-                            failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                            err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(e);
-                            break;
-                        }
-                    }
-                });
-            }
-        });
-        drop(borrowed);
-        if let Some(e) = err.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
-            return Err(e);
-        }
-        if failed.load(std::sync::atomic::Ordering::Relaxed) {
-            None
-        } else {
-            Some(*lowest.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
-        }
+        let (scores, stopped) = ctx.budget.parallel_on_slots(
+            ctx.slots.as_ref(),
+            diff_pairs,
+            crate::budget::PAGE_COMMIT,
+            &ctx.gate,
+            None,
+            |(x, y), _| match image::ssim_score(ctx, x, y)? {
+                Some(s) if s >= ctx.target => Ok(SlotStep::Item(s)),
+                _ => Ok(SlotStep::Stop),
+            },
+        )?;
+        (!stopped).then(|| scores.into_iter().fold(100.0_f64, f64::min))
     };
     let _ = std::fs::remove_dir_all(work);
     Ok(lowest)
@@ -255,8 +219,7 @@ struct Update {
 /// A JPEG written as a sequential (baseline) file: progressive JPEGs are refused in PDFs, for
 /// maximum reader compatibility.
 fn sequential(path: &Path) -> bool {
-    std::fs::read(path)
-        .ok()
+    jpeg::head(path)
         .and_then(|d| jpeg::frame_marker(&d))
         .is_some_and(|m| !matches!(m, 0xC2 | 0xC6 | 0xCA | 0xCE))
 }
@@ -345,53 +308,24 @@ fn optimize_images(ctx: &Ctx, src: &Path, work: &Path, lossy: bool) -> Result<Op
     }
 
     // Optimize PDF images in parallel on borrowed idle CPU slots (like `archive::optimize_pages`).
-    // When running one image at a time (`extra == 0`), allow side-by-side lossy methods (`threads: 0`).
-    let borrowed = borrow_for(ctx, image_entries.len());
-    let img_ctx = if borrowed.extra() == 0 {
-        Ctx { threads: 0, progress: None, ..ctx.clone() }
-    } else {
-        Ctx { threads: 1, progress: None, ..ctx.clone() }
-    };
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let results: std::sync::Mutex<Vec<(String, Value, bool)>> = std::sync::Mutex::new(Vec::new());
-    let failure: std::sync::Mutex<Option<RunError>> = std::sync::Mutex::new(None);
-    let progress = ctx.progress.as_deref();
-
-    std::thread::scope(|scope| {
-        for _ in 0..=borrowed.extra() {
-            scope.spawn(|| loop {
-                if failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() {
-                    break;
-                }
-                let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let Some(&(n, key, obj)) = image_entries.get(idx) else { break };
-                if !img_ctx.gate.wait_while_paused() {
-                    failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(RunError::Cancelled);
-                    break;
-                }
-                let r = optimize_pdf_image(&img_ctx, n, key, obj, &deref, &soft_masks, work, lossy, keep_ratio);
-                if let Some(p) = progress {
-                    p.step();
-                }
-                match r {
-                    Ok(Some(item)) => {
-                        results.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(item);
-                    }
-                    Ok(None) => {}
-                    Err(e) => {
-                        failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(e);
-                        break;
-                    }
-                }
-            });
-        }
-    });
-    drop(borrowed);
-    if let Some(e) = failure.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
-        return Err(e);
-    }
+    // When running one image at a time (`single_slot`), allow side-by-side lossy methods (`threads: 0`).
+    let single_ctx = Ctx { threads: 0, ..ctx.sub_job() };
+    let multi_ctx = Ctx { threads: 1, ..ctx.sub_job() };
+    let (mut items, _) = ctx.budget.parallel_on_slots(
+        ctx.slots.as_ref(),
+        image_entries,
+        crate::budget::PAGE_COMMIT,
+        &ctx.gate,
+        ctx.progress.as_deref(),
+        |(n, key, obj), single_slot| {
+            let img_ctx = if single_slot { &single_ctx } else { &multi_ctx };
+            Ok(match optimize_pdf_image(img_ctx, n, key, obj, &deref, &soft_masks, work, lossy, keep_ratio)? {
+                Some(item) => SlotStep::Item(item),
+                None => SlotStep::Skip,
+            })
+        },
+    )?;
     let (mut update, mut n_lossless, mut n_lossy) = (Map::new(), 0, 0);
-    let mut items = results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
     items.sort_by(|a, b| a.0.cmp(&b.0));
     for (key, entry, lossy_hit) in items {
         update.insert(key, entry);
@@ -410,6 +344,38 @@ fn optimize_images(ctx: &Ctx, src: &Path, work: &Path, lossy: bool) -> Result<Op
         return Ok(None);
     }
     Ok(Some(Update { json: json_path, lossless: n_lossless, lossy: n_lossy }))
+}
+
+fn single_filter(dict: &Map<String, Value>) -> Option<&str> {
+    match dict.get("/Filter") {
+        Some(Value::Array(a)) if a.len() == 1 => a[0].as_str(),
+        Some(f) => f.as_str(),
+        None => None,
+    }
+}
+
+/// Validates a decoded 8-bit unmasked RGB/gray `/Image` dictionary whose raw size matches
+/// `width * height * components` and meets the minimum pixel count (`64 * 64`).
+fn parse_raw_image_spec(dict: &Map<String, Value>, file_size: u64, deref: &impl Fn(&Value) -> Value) -> Option<(u64, u64, u64)> {
+    let num = |k: &str| dict.get(k).map(deref).and_then(|v| v.as_u64());
+    let (Some(w), Some(h), Some(8)) = (num("/Width"), num("/Height"), num("/BitsPerComponent")) else {
+        return None;
+    };
+    let cs = dict.get("/ColorSpace").map_or(Value::Null, deref);
+    let comps = match &cs {
+        Value::String(s) if s == "/DeviceRGB" => Some(3),
+        Value::String(s) if s == "/DeviceGray" => Some(1),
+        Value::Array(a) if a.len() == 2 && a[0] == "/ICCBased" => deref(&a[1]).get("/N").and_then(Value::as_u64),
+        _ => None,
+    }?;
+    if !matches!(comps, 1 | 3) {
+        return None;
+    }
+    let masked = ["/ImageMask", "/Decode", "/Mask", "/SMask"].iter().any(|k| dict.contains_key(*k));
+    if masked || w * h < 64 * 64 || file_size != w * h * comps {
+        return None;
+    }
+    Some((w, h, comps))
 }
 
 /// Optimizes a single `/Image` stream object from a qpdf JSON export.
@@ -438,11 +404,7 @@ fn optimize_pdf_image(
     if file_size == u64::MAX || file_size < MIN_IMAGE {
         return Ok(None);
     }
-    let filter = match dict.get("/Filter") {
-        Some(Value::Array(a)) if a.len() == 1 => a[0].as_str(),
-        Some(f) => f.as_str(),
-        None => None,
-    };
+    let filter = single_filter(dict);
     let lw = work.join(format!("i{n}"));
     let _ = std::fs::create_dir_all(&lw);
     let mut new_dict = dict.clone();
@@ -477,7 +439,7 @@ fn optimize_pdf_image(
                     .filter(|(m, d)| *m == 0xE2 && d.starts_with(b"ICC_PROFILE"))
                     .collect();
                 let limit = (best.as_deref().map_or(file_size, size) as f64 * keep_ratio) as u64;
-                if let Some((cand, _)) = image::search_methods(ctx, &ref_jpg, reencoders(ctx, &lw, &pnm, &keep), limit, turn.1.is_some())? {
+                if let Some((cand, _, _)) = image::search_methods(ctx, &ref_jpg, reencoders(ctx, &lw, &pnm, &keep), limit, turn.1.is_some())? {
                     best = Some(cand);
                     lossy_hit = true;
                 }
@@ -485,20 +447,9 @@ fn optimize_pdf_image(
         }
     } else if lossy && filter.is_none() {
         // Plain 8-bit RGB/grey pixels (decoded from Flate by qpdf) -> JPEG.
-        let num = |k: &str| dict.get(k).map(deref).and_then(|v| v.as_u64());
-        let (Some(w), Some(h), Some(8)) = (num("/Width"), num("/Height"), num("/BitsPerComponent")) else { return Ok(None) };
-        let cs = dict.get("/ColorSpace").map_or(Value::Null, deref);
-        let comps = match &cs {
-            Value::String(s) if s == "/DeviceRGB" => Some(3),
-            Value::String(s) if s == "/DeviceGray" => Some(1),
-            Value::Array(a) if a.len() == 2 && a[0] == "/ICCBased" => deref(&a[1]).get("/N").and_then(Value::as_u64),
-            _ => None,
-        };
-        let Some(comps) = comps.filter(|c| matches!(c, 1 | 3)) else { return Ok(None) };
-        let masked = ["/ImageMask", "/Decode", "/Mask", "/SMask"].iter().any(|k| dict.contains_key(*k));
-        if masked || w * h < 64 * 64 || file_size != w * h * comps {
+        let Some((w, h, comps)) = parse_raw_image_spec(dict, file_size, deref) else {
             return Ok(None);
-        }
+        };
         // Its turn first: a huge picture waits without its pixels held in memory.
         let (may, _turn) = image::lossy_turn(ctx, w.saturating_mul(h))?;
         if !may {
@@ -520,7 +471,7 @@ fn optimize_pdf_image(
         });
         let limit = (encoded as f64 * keep_ratio) as u64;
         drop((data, f)); // the search reads img.pnm
-        let Some((cand, _)) = image::search_methods(ctx, &pnm, reencoders(ctx, &lw, &pnm, &Vec::new()), limit, _turn.is_some())? else { return Ok(None) };
+        let Some((cand, _, _)) = image::search_methods(ctx, &pnm, reencoders(ctx, &lw, &pnm, &Vec::new()), limit, _turn.is_some())? else { return Ok(None) };
         best = Some(cand);
         lossy_hit = true;
         new_dict.remove("/DecodeParms");
@@ -536,7 +487,7 @@ fn optimize_pdf_image(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image::tools::Tools;
+    use crate::tools::Tools;
     use std::time::Duration;
 
     /// A damaged original (qpdf repairs it while reading) is rewritten only when every page
@@ -596,20 +547,9 @@ mod tests {
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
         let need = ["qpdf", "mutool", "jpegtran", "djpeg", "ssimulacra2"];
         (ffmpeg.exists() && need.iter().all(|n| t.has(n))).then(|| Ctx {
-            tools: t,
-            lossy,
-            target: 93.0,
-            lossy_min_gain: 0.03,
-            strip: false,
-            strict_alpha: false,
             lossy_docs: lossy,
-            threads: 0,
             timeout: Duration::from_secs(300),
-            gate: crate::image::tools::Gate::default(),
-            max: crate::image::Max::default(),
-            slots: None,
-            budget: crate::budget::ResourceBudget::os(),
-            progress: None,
+            ..image::test_ctx(t, lossy)
         })
     }
 
@@ -661,7 +601,7 @@ mod tests {
         assert_eq!(pages_look_same(&lossy, &dir.join("photo.jpg.pdf"), &dir.join("photo.jpg.pdf"), &dir.join("same")).unwrap(), Some(100.0));
         // Multi-page PDF with borrowed CPU slots: every slot comes back.
         let mut slotted = ctx(true).unwrap();
-        let slots = tools::Slots::new(4);
+        let slots = crate::budget::Slots::new(4);
         assert!(slots.acquire(&slotted.gate));
         slotted.slots = Some(slots.clone());
         let multi = dir.join("multi.pdf");
@@ -694,5 +634,27 @@ mod tests {
                 100.0 * (size(&src) - after) as f64 / size(&src) as f64, t.elapsed().as_secs_f64(), r.steps, r.note, e.file_name().to_string_lossy());
             let _ = std::fs::remove_dir_all(&work);
         }
+    }
+
+    #[test]
+    fn raw_pdf_image_and_filter_specs_parse_cleanly() {
+        let no_deref = |v: &Value| v.clone();
+        let rgb: Map<String, Value> = serde_json::from_value(json!({
+            "/Filter": ["/DCTDecode"],
+            "/Width": 100,
+            "/Height": 80,
+            "/BitsPerComponent": 8,
+            "/ColorSpace": "/DeviceRGB"
+        }))
+        .unwrap();
+        assert_eq!(single_filter(&rgb), Some("/DCTDecode"));
+        assert_eq!(parse_raw_image_spec(&rgb, 100 * 80 * 3, &no_deref), Some((100, 80, 3)));
+        assert_eq!(parse_raw_image_spec(&rgb, 999, &no_deref), None, "size mismatch");
+
+        let masked: Map<String, Value> = serde_json::from_value(json!({
+            "/Width": 100, "/Height": 80, "/BitsPerComponent": 8, "/ColorSpace": "/DeviceGray", "/SMask": "9 0 R"
+        }))
+        .unwrap();
+        assert_eq!(parse_raw_image_spec(&masked, 100 * 80, &no_deref), None, "masked images are left alone");
     }
 }

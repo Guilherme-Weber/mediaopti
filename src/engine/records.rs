@@ -1,6 +1,11 @@
 //! The engine's side of the history: recording processed files, recognising known content, saving.
 
-use super::*;
+use super::replace::is_generated_name;
+use super::{Engine, Status, HISTORY_SAVE_DELAY};
+use crate::args;
+use crate::history::{self, ContentHash};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Content-hashes files on a few threads (disk-bound; more threads would only seek more).
 pub(super) fn hash_files_parallel(files: &[PathBuf]) -> Vec<(PathBuf, Option<ContentHash>)> {
@@ -42,8 +47,7 @@ impl Engine {
     /// take it; the disk writes happen outside (after a clear, a library's whole history is
     /// rewritten). `SAVING` keeps saves in the order they were taken.
     pub fn flush_history(&self) {
-        static SAVING: Mutex<()> = Mutex::new(());
-        let _in_order = SAVING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _in_order = self.history_save_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let job = {
             let mut inner = self.lock();
             inner.history_save_pending = false;

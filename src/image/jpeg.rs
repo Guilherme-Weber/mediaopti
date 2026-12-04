@@ -1,6 +1,7 @@
 //! JPEG structure: APPn/COM segments, EXIF orientation, metadata guards and the encoder
 //! quality estimate.
 
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// `(marker, payload)` of the APPn (0xE0-0xEF) and COM (0xFE) segments before the scan.
@@ -13,8 +14,11 @@ const MAX_HEADER_BYTES: usize = 16 << 20;
 /// Streams all APPn (0xE0-0xEF) and COM (0xFE) segments before the first scan (`SOS`),
 /// seeking past other segments so large headers past 1 MB are never truncated.
 pub fn segments(path: &Path) -> Option<Segments> {
-    use std::io::{BufReader, Read, Seek, SeekFrom};
     let mut f = BufReader::new(std::fs::File::open(path).ok()?);
+    segments_from(&mut f)
+}
+
+pub(crate) fn segments_from<R: Read + Seek>(f: &mut R) -> Option<Segments> {
     let mut soi = [0u8; 2];
     f.read_exact(&mut soi).ok()?;
     if soi != [0xFF, 0xD8] {
@@ -68,49 +72,10 @@ pub fn segments(path: &Path) -> Option<Segments> {
 }
 
 fn read_head(path: &Path, max: usize) -> Option<Vec<u8>> {
-    use std::io::Read;
     let f = std::fs::File::open(path).ok()?;
     let mut data = Vec::new();
     f.take(max as u64).read_to_end(&mut data).ok()?;
     Some(data)
-}
-
-#[cfg(test)]
-fn parse_segments(data: &[u8]) -> Option<Segments> {
-    if !data.starts_with(&[0xFF, 0xD8]) {
-        return None;
-    }
-    let mut segs = Vec::new();
-    let mut i = 2;
-    while i + 4 <= data.len() {
-        if data[i] != 0xFF {
-            i += 1;
-            continue;
-        }
-        let m = data[i + 1];
-        if m == 0xFF {
-            i += 1;
-            continue;
-        }
-        if m == 0xD8 || m == 0x01 || (0xD0..=0xD7).contains(&m) {
-            i += 2;
-            continue;
-        }
-        if m == 0xDA || m == 0xD9 {
-            break;
-        }
-        let len = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
-        // The length counts its own 2 bytes: below that the header is damaged.
-        if len < 2 {
-            return None;
-        }
-        let end = (i + 2 + len).min(data.len());
-        if (0xE0..=0xEF).contains(&m) || m == 0xFE {
-            segs.push((m, data[i + 4..end].to_vec()));
-        }
-        i = end;
-    }
-    Some(segs)
 }
 
 /// Identity of a segment: marker plus the first bytes up to a NUL (e.g. `Exif`, `ICC_PROFILE`).
@@ -292,65 +257,80 @@ pub fn with_segments(jpg: &[u8], segs: &Segments) -> Vec<u8> {
     out
 }
 
-/// Where the first image of a JPEG ends (just after its EOI marker), following the segments
-/// and the entropy-coded data. `None` if it can't be followed (damaged, truncated).
-#[cfg(test)]
-pub fn end_of_image(d: &[u8]) -> Option<usize> {
-    if !d.starts_with(&[0xFF, 0xD8]) {
-        return None;
+/// Outcome of streaming a JPEG from start through its first `EOI` (`FF D9`) and any trailing data.
+#[derive(Debug, PartialEq, Eq)]
+pub enum JpegTrailer {
+    /// Not a valid JPEG or truncated before `EOI`.
+    Truncated,
+    /// Clean or zero-padded after `EOI`.
+    Clean,
+    /// Metadata-only Samsung SEF trailer that can be stripped and re-appended unchanged.
+    SamsungMetadata { end: u64, bytes: Vec<u8> },
+    /// Non-zero non-metadata content after `EOI` (motion photo, Ultra HDR, MPO, archive).
+    OtherData,
+}
+
+/// Largest Samsung trailer kept as plain metadata. Measured: 98 bytes on Galaxy S20 photos
+/// (capture time only); motion photos put a whole video here and are refused below anyway.
+const SAMSUNG_TRAILER_MAX: usize = 64 * 1024;
+
+/// Streams a JPEG from disk (64 KiB buffer, never loads the full file into RAM) to classify
+/// its end-of-image and any trailing bytes in a single pass.
+pub fn inspect_trailer(path: &Path) -> JpegTrailer {
+    let Ok(file) = std::fs::File::open(path) else { return JpegTrailer::Truncated };
+    let mut f = BufReader::with_capacity(64 * 1024, file);
+    inspect_trailer_from(&mut f)
+}
+
+pub(crate) fn inspect_trailer_from<R: BufRead + Seek>(f: &mut R) -> JpegTrailer {
+    let Some(end) = find_eoi(f) else {
+        return JpegTrailer::Truncated;
+    };
+    let mut tail = Vec::new();
+    if f.by_ref().take((SAMSUNG_TRAILER_MAX + 1) as u64).read_to_end(&mut tail).is_err() {
+        return JpegTrailer::Truncated;
     }
-    let be16 = |i: usize| -> Option<usize> { Some(usize::from(u16::from_be_bytes([*d.get(i)?, *d.get(i + 1)?]))) };
-    let mut i = 2;
+    if tail.is_empty() {
+        return JpegTrailer::Clean;
+    }
+    if tail.len() <= SAMSUNG_TRAILER_MAX {
+        if tail.iter().all(|&b| b == 0) {
+            return JpegTrailer::Clean;
+        }
+        if is_samsung_metadata_trailer(&tail) {
+            return JpegTrailer::SamsungMetadata { end, bytes: tail };
+        }
+        return JpegTrailer::OtherData;
+    }
+    if tail.iter().any(|&b| b != 0) {
+        return JpegTrailer::OtherData;
+    }
+    // Past SAMSUNG_TRAILER_MAX of zeroes: stream remaining bytes to check for non-zero data.
+    let mut buf = [0u8; 8192];
     loop {
-        if *d.get(i)? != 0xFF {
-            return None;
-        }
-        let m = *d.get(i + 1)?;
-        match m {
-            0xFF => i += 1, // fill byte
-            0xD9 => return Some(i + 2),
-            0x01 | 0xD0..=0xD7 => i += 2,
-            0xDA => {
-                // Scan header, then entropy-coded data up to the next marker (FF 00 is a
-                // stuffed byte, FF D0-D7 a restart marker).
-                i += 2 + be16(i + 2)?;
-                loop {
-                    i += d.get(i..)?.iter().position(|&b| b == 0xFF)?;
-                    match *d.get(i + 1)? {
-                        0x00 | 0xD0..=0xD7 => i += 2,
-                        0xFF => i += 1,
-                        _ => break,
-                    }
-                }
-            }
-            _ => i += 2 + be16(i + 2)?,
+        match f.read(&mut buf) {
+            Ok(0) => return JpegTrailer::Clean,
+            Ok(n) if buf[..n].iter().any(|&b| b != 0) => return JpegTrailer::OtherData,
+            Ok(_) => {}
+            Err(_) => return JpegTrailer::Truncated,
         }
     }
 }
 
-/// Streams a JPEG from disk (64 KiB buffer, never loads the full file into RAM) to check
-/// whether any non-zero data follows its first `EOI` (`FF D9`).
-/// Returns `None` if invalid/truncated before `EOI`, `Some(true)` if non-zero trailing data
-/// exists (MPO, motion photo, Ultra HDR), and `Some(false)` if clean or zero-padded.
-pub fn trailing_data(path: &Path) -> Option<bool> {
-    scan_to_end(path).map(|(_, trailing)| trailing)
-}
-
-/// [`trailing_data`] plus the offset right after the first `EOI`.
-fn scan_to_end(path: &Path) -> Option<(u64, bool)> {
-    use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
-    let mut f = BufReader::with_capacity(64 * 1024, std::fs::File::open(path).ok()?);
+/// Streams through a JPEG's markers and entropy-coded scans to the position right after its
+/// first `EOI` (`FF D9`), or `None` if invalid/truncated.
+fn find_eoi<R: BufRead + Seek>(f: &mut R) -> Option<u64> {
     let mut soi = [0u8; 2];
     f.read_exact(&mut soi).ok()?;
     if soi != [0xFF, 0xD8] {
         return None;
     }
-    let read_u8 = |r: &mut BufReader<std::fs::File>| -> Option<u8> {
+    let read_u8 = |r: &mut R| -> Option<u8> {
         let mut b = [0u8; 1];
         r.read_exact(&mut b).ok()?;
         Some(b[0])
     };
-    let read_len = |r: &mut BufReader<std::fs::File>| -> Option<i64> {
+    let read_len = |r: &mut R| -> Option<i64> {
         let mut b = [0u8; 2];
         r.read_exact(&mut b).ok()?;
         let len = u16::from_be_bytes(b);
@@ -361,35 +341,21 @@ fn scan_to_end(path: &Path) -> Option<(u64, bool)> {
         let m = if let Some(m) = pending_marker.take() {
             m
         } else {
-            if read_u8(&mut f)? != 0xFF {
+            if read_u8(f)? != 0xFF {
                 return None;
             }
-            let mut m = read_u8(&mut f)?;
+            let mut m = read_u8(f)?;
             while m == 0xFF {
-                m = read_u8(&mut f)?;
+                m = read_u8(f)?;
             }
             m
         };
         match m {
-            0xD9 => {
-                // EOI reached: check if any non-zero byte remains.
-                let end = f.stream_position().ok()?;
-                let mut buf = [0u8; 8192];
-                loop {
-                    let n = f.read(&mut buf).ok()?;
-                    if n == 0 {
-                        return Some((end, false));
-                    }
-                    if buf[..n].iter().any(|&b| b != 0) {
-                        return Some((end, true));
-                    }
-                }
-            }
+            0xD9 => return f.stream_position().ok(),
             0x01 | 0xD0..=0xD7 => {}
             0xDA => {
-                let skip = read_len(&mut f)?;
+                let skip = read_len(f)?;
                 f.seek(SeekFrom::Current(skip)).ok()?;
-                // Scan entropy-coded bytes efficiently via BufRead::fill_buf.
                 loop {
                     let buf = f.fill_buf().ok()?;
                     if buf.is_empty() {
@@ -397,9 +363,9 @@ fn scan_to_end(path: &Path) -> Option<(u64, bool)> {
                     }
                     if let Some(pos) = buf.iter().position(|&b| b == 0xFF) {
                         f.consume(pos + 1);
-                        let mut next = read_u8(&mut f)?;
+                        let mut next = read_u8(f)?;
                         while next == 0xFF {
-                            next = read_u8(&mut f)?;
+                            next = read_u8(f)?;
                         }
                         if next == 0x00 || (0xD0..=0xD7).contains(&next) {
                             continue;
@@ -412,34 +378,11 @@ fn scan_to_end(path: &Path) -> Option<(u64, bool)> {
                 }
             }
             _ => {
-                let skip = read_len(&mut f)?;
+                let skip = read_len(f)?;
                 f.seek(SeekFrom::Current(skip)).ok()?;
             }
         }
     }
-}
-
-/// Largest Samsung trailer kept as plain metadata. Measured: 98 bytes on Galaxy S20 photos
-/// (capture time only); motion photos put a whole video here and are refused below anyway.
-const SAMSUNG_TRAILER_MAX: u64 = 64 * 1024;
-
-/// A Samsung "SEF" trailer after the picture's end that holds only metadata (for example the
-/// capture time): `(offset of the trailer, its bytes)`. Such a photo can be optimized with the
-/// trailer put back unchanged. Anything else after the end (motion photo video, gain map, MPO
-/// second picture) returns `None` and keeps the photo out of reach.
-pub fn samsung_trailer(path: &Path) -> Option<(u64, Vec<u8>)> {
-    use std::io::{Read, Seek, SeekFrom};
-    let (end, trailing) = scan_to_end(path)?;
-    let len = std::fs::metadata(path).ok()?.len();
-    let extra = len.checked_sub(end)?;
-    if !trailing || extra > SAMSUNG_TRAILER_MAX {
-        return None;
-    }
-    let mut f = std::fs::File::open(path).ok()?;
-    f.seek(SeekFrom::Start(end)).ok()?;
-    let mut t = Vec::new();
-    f.read_to_end(&mut t).ok()?;
-    is_samsung_metadata_trailer(&t).then_some((end, t))
 }
 
 fn is_samsung_metadata_trailer(t: &[u8]) -> bool {
@@ -466,18 +409,45 @@ const STD_LUMA: [u32; 64] = [
 
 /// Estimated libjpeg-style quality (1-100) from the luminance quantization table.
 pub fn quality(path: &Path) -> Option<f64> {
-    let data = read_head(path, 1 << 16)?;
+    let data = head(path)?;
+    quality_from_bytes(&data)
+}
+
+fn quality_from_bytes(data: &[u8]) -> Option<f64> {
+    if !data.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
     let mut i = 2;
-    while i + 4 <= data.len() && data[i] == 0xFF {
-        let m = data[i + 1];
-        let len = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
+    while i + 2 <= data.len() {
+        if data[i] != 0xFF {
+            return None;
+        }
+        let mut j = i + 1;
+        while j < data.len() && data[j] == 0xFF {
+            j += 1;
+        }
+        let m = *data.get(j)?;
+        if m == 0xD8 || m == 0x01 || (0xD0..=0xD7).contains(&m) {
+            i = j + 1;
+            continue;
+        }
+        if m == 0xDA || m == 0xD9 {
+            break;
+        }
+        let len_hi = *data.get(j + 1)?;
+        let len_lo = *data.get(j + 2)?;
+        let len = u16::from_be_bytes([len_hi, len_lo]) as usize;
+        if len < 2 {
+            return None;
+        }
+        let seg_end = (j + 1 + len).min(data.len());
         if m == 0xDB {
-            let mut j = i + 4;
-            while j < (i + 2 + len).min(data.len()) {
-                let (pq, tq) = (data[j] >> 4, data[j] & 15);
+            let mut k = j + 3;
+            while k < seg_end {
+                let (pq, tq) = (data[k] >> 4, data[k] & 15);
                 let n = if pq == 1 { 128 } else { 64 };
                 if tq == 0 {
-                    let table = data.get(j + 1..j + 1 + n)?;
+                    let table = data.get(k + 1..k + 1 + n)?;
                     let sum: u32 = if pq == 1 {
                         table.chunks(2).map(|c| u32::from(u16::from_be_bytes([c[0], c[1]]))).sum()
                     } else {
@@ -487,13 +457,10 @@ pub fn quality(path: &Path) -> Option<f64> {
                     let q = if scale <= 100.0 { (200.0 - scale) / 2.0 } else { 5000.0 / scale };
                     return Some(q.clamp(1.0, 100.0));
                 }
-                j += 1 + n;
+                k += 1 + n;
             }
         }
-        if m == 0xDA {
-            break;
-        }
-        i += 2 + len;
+        i = j + 1 + len;
     }
     None
 }
@@ -534,10 +501,10 @@ mod tests {
 
     #[test]
     fn segments_orientation_and_guards() {
-        let orig = parse_segments(&jpeg(&[(0xE1, exif(6)), (0xE2, b"ICC_PROFILE\0x".to_vec()), (0xFE, b"hi".to_vec())])).unwrap();
+        let orig = segments_from(&mut std::io::Cursor::new(jpeg(&[(0xE1, exif(6)), (0xE2, b"ICC_PROFILE\0x".to_vec()), (0xFE, b"hi".to_vec())]))).unwrap();
         assert_eq!(orig.len(), 3);
         assert_eq!(exif_orientation(&orig), Some(6));
-        let only_icc = parse_segments(&jpeg(&[(0xE2, b"ICC_PROFILE\0x".to_vec())])).unwrap();
+        let only_icc = segments_from(&mut std::io::Cursor::new(jpeg(&[(0xE2, b"ICC_PROFILE\0x".to_vec())]))).unwrap();
         assert!(!meta_ok(&orig, &only_icc, true), "rotation must survive even when stripping");
         let kept = keep_for_reencode(&orig, true);
         assert_eq!(kept.len(), 2, "ICC and EXIF (rotated)");
@@ -574,10 +541,10 @@ mod tests {
             let mut j = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, len, b'E', b'x', b'i', b'f'];
             j.extend(seg(0xDB, &[0; 65]));
             j.extend([0xFF, 0xDA, 0, 2, 1, 2, 3, 0xFF, 0xD9]);
-            assert_eq!(parse_segments(&j), None, "length {len}");
+            assert_eq!(segments_from(&mut std::io::Cursor::new(&j)), None, "length {len}");
             let mut com = vec![0xFF, 0xD8, 0xFF, 0xFE, 0, len];
             com.extend([0xFF, 0xD9]);
-            assert_eq!(parse_segments(&com), None, "COM length {len}");
+            assert_eq!(segments_from(&mut std::io::Cursor::new(&com)), None, "COM length {len}");
         }
     }
 
@@ -589,34 +556,38 @@ mod tests {
         j.extend([0xFF, 0xDA, 0, 2, 1, 0xFF, 0x00, 2, 0xFF, 0xD3, 3, 0xFF, 0xD9]);
         let end = j.len();
         j.extend([0xFF, 0xD8, 0xFF, 0xD9]);
-        assert_eq!(end_of_image(&j), Some(end));
-        assert_eq!(end_of_image(&j[..end - 1]), None, "truncated");
+        assert_eq!(find_eoi(&mut std::io::Cursor::new(&j)), Some(end as u64));
+        assert_eq!(find_eoi(&mut std::io::Cursor::new(&j[..end - 1])), None, "truncated");
 
-        // Streaming `trailing_data` matches `end_of_image` without loading the file into RAM.
-        let dir = std::env::temp_dir().join(format!("mo-jpeg-trail-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let write = |name: &str, bytes: &[u8]| {
-            let p = dir.join(name);
-            std::fs::write(&p, bytes).unwrap();
-            p
-        };
-        assert_eq!(trailing_data(&write("clean.jpg", &j[..end])), Some(false));
+        assert_eq!(inspect_trailer_from(&mut std::io::Cursor::new(&j[..end])), JpegTrailer::Clean);
         let mut padded = j[..end].to_vec();
         padded.extend(std::iter::repeat_n(0u8, 64));
-        assert_eq!(trailing_data(&write("padded.jpg", &padded)), Some(false));
-        assert_eq!(trailing_data(&write("mpo.jpg", &j)), Some(true));
-        assert_eq!(trailing_data(&write("cut.jpg", &j[..end - 1])), None);
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(inspect_trailer_from(&mut std::io::Cursor::new(&padded)), JpegTrailer::Clean);
+        assert_eq!(inspect_trailer_from(&mut std::io::Cursor::new(&j)), JpegTrailer::OtherData);
+        assert_eq!(inspect_trailer_from(&mut std::io::Cursor::new(&j[..end - 1])), JpegTrailer::Truncated);
     }
 
     #[test]
     fn with_segments_replaces_headers_and_keeps_the_image() {
         let src = jpeg(&[(0xE0, b"JFIF\0".to_vec()), (0xEE, b"Adobe".to_vec())]);
         let out = with_segments(&src, &vec![(0xE1, exif(3))]);
-        let segs = parse_segments(&out).unwrap();
+        let segs = segments_from(&mut std::io::Cursor::new(&out)).unwrap();
         assert_eq!(segs.len(), 1);
         assert_eq!(exif_orientation(&segs), Some(3));
         assert!(out.ends_with(&[0xFF, 0xDA, 0, 2, 1, 2, 3, 0xFF, 0xD9]));
+    }
+
+    #[test]
+    fn quality_handles_fill_bytes_and_large_headers() {
+        let mut j = vec![0xFF, 0xD8, 0xFF, 0xFF];
+        for _ in 0..2 {
+            j.extend(seg(0xED, &vec![b'X'; 40_000]));
+        }
+        j.extend(seg(0xDB, &[0; 65]));
+        j.extend([0xFF, 0xDA, 0, 2, 1, 2, 3, 0xFF, 0xD9]);
+        assert!(quality_from_bytes(&j).is_some());
+        let bad = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 1, 0xFF, 0xD9];
+        assert_eq!(quality_from_bytes(&bad), None);
     }
 
     /// Segments located past the first 1 MB of JPEG headers (e.g., after huge XMP/Photoshop blocks)

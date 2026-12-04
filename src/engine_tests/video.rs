@@ -134,7 +134,7 @@ fn videos_keep_audio_tracks_subtitles_attachments_and_chapters() {
     assert_eq!(engine.snapshot().failed_this_run, 0, "{logs}");
     let probe = |p: &Path| {
         let out = Command::new(&ff).args(["-hide_banner", "-i"]).arg(p).output().unwrap();
-        crate::args::Streams::parse(&String::from_utf8_lossy(&out.stderr))
+        crate::video_spec::Streams::parse(&String::from_utf8_lossy(&out.stderr))
     };
     let show = probe(&media.join("show.mkv"));
     assert_eq!((show.audio, show.subtitles.len(), show.attachments, show.chapters), (2, 1, 1, 2), "{show:?}\n{logs}");
@@ -170,16 +170,79 @@ fn unfinished_probes_never_decide() {
     two_tracks(&infail);
     two_tracks(&outfail);
     let sizes = [std::fs::metadata(&infail).unwrap().len(), std::fs::metadata(&outfail).unwrap().len()];
-    crate::system::PROBE_FAILS_ON.lock().unwrap().extend(["infail.".to_string(), "outfail.mediaopti.".to_string()]);
+    struct FailingProbeRunner {
+        prefixes: Vec<&'static str>,
+    }
+    impl crate::engine::ffmpeg::VideoRunner for FailingProbeRunner {
+        fn probe_streams<'a>(
+            &'a self,
+            engine: &'a Engine,
+            path: &'a Path,
+            cancel: &'a tokio_util::sync::CancellationToken,
+        ) -> crate::engine::ffmpeg::BoxFuture<'a, Result<crate::video_spec::Streams, crate::engine::ffmpeg::Unfinished>> {
+            let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+            if self.prefixes.iter().any(|p| name.starts_with(p)) {
+                return Box::pin(async { Err(crate::engine::ffmpeg::Unfinished) });
+            }
+            crate::engine::ffmpeg::FfmpegAdapter.probe_streams(engine, path, cancel)
+        }
+        fn video_timing<'a>(
+            &'a self,
+            engine: &'a Engine,
+            path: &'a Path,
+            cancel: &'a tokio_util::sync::CancellationToken,
+        ) -> crate::engine::ffmpeg::BoxFuture<'a, Result<Option<(u64, f64)>, crate::engine::ffmpeg::Unfinished>> {
+            crate::engine::ffmpeg::FfmpegAdapter.video_timing(engine, path, cancel)
+        }
+        fn same_audio_track<'a>(
+            &'a self,
+            engine: &'a Engine,
+            a: &'a Path,
+            b: &'a Path,
+            index: usize,
+            cancel: &'a tokio_util::sync::CancellationToken,
+        ) -> crate::engine::ffmpeg::BoxFuture<'a, Result<bool, crate::engine::ffmpeg::Unfinished>> {
+            crate::engine::ffmpeg::FfmpegAdapter.same_audio_track(engine, a, b, index, cancel)
+        }
+        fn encode<'a>(
+            &'a self,
+            engine: &'a Arc<Engine>,
+            worker_id: u32,
+            input: &'a Path,
+            tmp: &'a Path,
+            display: &'a str,
+            plan: &'a crate::video_spec::EncodePlan,
+            cancel: &'a tokio_util::sync::CancellationToken,
+        ) -> crate::engine::ffmpeg::BoxFuture<'a, crate::engine::ffmpeg::Attempt> {
+            crate::engine::ffmpeg::FfmpegAdapter.encode(engine, worker_id, input, tmp, display, plan, cancel)
+        }
+        fn measure_vmaf<'a>(
+            &'a self,
+            engine: &'a Engine,
+            original: &'a Path,
+            encoded: &'a Path,
+            duration_sec: f64,
+            threads: Option<usize>,
+            cancel: &'a tokio_util::sync::CancellationToken,
+        ) -> crate::engine::ffmpeg::BoxFuture<'a, crate::engine::ffmpeg::VmafOutcome> {
+            crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(engine, original, encoded, duration_sec, threads, cancel)
+        }
+    }
 
     let rt = runtime();
-    let (engine, rec) = new_engine(&rt, &root, ff.clone());
+    let rec = Arc::new(Recorder::default());
+    let engine = Engine::new_with_runner(
+        Box::new(RecorderUi(rec.clone())),
+        &root.join("appdata"),
+        ff.clone(),
+        rt.handle().clone(),
+        Arc::new(FailingProbeRunner { prefixes: vec!["infail.", "outfail.mediaopti."] }),
+    );
     rt.block_on(async {
         engine.apply_options(opts("libx264", 2));
         engine.load_dir(media.clone()).await;
         engine.clone().run_batch(opts("libx264", 2)).await;
     });
-    crate::system::PROBE_FAILS_ON.lock().unwrap().retain(|n| n != "infail." && n != "outfail.mediaopti.");
     let logs = rec.logs.lock().unwrap().join("\n");
     println!("{logs}");
     let s = engine.snapshot();
@@ -300,7 +363,7 @@ fn a_camera_timecode_survives_as_an_mkv_tag() {
     let out = media.join("C0001.mkv");
     assert!(out.exists(), "{logs}");
     let listing = Command::new(&ff).args(["-hide_banner", "-i"]).arg(&out).output().unwrap();
-    let after = crate::args::Streams::parse(&String::from_utf8_lossy(&listing.stderr));
+    let after = crate::video_spec::Streams::parse(&String::from_utf8_lossy(&listing.stderr));
     assert_eq!(after.timecode.as_deref(), Some("01:00:00:00"));
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -325,7 +388,7 @@ fn videos_keep_their_tags() {
 
     let probe = |p: &Path| {
         let out = Command::new(&ff).args(["-hide_banner", "-i"]).arg(p).output().unwrap();
-        crate::args::Streams::parse(&String::from_utf8_lossy(&out.stderr))
+        crate::video_spec::Streams::parse(&String::from_utf8_lossy(&out.stderr))
     };
     let before = probe(&media.join("IMG_0001.MOV"));
     assert_eq!(before.tags.len(), 5, "{:?}", before.tags);
@@ -381,7 +444,7 @@ fn audio_is_kept_or_made_flac_and_hdr10_is_kept() {
     assert_eq!(engine.snapshot().compressed_this_run, 3, "{logs}");
     let probe = |p: &Path| {
         let out = Command::new(&ff).args(["-hide_banner", "-i"]).arg(p).output().unwrap();
-        crate::args::Streams::parse(&String::from_utf8_lossy(&out.stderr))
+        crate::video_spec::Streams::parse(&String::from_utf8_lossy(&out.stderr))
     };
     let camera = probe(&media.join("camera.mkv"));
     assert_eq!(camera.audio_codecs, ["flac"], "{camera:?}\n{logs}");

@@ -1,12 +1,18 @@
 //! The work queue: scanned files, classification (video or CPU stage), claiming, and previews.
 
-use super::*;
+use super::replace::is_generated_name;
+use super::{Engine, RunStats, Status};
+use crate::args::{self, ImageMode, Options};
 use crate::format::Kind;
-use std::collections::HashMap;
+use crate::history::{self, History};
+use crate::image;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The CPU stage of a queued file (see `Kind::stage`).
 pub(super) fn cpu_stage(file: &Path) -> usize {
-    image::kind_of(file).map_or(2, Kind::stage)
+    crate::format::Kind::of(file).map_or(2, Kind::stage)
 }
 
 /// How many CPU files of each stage run at once with `slots` CPU slots: audio half the slots
@@ -264,7 +270,7 @@ impl WorkQueue {
     /// Whether `file` (of `size` bytes) is handled by the image workers: PNG/JPEG, still
     /// GIFs, and animated GIFs under the size limit (bigger ones become video).
     pub(super) fn is_image_job(&self, file: &Path, size: u64, options: &Options) -> bool {
-        match image::kind_of(file) {
+        match Kind::of(file) {
             // With videos switched off, big animated GIFs are optimized as GIFs.
             Some(Kind::Gif) => size < options.gif_min_bytes || self.static_gifs.contains(file) || !options.videos,
             Some(_) => true,
@@ -275,7 +281,7 @@ impl WorkQueue {
     /// Whether the settings let the CPU workers take this file: conversions follow their
     /// conversion gate, everything else its category switch.
     pub(super) fn cpu_job_enabled(file: &Path, options: &Options) -> bool {
-        let Some(kind) = image::kind_of(file) else { return false };
+        let Some(kind) = Kind::of(file) else { return false };
         let on = match kind.stage() {
             0 => options.audio != ImageMode::Off,
             1 => options.docs,
@@ -294,14 +300,14 @@ impl WorkQueue {
     /// Whether `file` is processed visually lossless (audio files by the audio setting,
     /// the rest by the image setting).
     pub(super) fn lossy_for(file: &Path, options: &Options) -> bool {
-        let audio = image::kind_of(file).is_some_and(Kind::is_audio);
+        let audio = Kind::of(file).is_some_and(Kind::is_audio);
         (if audio { options.audio } else { options.images }) == ImageMode::Lossy
     }
 
     /// The lossy floor a file is done at: the picture setting for formats whose policy is
     /// `PictureFloor`, and the default for PDFs and lossless-only formats.
     pub(super) fn target_for(file: &Path, options: &Options) -> u32 {
-        match image::kind_of(file).map(|k| k.spec().quality_policy) {
+        match Kind::of(file).map(|k| k.spec().quality_policy) {
             Some(crate::format::QualityPolicy::PictureFloor) => options.image_target,
             _ => image::DEFAULT_TARGET,
         }
@@ -772,155 +778,12 @@ impl WorkQueue {
         let s = kind.stage();
         let rest = std::mem::take(&mut self.cpu_queues[s]);
         let (dropped, kept): (VecDeque<u32>, VecDeque<u32>) =
-            rest.into_iter().partition(|&i| image::kind_of(&self.files[i as usize]) == Some(kind));
+            rest.into_iter().partition(|&i| Kind::of(&self.files[i as usize]) == Some(kind));
         self.cpu_queues[s] = kept;
         let bytes: u64 = dropped.iter().map(|&i| self.file_sizes.get(i as usize).copied().unwrap_or(0)).sum();
         self.queue_bytes[s + 1] = self.queue_bytes[s + 1].saturating_sub(bytes);
         self.queue_revision += 1;
         dropped.len()
-    }
-}
-
-impl Inner {
-    pub(super) fn lossy_for(&self, file: &Path) -> bool {
-        WorkQueue::lossy_for(file, &self.options)
-    }
-
-    pub(super) fn target_for(&self, file: &Path) -> u32 {
-        WorkQueue::target_for(file, &self.options)
-    }
-
-    pub(super) fn image_pass_for(&self, file: &Path) -> history::Pass {
-        WorkQueue::image_pass_for(file, &self.options)
-    }
-
-    pub(super) fn want(&self, file: &Path, size: u64) -> history::Pass {
-        self.queue.want(file, size, &self.options)
-    }
-
-    pub(super) fn images_lossy(&self) -> bool {
-        self.options.images == ImageMode::Lossy
-    }
-
-    pub(super) fn rebuild_queue(&mut self) {
-        self.queue.rebuild(&self.options, &self.history);
-    }
-
-    /// Root of the backup folder for replaced originals, if that option is chosen.
-    pub(super) fn backup_root(&self) -> Option<PathBuf> {
-        let Originals::BackupFolder(chosen) = &self.options.originals else { return None };
-        chosen.clone().or_else(|| self.queue.dir().map(default_backup_root))
-    }
-
-    /// What happens to `original` when it is replaced. Backups mirror the scanned folder's
-    /// structure, so originals can be found (and restored) where they belong.
-    pub(super) fn disposal_for(&self, original: &Path) -> system::Disposal {
-        match &self.options.originals {
-            Originals::Delete => system::Disposal::Delete,
-            Originals::RecycleBin => system::Disposal::RecycleBin,
-            Originals::BackupFolder(_) => {
-                let root = self.backup_root().unwrap_or_else(|| default_backup_root(original));
-                let rel = self
-                    .queue
-                    .dir()
-                    .and_then(|d| original.strip_prefix(d).ok())
-                    .map_or_else(|| PathBuf::from(original.file_name().unwrap_or_default()), Path::to_path_buf);
-                system::Disposal::MoveTo(root.join(rel))
-            }
-        }
-    }
-
-    pub(super) fn reset_run_tracking(&mut self) {
-        self.queue.reset_run_state();
-        self.cpu_started.clear();
-        self.cpu_progress.clear();
-        self.cpu_waiting_memory = false;
-        self.workers.clear();
-        self.worker_files.clear();
-        self.space_saved_mb = 0.0;
-    }
-
-    pub(super) fn snapshot(&self) -> StateDto {
-        let mut total_fps = 0.0;
-        let mut total_speed = 0.0;
-        let mut progress_sum = 0.0;
-        // While paused, the last parsed fps/speed would be stale.
-        let live = self.status != Status::Paused;
-        let workers = self
-            .workers
-            .values()
-            .map(|w| {
-                let (fps, speed) = if live { (w.fps, w.speed) } else { (0.0, 0.0) };
-                total_fps += fps;
-                total_speed += speed;
-                let pct = w.percent.clamp(0.0, 100.0);
-                progress_sum += pct / 100.0;
-                WorkerDto {
-                    file: w.file.clone(),
-                    fps: fps.round() as i64,
-                    speed: round1(speed),
-                    percent: pct.round() as i64,
-                    step: w.step.clone(),
-                    secs: w.started.elapsed().as_secs(),
-                }
-            })
-            .collect();
-
-        let mut started: Vec<(&PathBuf, &Instant)> = self.cpu_started.iter().collect();
-        started.sort_by_key(|(_, t)| **t);
-        let cpu_jobs = started
-            .into_iter()
-            .map(|(p, t)| {
-                let progress = self.cpu_progress.get(p);
-                CpuJob {
-                    name: self.queue.display_name(p),
-                    secs: t.elapsed().as_secs(),
-                    parts: progress.and_then(|pr| pr.get()),
-                    phase: progress.and_then(|pr| pr.phase()),
-                }
-            })
-            .collect();
-        let r = &self.run;
-        let videos_running = self.workers.len();
-        let cpu_active = self.queue.cpu_active();
-        let type_progress = [
-            (r.completed.saturating_sub(r.images_done), r.total.saturating_sub(r.images_total), videos_running),
-            (r.stage_done[0], r.stage_total[0], cpu_active[0]),
-            (r.stage_done[1], r.stage_total[1], cpu_active[1]),
-            (r.stage_done[2], r.stage_total[2], cpu_active[2]),
-        ];
-
-        StateDto {
-            status: self.status,
-            dir: self.queue.dir().map(|d| d.to_string_lossy().into_owned()),
-            total_files: self.queue.total_files(),
-            pending_files: self.queue.remaining_pending(),
-            skipped_known: self.queue.skipped_known(),
-            skipped_generated: self.queue.skipped_generated(),
-            skipped_small_gifs: self.queue.skipped_small_gifs(),
-            history_count: self.history.len(),
-            run_total: self.run.total,
-            completed_this_run: self.run.completed,
-            compressed_this_run: self.run.compressed,
-            kept_this_run: self.run.kept,
-            skipped_this_run: self.run.skipped,
-            failed_this_run: self.run.failed,
-            space_saved_mb: round1(self.space_saved_mb),
-            queue_counts: self.queue.queue_counts(),
-            queue_revision: self.queue.revision(),
-            cpu_jobs,
-            type_progress,
-            cpu_waiting_memory: self.cpu_waiting_memory,
-            scan_found: 0,
-            telemetry: TelemetryDto {
-                total_fps: total_fps.round() as i64,
-                total_speed: round1(total_speed),
-                active_progress_sum: progress_sum,
-                nvenc_util: self.gpu_enc,
-                vram_gb: round1(self.gpu_vram_mb / 1024.0),
-                workers,
-            },
-        }
     }
 }
 
@@ -1076,6 +939,7 @@ mod tests {
 
 #[cfg(test)]
 mod bench {
+    use super::super::{StateDto, Ui};
     use super::*;
 
     struct Quiet;

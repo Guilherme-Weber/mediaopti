@@ -31,7 +31,6 @@ pub struct Release {
     pub sha256: String,
 }
 
-static FOUND: Mutex<Option<Release>> = Mutex::new(None);
 static RESTART: AtomicBool = AtomicBool::new(false);
 /// Held while files are being swapped: the app waits for it before exiting.
 static SWAPPING: Mutex<()> = Mutex::new(());
@@ -42,22 +41,15 @@ pub fn app_exe() -> Option<PathBuf> {
     APP_EXE.get_or_init(|| std::env::current_exe().ok().and_then(|p| p.canonicalize().ok().or(Some(p)))).clone()
 }
 
-/// The newer release found by the last check.
-pub fn found() -> Option<Release> {
-    FOUND.lock().unwrap_or_else(PoisonError::into_inner).clone()
-}
-
 /// Asks GitHub for the latest release. `Ok(None)`: this version is the latest. Blocking.
 pub fn check(scratch: &Path) -> Result<Option<Release>, String> {
-    let release = check_against(scratch, env!("CARGO_PKG_VERSION"))?;
-    release.clone_into(&mut FOUND.lock().unwrap_or_else(PoisonError::into_inner));
-    Ok(release)
+    check_against(scratch, env!("CARGO_PKG_VERSION"))
 }
 
 fn check_against(scratch: &Path, current: &str) -> Result<Option<Release>, String> {
     std::fs::create_dir_all(scratch).map_err(|e| e.to_string())?;
     let json_path = scratch.join(format!("latest-release.{}.json", std::process::id()));
-    let result = crate::image::tools::url_download(LATEST, &json_path)
+    let result = crate::tools::url_download(LATEST, &json_path)
         .and_then(|()| std::fs::read_to_string(&json_path).map_err(|e| e.to_string()))
         .and_then(|json| parse_release(&json, current));
     let _ = std::fs::remove_file(&json_path);
@@ -116,7 +108,7 @@ fn install_into(release: &Release, app_dir: &Path, exe_name: &Path) -> Result<()
     let result = (|| {
         let zip = stage.join("download.zip");
         // About 90 MB: up to 30 minutes on a slow connection.
-        crate::image::tools::url_download_within(&release.zip_url, &zip, 1800)?;
+        crate::tools::url_download_within(&release.zip_url, &zip, 1800)?;
         verify_download(&zip, release)?;
         let files = stage.join("files");
         let list = rename_program(&files, unpack(&zip, &files)?, exe_name)?;

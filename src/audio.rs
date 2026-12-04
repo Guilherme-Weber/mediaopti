@@ -12,8 +12,8 @@
 //!
 //! Audio data is streamed, never read into memory whole (hi-res albums can be huge).
 
-use crate::image::tools::{self, Capture, RunError};
 use crate::image::{self, Ctx, Kind, Optimized};
+use crate::tools::{self, Capture, RunError};
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
@@ -75,31 +75,14 @@ fn skip(why: &str) -> Result<Optimized, AudioError> {
     Ok(Optimized::skipped(why))
 }
 
-/// PNG or JPEG by signature.
-fn sniff(data: &[u8]) -> Option<Kind> {
-    if data.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some(Kind::Png)
-    } else if data.starts_with(b"\xff\xd8\xff") {
-        Some(Kind::Jpg)
-    } else {
-        None
-    }
-}
-
-/// A smaller picture and the steps that made it.
-type Art = (Vec<u8>, Vec<String>);
+/// A smaller picture, the steps that made it, and its lowest lossy score if lossy ran.
+type Art = (Vec<u8>, Vec<String>, Option<f64>);
 
 /// Optimizes an embedded picture.
 fn optimize_art(ctx: &Ctx, data: &[u8], work: &Path) -> Result<Option<Art>, RunError> {
-    let Some(kind) = sniff(data).filter(|_| data.len() >= MIN_ART) else { return Ok(None) };
-    let file = work.join(if kind == Kind::Png { "art.png" } else { "art.jpg" });
-    if std::fs::create_dir_all(work).and_then(|()| std::fs::write(&file, data)).is_err() {
-        return Ok(None);
-    }
+    let Some(kind) = image::sniff_picture_bytes(data).filter(|_| data.len() >= MIN_ART) else { return Ok(None) };
     ctx.phase("cover art", &[]);
-    let r = image::optimize(&Ctx { progress: None, ..ctx.clone() }, kind, &file, work)?;
-    let Some(best) = r.best else { return Ok(None) };
-    Ok(std::fs::read(best).ok().filter(|b| b.len() < data.len()).map(|b| (b, r.steps)))
+    Ok(image::optimize_embedded(&ctx.sub_job(), kind, data, work)?.map(|e| (e.bytes, e.steps, e.lossy_score)))
 }
 
 fn art_label(n: usize, steps: &BTreeSet<String>) -> String {
@@ -323,7 +306,7 @@ fn is_modern(f: &Flac) -> bool {
 /// A cheap look at the original's header: is there anything to try? Most music files have
 /// no cover art (or a tiny one) and a modern encoder; they are not copied or decoded.
 pub fn worth_trying(ctx: &Ctx, kind: Kind, path: &Path) -> bool {
-    let has_art = |data: &[u8]| data.len() >= MIN_ART && sniff(data).is_some();
+    let has_art = |data: &[u8]| data.len() >= MIN_ART && matches!(image::sniff_picture_bytes(data), Some(Kind::Png | Kind::Jpg));
     match kind {
         Kind::Flac => flac_read(path).ok().flatten().is_some_and(|f| {
             ((ctx.max.flac_all || !is_modern(&f)) && ctx.tools.has("flac"))
@@ -745,7 +728,7 @@ fn opus(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
         return Ok(Optimized::nothing());
     };
     let mut new_comments = orig.comments.clone();
-    let (mut n_art, mut art_steps) = (0usize, BTreeSet::new());
+    let (mut n_art, mut art_steps, mut lossy_score) = (0usize, BTreeSet::new(), None);
     for (k, comment) in new_comments.iter_mut().enumerate() {
         let Some(b64) = opus_picture_b64(comment) else { continue };
         let Some(raw) = base64_decode(b64) else { continue };
@@ -753,13 +736,14 @@ fn opus(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
         if pic.data.len() < MIN_ART {
             continue;
         }
-        if let Some((img, s)) = optimize_art(ctx, pic.data, &work.join(format!("art{k}")))? {
+        if let Some((img, s, sc)) = optimize_art(ctx, pic.data, &work.join(format!("art{k}")))? {
             let built = picture_build(&pic, &img);
             let mut entry = b"METADATA_BLOCK_PICTURE=".to_vec();
             entry.extend_from_slice(&base64_encode(&built));
             *comment = entry;
             n_art += 1;
             art_steps.extend(s);
+            lossy_score = image::merge_min_score(lossy_score, sc);
         }
     }
     if n_art == 0 {
@@ -813,7 +797,7 @@ fn opus(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     if !same_audio(ctx, src, &mut orig_audio, &out)? {
         return Ok(Optimized::nothing());
     }
-    Ok(Optimized::found(Some(out), vec![art_label(n_art, &art_steps)]))
+    Ok(Optimized::found(Some(out), vec![art_label(n_art, &art_steps)]).with_lossy_score(lossy_score))
 }
 
 // ---------------------------------------------------------------- other lossless -> FLAC
@@ -839,10 +823,7 @@ const LOSSLESS_CODECS: &[&str] = &[
     "alac", "ape", "wavpack", "tta", "pcm_s16be", "pcm_s16le", "pcm_s24be", "pcm_s24le", "pcm_s32be", "pcm_s32le", "pcm_s8", "pcm_u8",
 ];
 
-fn stream_info(ctx: &Ctx, path: &Path) -> Result<StreamInfo, RunError> {
-    // Without an output ffmpeg exits with an error after describing the input: expected.
-    let ran = tools::run(&ctx.tools.ffmpeg, crate::os_args!["-hide_banner", "-i", path], None, Capture::None, ctx.timeout, &ctx.gate)?;
-    let text = String::from_utf8_lossy(&ran.stderr);
+fn parse_stream_info(text: &str) -> StreamInfo {
     let mut info = StreamInfo::default();
     for line in text.lines().filter(|l| l.trim_start().starts_with("Stream #")) {
         if let Some(rest) = line.split("Audio: ").nth(1) {
@@ -870,7 +851,25 @@ fn stream_info(ctx: &Ctx, path: &Path) -> Result<StreamInfo, RunError> {
             }
         }
     }
-    Ok(info)
+    info
+}
+
+fn stream_info(ctx: &Ctx, path: &Path) -> Result<StreamInfo, RunError> {
+    // Without an output ffmpeg exits with an error after describing the input: expected.
+    let ran = tools::run(&ctx.tools.ffmpeg, crate::os_args!["-hide_banner", "-i", path], None, Capture::None, ctx.timeout, &ctx.gate)?;
+    Ok(parse_stream_info(&String::from_utf8_lossy(&ran.stderr)))
+}
+
+/// Parses ffmpeg `-f ffmetadata` stdout into lower-case `(key, value)` pairs, excluding
+/// container bookkeeping that FLAC does not carry.
+fn parse_ffmetadata_tags(text: &str) -> BTreeSet<(String, String)> {
+    const CONTAINER: &[&str] = &["major_brand", "minor_version", "compatible_brands", "encoder", "handler_name", "vendor_id", "creation_time"];
+    text.lines()
+        .filter(|l| !l.starts_with(';') && !l.starts_with('['))
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.to_ascii_lowercase(), v.to_string()))
+        .filter(|(k, _)| !CONTAINER.contains(&k.as_str()))
+        .collect()
 }
 
 /// The tags of a file as ffmpeg reads them (lower-case keys), without the container's own
@@ -880,16 +879,7 @@ fn tags(ctx: &Ctx, path: &Path) -> Result<Option<BTreeSet<(String, String)>>, Ru
     if !ran.success {
         return Ok(None);
     }
-    const CONTAINER: &[&str] = &["major_brand", "minor_version", "compatible_brands", "encoder", "handler_name", "vendor_id", "creation_time"];
-    let text = String::from_utf8_lossy(&ran.stdout);
-    Ok(Some(
-        text.lines()
-            .filter(|l| !l.starts_with(';') && !l.starts_with('['))
-            .filter_map(|l| l.split_once('='))
-            .map(|(k, v)| (k.to_ascii_lowercase(), v.to_string()))
-            .filter(|(k, _)| !CONTAINER.contains(&k.as_str()))
-            .collect(),
-    ))
+    Ok(Some(parse_ffmetadata_tags(&String::from_utf8_lossy(&ran.stdout))))
 }
 
 /// ALAC, AIFF, APE, WavPack or TTA -> FLAC, kept only when the FLAC decodes to the same
@@ -1067,8 +1057,10 @@ fn wav(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
 /// Cover-art and padding pass on a native FLAC: the audio frames are copied byte for byte
 /// and verified byte-identically (`flac_art_same_layout` + `same_tail`), so the audio stream
 /// does not need to be decoded twice.
-fn flac_cover_pass(ctx: &Ctx, orig: &Flac, src: &Path, work: &Path, best_size: u64) -> Result<Option<(std::path::PathBuf, u64, String)>, AudioError> {
-    let (mut new_blocks, mut n_art, mut art_steps) = (Vec::new(), 0, BTreeSet::new());
+type CoverPassResult = (std::path::PathBuf, u64, String, Option<f64>);
+
+fn flac_cover_pass(ctx: &Ctx, orig: &Flac, src: &Path, work: &Path, best_size: u64) -> Result<Option<CoverPassResult>, AudioError> {
+    let (mut new_blocks, mut n_art, mut art_steps, mut lossy_score) = (Vec::new(), 0, BTreeSet::new(), None);
     for (i, (typ, body)) in orig.blocks.iter().enumerate() {
         if *typ == PADDING && ctx.strip {
             continue;
@@ -1076,10 +1068,11 @@ fn flac_cover_pass(ctx: &Ctx, orig: &Flac, src: &Path, work: &Path, best_size: u
         let mut body = body.clone();
         if *typ == PICTURE {
             if let Some(p) = picture_parse(&body) {
-                if let Some((img, s)) = optimize_art(ctx, p.data, &work.join(format!("art{i}")))? {
+                if let Some((img, s, sc)) = optimize_art(ctx, p.data, &work.join(format!("art{i}")))? {
                     body = picture_build(&p, &img);
                     n_art += 1;
                     art_steps.extend(s);
+                    lossy_score = image::merge_min_score(lossy_score, sc);
                 }
             }
         }
@@ -1094,7 +1087,7 @@ fn flac_cover_pass(ctx: &Ctx, orig: &Flac, src: &Path, work: &Path, best_size: u
     let size = std::fs::metadata(&out)?.len();
     if worth_keeping(best_size, size) && flac_art_same_layout(orig, src, &out, ctx.strip)? {
         let step = if n_art > 0 { art_label(n_art, &art_steps) } else { "no-padding".into() };
-        return Ok(Some((out, size, step)));
+        return Ok(Some((out, size, step, lossy_score)));
     }
     Ok(None)
 }
@@ -1105,7 +1098,7 @@ fn flac_cover_only(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Audi
     let Some(orig) = flac_read(src)? else { return Ok(Optimized::nothing()) };
     let before = std::fs::metadata(src)?.len();
     Ok(match flac_cover_pass(ctx, &orig, src, work, before)? {
-        Some((out, _, step)) => Optimized::found(Some(out), vec![step]),
+        Some((out, _, step, sc)) => Optimized::found(Some(out), vec![step]).with_lossy_score(sc),
         None => Optimized::nothing(),
     })
 }
@@ -1119,10 +1112,11 @@ fn flac(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     let mut best = src.to_path_buf();
     let mut best_size = std::fs::metadata(src)?.len();
     let mut steps = Vec::new();
+    let mut lossy_score = None;
 
     // 1) cover art / padding; the audio frames are copied byte for byte and verified via `same_tail`.
-    if let Some((out, size, step)) = flac_cover_pass(ctx, &orig, src, work, best_size)? {
-        (best, best_size) = (out, size);
+    if let Some((out, size, step, sc)) = flac_cover_pass(ctx, &orig, src, work, best_size)? {
+        (best, best_size, lossy_score) = (out, size, sc);
         steps.push(step);
     }
 
@@ -1149,7 +1143,7 @@ fn flac(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
         }
     }
     let best = (best != src).then_some(best);
-    Ok(Optimized::found(best, steps))
+    Ok(Optimized::found(best, steps).with_lossy_score(lossy_score))
 }
 
 /// Whether an ID3v1 or APE tag follows the audio frames (some taggers append them to FLAC).
@@ -1254,17 +1248,18 @@ fn mp3(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     }
     let padding = tag.len() - i;
 
-    let (mut n_art, mut art_steps) = (0, BTreeSet::new());
+    let (mut n_art, mut art_steps, mut lossy_score) = (0, BTreeSet::new(), None);
     for (k, (fid, fflags, body)) in frames.iter_mut().enumerate() {
         if *fid != b"APIC" || *fflags != [0, 0] || body.len() <= MIN_ART {
             continue;
         }
         let Some(start) = apic_data_start(body) else { continue };
-        if let Some((img, s)) = optimize_art(ctx, &body[start..], &work.join(format!("art{k}")))? {
+        if let Some((img, s, sc)) = optimize_art(ctx, &body[start..], &work.join(format!("art{k}")))? {
             body.truncate(start);
             body.extend_from_slice(&img);
             n_art += 1;
             art_steps.extend(s);
+            lossy_score = image::merge_min_score(lossy_score, sc);
         }
     }
     if n_art == 0 {
@@ -1291,7 +1286,7 @@ fn mp3(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
         && mp3_frames_match(&tag, &new_tag, ver);
     let best = ok.then_some(out);
     let steps = if ok { vec![art_label(n_art, &art_steps)] } else { Vec::new() };
-    Ok(Optimized::found(best, steps))
+    Ok(Optimized::found(best, steps).with_lossy_score(lossy_score.filter(|_| ok)))
 }
 
 /// Offset of the picture data in an APIC frame body:
@@ -1337,7 +1332,7 @@ fn mp3_frames_match(old: &[u8], new: &[u8], ver: u8) -> bool {
             fa == fb
                 && if *fa == b"APIC" {
                     match (apic_data_start(ba), apic_data_start(bb)) {
-                        (Some(x), Some(y)) => ba[..x] == bb[..y] && sniff(&ba[x..]) == sniff(&bb[y..]),
+                        (Some(x), Some(y)) => ba[..x] == bb[..y] && image::sniff_picture_bytes(&ba[x..]) == image::sniff_picture_bytes(&bb[y..]),
                         _ => ba == bb,
                     }
                 } else {
@@ -1349,28 +1344,12 @@ fn mp3_frames_match(old: &[u8], new: &[u8], ver: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image::tools::Tools;
-    use std::time::Duration;
+    use crate::tools::Tools;
 
     fn ctx() -> Option<Ctx> {
         let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
-        (ffmpeg.exists() && ["oxipng", "flac"].iter().all(|n| t.has(n))).then(|| Ctx {
-            tools: t,
-            lossy: false,
-            target: 93.0,
-            lossy_min_gain: 0.03,
-            strip: false,
-            strict_alpha: false,
-            lossy_docs: false,
-            threads: 0,
-            timeout: Duration::from_secs(120),
-            gate: crate::image::tools::Gate::default(),
-            max: crate::image::Max::default(),
-            slots: None,
-            budget: crate::budget::ResourceBudget::os(),
-            progress: None,
-        })
+        (ffmpeg.exists() && ["oxipng", "flac"].iter().all(|n| t.has(n))).then(|| image::test_ctx(t, false))
     }
 
     fn ff(ctx: &Ctx, args: &[&str]) {
@@ -1656,5 +1635,32 @@ mod tests {
         assert!(r.steps[0].starts_with("cover-art[1:"), "{:?}", r.steps);
         assert_eq!(audio_hash(&c, &with_cover).unwrap(), audio_hash(&c, &best).unwrap(), "decoded audio changed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_stream_info_reads_codec_layout_bits_and_covers() {
+        let stderr = "Input #0, mov,mp4, from 'a.m4a':\n\
+            \x20 Stream #0:0(und): Audio: alac (alac / 0x616C6163), 48000 Hz, stereo, s32p (24 bit), 1200 kb/s\n\
+            \x20 Stream #0:1: Video: mjpeg (Baseline), yuvj420p, 500x500 (attached pic)\n";
+        let info = parse_stream_info(stderr);
+        assert_eq!(info.audio_streams, 1);
+        assert_eq!(info.codec, "alac");
+        assert_eq!(info.rate_layout, "48000 Hz, stereo");
+        assert_eq!(info.bits, Some(24));
+        assert_eq!((info.pictures, info.other_video), (1, 0));
+
+        let with_video = "  Stream #0:0: Audio: pcm_s16le, 44100 Hz, mono, s16\n  Stream #0:1: Video: h264\n";
+        let v = parse_stream_info(with_video);
+        assert_eq!((v.bits, v.other_video), (Some(16), 1));
+    }
+
+    #[test]
+    fn parse_ffmetadata_tags_filters_container_fields() {
+        let raw = ";FFMETADATA1\nmajor_brand=M4A \nencoder=Lavf61\nTitle=Track One\nARTIST=Someone\n[CHAPTER]\nTIMEBASE=1/1000\n";
+        let got = parse_ffmetadata_tags(raw);
+        assert!(got.contains(&("title".into(), "Track One".into())));
+        assert!(got.contains(&("artist".into(), "Someone".into())));
+        assert!(got.contains(&("timebase".into(), "1/1000".into())));
+        assert!(!got.iter().any(|(k, _)| k == "encoder" || k == "major_brand"));
     }
 }

@@ -435,6 +435,18 @@ msgstr "de {}"
 msgid " · {} left"
 msgstr " · faltam {}"
 
+msgid "about a minute"
+msgstr "cerca de 1 min"
+
+msgid "about {} min"
+msgstr "cerca de {} min"
+
+msgid "about {} h {} min"
+msgstr "cerca de {} h {} min"
+
+msgid "about {} days {} h"
+msgstr "cerca de {} dias {} h"
+
 msgid "Paused · {} · {} elapsed{}"
 msgstr "Pausado · {} · {} decorridos{}"
 

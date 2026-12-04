@@ -1,6 +1,18 @@
 //! Running a batch: starting and stopping workers, Pause, options, GPU polling, encoder admission.
 
-use super::*;
+use super::vmaf::round1;
+use super::{images, scan, Engine, Inner, Outcome, RunStats, Status};
+use crate::args::{ImageMode, Options};
+use crate::progress::WorkerProgress;
+use crate::system::{self, PowerGuard};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::io::AsyncBufReadExt;
+use tokio_util::sync::CancellationToken;
 
 /// The CPU slots a batch's image, audio and document workers share: every core but one (the
 /// user's choice, 2026-11-19; it was two). The tools run at below-normal priority
@@ -12,19 +24,6 @@ pub fn cpu_slot_count() -> usize {
     cores.saturating_sub(1).max(1)
 }
 
-/// Free GPU memory now, in MB (one `nvidia-smi` query, ~50 ms; asked only when an encoder
-/// starts). `None` without an NVIDIA driver.
-pub(super) async fn free_vram_mb() -> Option<u64> {
-    let mut cmd = tokio::process::Command::new("nvidia-smi");
-    cmd.args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    system::configure_background_command(&mut cmd, false);
-    let out = tokio::time::timeout(Duration::from_secs(5), cmd.output()).await.ok()?.ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().next()?.trim().parse().ok()
-}
-
 fn mode_label(mode: ImageMode, target: u32) -> String {
     match mode {
         ImageMode::Off => "off".into(),
@@ -34,7 +33,26 @@ fn mode_label(mode: ImageMode, target: u32) -> String {
     }
 }
 
+fn unchecked_gifs_if_needed(inner: &Inner, opts: &Options) -> Option<Vec<PathBuf>> {
+    (!inner.working && inner.queue.has_dir() && opts.videos && !inner.queue.gifs_checked())
+        .then(|| inner.queue.animated_candidates())
+}
+
+fn finish_options_with_gifs(inner: &mut Inner, opts: Options, statics: Option<HashSet<PathBuf>>) {
+    inner.options = opts;
+    if let Some(statics) = statics {
+        inner.queue.set_static_gifs(statics);
+    }
+}
+
 impl Engine {
+    /// Checks GIF headers lazily when `Videos` is enabled after a scan done with `Videos` off,
+    /// without holding the engine lock during disk I/O.
+    async fn ensure_gifs_checked(&self, opts: &Options) -> Option<HashSet<PathBuf>> {
+        let gifs = unchecked_gifs_if_needed(&self.lock(), opts)?;
+        Some(self.blocking(move || scan::find_static_gifs(&gifs, None)).await)
+    }
+
     /// [`Self::apply_options`] off the calling thread (the window's): with a million files,
     /// rebuilding the queue takes a moment. The newest settings always win.
     pub fn apply_options_in_background(self: &Arc<Self>, opts: Options) {
@@ -57,25 +75,18 @@ impl Engine {
         let opts = opts.validated();
         let need_gifs = {
             let inner = self.lock();
-            if generation.is_some_and(|g| self.options_generation.load(Ordering::SeqCst) != g) || inner.working {
-                return;
-            }
-            (opts.videos && !inner.queue.gifs_checked() && inner.queue.has_dir())
-                .then(|| inner.queue.animated_candidates())
-        };
-        let checked_gifs = need_gifs.map(|gifs| super::scan::find_static_gifs(&gifs, None));
-        {
-            let mut inner = self.lock();
             if generation.is_some_and(|g| self.options_generation.load(Ordering::SeqCst) != g) {
                 return;
             }
-            if inner.working {
+            unchecked_gifs_if_needed(&inner, &opts)
+        };
+        let checked_gifs = need_gifs.map(|gifs| scan::find_static_gifs(&gifs, None));
+        {
+            let mut inner = self.lock();
+            if generation.is_some_and(|g| self.options_generation.load(Ordering::SeqCst) != g) || inner.working {
                 return;
             }
-            inner.options = opts;
-            if let Some(statics) = checked_gifs {
-                inner.queue.set_static_gifs(statics);
-            }
+            finish_options_with_gifs(&mut inner, opts, checked_gifs);
             if inner.queue.has_dir() {
                 inner.rebuild_queue();
             }
@@ -91,15 +102,7 @@ impl Engine {
     pub async fn run_batch(self: Arc<Self>, opts: Options) {
         // Ensure GIF headers are checked if Videos was enabled since the scan.
         let opts = opts.validated();
-        let lazy_gifs = {
-            let inner = self.lock();
-            (!inner.working && inner.queue.has_dir() && opts.videos && !inner.queue.gifs_checked())
-                .then(|| inner.queue.animated_candidates())
-        };
-        let checked_gifs = match lazy_gifs {
-            Some(gifs) => Some(self.blocking(move || super::scan::find_static_gifs(&gifs, None)).await),
-            None => None,
-        };
+        let checked_gifs = self.ensure_gifs_checked(&opts).await;
         let (total, options) = {
             let mut inner = self.lock();
             if !inner.queue.has_dir() {
@@ -114,10 +117,7 @@ impl Engine {
                 self.send_state(true);
                 return;
             }
-            if let Some(statics) = checked_gifs {
-                inner.queue.set_static_gifs(statics);
-            }
-            inner.options = opts;
+            finish_options_with_gifs(&mut inner, opts, checked_gifs);
             inner.reset_run_tracking();
             inner.rebuild_queue();
             inner.stop_requested = false;
@@ -352,8 +352,8 @@ impl Engine {
         *self.paused.borrow()
     }
 
-    /// Pauses or resumes the running batch. Pausing suspends the active ffmpeg processes
-    /// (they keep their progress), starts no new files and lets the PC sleep again.
+    /// Pauses or resumes the running batch. Pausing ends running jobs (via `release`),
+    /// parks workers between files, and lets the PC sleep again.
     pub fn set_paused(self: &Arc<Self>, pause: bool) {
         let active = {
             let mut inner = self.lock();
@@ -392,17 +392,6 @@ impl Engine {
         self.send_state(true);
     }
 
-    /// Ends the files in progress of a paused batch again (Pause already does). Does nothing
-    /// unless paused.
-    #[cfg(test)]
-    pub fn release_paused_jobs(&self) {
-        let mut inner = self.lock();
-        if inner.status == Status::Paused && inner.working && !inner.stop_requested {
-            inner.release.cancel();
-            inner.release = inner.cancel.child_token();
-        }
-    }
-
     pub fn toggle_pause(self: &Arc<Self>) {
         self.set_paused(!self.is_paused());
     }
@@ -421,7 +410,7 @@ impl Engine {
     /// stopping, or an original is being replaced.
     pub fn busy(&self) -> bool {
         let inner = self.lock();
-        inner.working || inner.running_processes > 0 || inner.queue.active_cpu_total() > 0 || REPLACING.load(Ordering::SeqCst) > 0
+        inner.working || inner.running_processes > 0 || inner.queue.active_cpu_total() > 0 || self.journal.in_flight_replacements() > 0
     }
 
     pub fn shutdown(&self) {
@@ -445,7 +434,7 @@ impl Engine {
         // A file being replaced finishes first (a few seconds at most), so quitting never
         // leaves an original in the Recycle Bin with its new version still under a temp name.
         let until = Instant::now() + Duration::from_secs(15);
-        while REPLACING.load(Ordering::SeqCst) > 0 && Instant::now() < until {
+        while self.journal.in_flight_replacements() > 0 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
         self.flush_history();
@@ -534,6 +523,9 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::Ui;
+    use super::super::StateDto;
+    use std::path::PathBuf;
 
     /// Two settings changes sent in a row both wait for the engine (a long queue rebuild
     /// holds it) and may get it in any order: the older one, arriving last, is dropped.

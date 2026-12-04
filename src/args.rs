@@ -1,17 +1,15 @@
-//! Option normalization and ffmpeg command-line construction.
+//! Option normalization and user-facing batch configuration.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-pub use crate::format::{ext_lower, is_animated_picture, is_gif, is_webp, REMUX_TO_MP4_EXTS};
-#[cfg(test)]
-pub use crate::format::is_video_file;
-
+pub use crate::format::{ext_lower, is_animated_picture, is_gif, is_webp};
 
 const ALLOWED_CRF: &[u32] = &[20, 23, 26];
 const ALLOWED_PRESETS: &[&str] = &[
     "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow",
 ];
-const ALLOWED_ENCODERS: &[&str] = &[
+#[cfg(test)]
+pub const ALLOWED_ENCODERS: &[&str] = &[
     "av1_nvenc",
     "hevc_nvenc",
     "h264_nvenc",
@@ -25,6 +23,53 @@ pub const ALLOWED_GIF_MIN_MB: &[u32] = &[0, 1, 5, NO_GIFS];
 /// VMAF floors for the quality-checked fallback; 0 turns it off.
 pub const ALLOWED_VMAF_FLOOR: &[u32] = &[0, 93, 95];
 const ALLOWED_IMAGE_TARGETS: &[u32] = &[80, 85, 93];
+
+/// Supported video encoders and their hardware/bit-depth/dimension characteristics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoEncoder {
+    Av1Nvenc,
+    HevcNvenc,
+    H264Nvenc,
+    Libx264,
+}
+
+impl VideoEncoder {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "av1_nvenc" => Some(Self::Av1Nvenc),
+            "hevc_nvenc" => Some(Self::HevcNvenc),
+            "h264_nvenc" => Some(Self::H264Nvenc),
+            "libx264" => Some(Self::Libx264),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Av1Nvenc => "av1_nvenc",
+            Self::HevcNvenc => "hevc_nvenc",
+            Self::H264Nvenc => "h264_nvenc",
+            Self::Libx264 => "libx264",
+        }
+    }
+
+    pub fn is_nvenc(self) -> bool {
+        !matches!(self, Self::Libx264)
+    }
+
+    pub fn is_10bit_nvenc(self) -> bool {
+        matches!(self, Self::Av1Nvenc | Self::HevcNvenc)
+    }
+
+    /// Minimum even-rounded `(width, height)` accepted by NVENC (`None` for CPU `libx264`).
+    pub fn nvenc_min_side(self) -> Option<(u32, u32)> {
+        match self {
+            Self::Av1Nvenc | Self::HevcNvenc => Some((130, 130)),
+            Self::H264Nvenc => Some((146, 130)),
+            Self::Libx264 => None,
+        }
+    }
+}
 
 /// What happens to an original once a smaller version replaces it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,252 +106,6 @@ impl Conversions {
     pub const ALL: Self = Self { wav: true, images: true, cbr: true };
     #[cfg(test)]
     pub const NONE: Self = Self { wav: false, images: false, cbr: false };
-}
-
-/// What a video file holds besides its main picture, as `ffmpeg -i` lists it: carried into
-/// the new version and checked there (nothing may be lost on the way).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Streams {
-    pub audio: usize,
-    /// Each audio track's codec and channel count, in order.
-    pub audio_codecs: Vec<String>,
-    pub audio_channels: Vec<u32>,
-    /// Subtitle codecs (`subrip`, `ass`, `mov_text`, `hdmv_pgs_subtitle`...).
-    pub subtitles: Vec<String>,
-    /// Attachments (fonts and pictures in MKV).
-    pub attachments: usize,
-    /// Input indexes of cover pictures (`attached pic` video streams).
-    pub covers: Vec<usize>,
-    /// Video tracks besides the main one (not covers): a dashcam's rear camera, a screen
-    /// recording's webcam. Only the main one is encoded, so such a file is left alone.
-    pub extra_videos: usize,
-    /// An audio track is lossless (FLAC, ALAC, TrueHD, DTS-HD MA, PCM...): never re-encoded
-    /// to AAC by the retry for audio the muxer refused.
-    pub lossless_audio: bool,
-    pub chapters: usize,
-    /// Container duration in seconds.
-    pub duration: Option<f64>,
-    /// The duration comes from a container whose header only estimates it (MPEG-TS/PS, AVI,
-    /// FLV, ASF/WMV): a new version may differ from it by up to 1%.
-    pub duration_is_estimate: bool,
-    /// Data tracks by tag (`tmcd` timecode, `qtvr`, `gpmd` telemetry...).
-    pub data: Vec<String>,
-    /// The start timecode (`timecode` stream tag): a `tmcd` track's value in MOV/MP4, a
-    /// `TIMECODE` tag on the video in MKV (which has no timecode tracks).
-    pub timecode: Option<String>,
-    /// HDR transfer (PQ or HLG) on the main picture.
-    pub hdr: bool,
-    /// HDR10 static metadata on the first frame (filled by the engine for HDR files only).
-    pub mastering: bool,
-    pub light_level: bool,
-    /// HDR10+ dynamic metadata on the first frame (filled by the engine, HDR files only).
-    pub hdr10_plus: bool,
-    pub dolby_vision: bool,
-    /// The main picture's size.
-    pub size: Option<(u32, u32)>,
-    /// Even-rounded frame size if the main video stream may be decoded on the GPU
-    /// (H.264/HEVC/AV1/VP9 at 4:2:0, not rotated), parsed from the same `ffmpeg -i` listing.
-    pub gpu_size: Option<(u32, u32)>,
-    /// The container's own tags (recording date, place, camera, title...), keys in lower
-    /// case; the format's bookkeeping (`major_brand`, `encoder`...) is left out.
-    pub tags: Vec<(String, String)>,
-}
-
-/// Whether NVENC takes a picture of this size (after rounding down to even sides, as the
-/// encode does). Measured on an RTX 5070 Ti: AV1 and HEVC need 130 px on each side, H.264
-/// a width of 146 and a height of 130; smaller ones fail to start ("Frame dimension").
-pub fn nvenc_fits(encoder: &str, (w, h): (u32, u32)) -> bool {
-    let (w, h) = (w & !1, h & !1);
-    let min_w = if encoder == "h264_nvenc" { 146 } else { 130 };
-    w >= min_w && h >= 130
-}
-
-/// Tags the muxer writes for itself: not the file's content.
-const OWN_TAGS: &[&str] = &["major_brand", "minor_version", "compatible_brands", "encoder"];
-
-impl Streams {
-    /// The recording date as one value: QuickTime files may list it twice (`a;b`).
-    pub fn creation_time(&self) -> Option<&str> {
-        self.tags.iter().find(|(k, _)| k == "creation_time").map(|(_, v)| v.split(';').next().unwrap_or_default().trim())
-    }
-}
-
-/// Lossless audio codecs as `ffmpeg -i` names them (PCM is `pcm_*`, DTS-HD MA a `dts` profile).
-const LOSSLESS_AUDIO: &[&str] = &["flac", "alac", "truehd", "mlp", "wavpack", "tta", "ape", "shorten", "wmalossless", "tak", "mp4als", "dst", "ralf"];
-
-/// Audio codecs an MP4 holds as they are (copied, never re-encoded).
-const MP4_AUDIO: &[&str] = &["aac", "mp3", "mp2", "opus", "ac3", "eac3", "alac"];
-
-/// Integer PCM: re-encoded to FLAC (lossless, about half the size; checked by decoding).
-pub fn is_integer_pcm(codec: &str) -> bool {
-    ["pcm_s16", "pcm_s24", "pcm_s32", "pcm_u8", "pcm_s8"].iter().any(|p| codec.starts_with(p))
-}
-
-fn channel_count(layout: &str) -> u32 {
-    let l = layout.trim();
-    if let Some(n) = l.strip_suffix(" channels").and_then(|n| n.trim().parse().ok()) {
-        return n;
-    }
-    match l.split('(').next().unwrap_or_default() {
-        "mono" => 1,
-        "stereo" | "downmix" => 2,
-        "2.1" | "3.0" => 3,
-        "quad" | "4.0" | "3.1" => 4,
-        "4.1" | "5.0" => 5,
-        "5.1" | "6.0" | "hexagonal" => 6,
-        "6.1" | "7.0" => 7,
-        "7.1" | "octagonal" => 8,
-        _ => 2,
-    }
-}
-
-impl Streams {
-    /// Reads the listing ffmpeg prints for `ffmpeg -i <file>` (one input).
-    pub fn parse(listing: &str) -> Self {
-        let mut s = Streams::default();
-        let mut main_video = false;
-        // The input's own tags: between "Input #0" and "Duration:".
-        let mut in_tags = false;
-        for raw in listing.lines() {
-            let line = raw.trim();
-            if line.starts_with("Input #0") {
-                in_tags = true;
-                // "Input #0, mpegts, from 'x.ts':" names the demuxer.
-                let format = line.split(", from").next().unwrap_or_default();
-                s.duration_is_estimate = ["mpegts", "mpeg", "avi", "flv", "asf"].iter().any(|f| format.split([',', ' ']).any(|w| w == *f));
-                continue;
-            }
-            if in_tags && !line.starts_with("Duration: ") {
-                // Tags are indented under "Metadata:"; anything else (an ffmpeg warning) isn't one.
-                if let Some((k, v)) = line.split_once(':').filter(|_| raw.starts_with("    ")) {
-                    let key = k.trim().to_ascii_lowercase();
-                    if key.is_empty() {
-                        if let Some(last) = s.tags.last_mut() {
-                            last.1.push('\n');
-                            last.1.push_str(v.trim());
-                        }
-                    } else if !OWN_TAGS.contains(&key.as_str()) {
-                        s.tags.push((key, v.trim().to_string()));
-                    }
-                }
-                continue;
-            }
-            in_tags = false;
-            if s.timecode.is_none() {
-                if let Some((_, v)) = line.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("timecode")) {
-                    s.timecode = Some(v.trim().to_string());
-                }
-            }
-            if line.contains("DOVI configuration record") {
-                s.dolby_vision = true;
-            }
-            if line.starts_with("Chapter #0:") {
-                s.chapters += 1;
-            } else if let Some(rest) = line.strip_prefix("Duration: ") {
-                let t = rest.split(',').next().unwrap_or_default();
-                let p: Vec<f64> = t.split(':').filter_map(|x| x.trim().parse().ok()).collect();
-                if p.len() == 3 {
-                    s.duration = Some(p[0] * 3600.0 + p[1] * 60.0 + p[2]);
-                }
-            } else if let Some(rest) = line.strip_prefix("Stream #0:") {
-                let index = rest.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<usize>().ok());
-                if let Some((_, a)) = rest.split_once(": Audio: ") {
-                    s.audio += 1;
-                    let codec = a.split([' ', ',', '(']).next().unwrap_or_default();
-                    s.lossless_audio |= LOSSLESS_AUDIO.contains(&codec)
-                        || codec.starts_with("pcm_")
-                        || codec.starts_with("dsd_")
-                        // "(DTS-HD MA)", "(DTS-HD MA + DTS:X)", "(DTS-HD MA + DTS:X IMAX)"
-                        || (codec == "dts" && a.contains("(DTS-HD MA"));
-                    s.audio_codecs.push(codec.to_string());
-                    let layout = a.split_once(" Hz, ").map_or("", |(_, r)| r.split(',').next().unwrap_or_default());
-                    s.audio_channels.push(channel_count(layout));
-                } else if let Some((_, d)) = rest.split_once(": Data: ") {
-                    // "none (qtvr / 0x72767471)", "bin_data (gpmd / ...)", "none, 0 kb/s"
-                    let codec = d.split([' ', ',']).next().unwrap_or_default();
-                    let tag = d[codec.len()..].strip_prefix(" (").and_then(|t| t.split([' ', '/', ')']).next()).filter(|t| !t.is_empty());
-                    s.data.push(tag.unwrap_or(codec).to_string());
-                } else if let Some((_, codec)) = rest.split_once(": Subtitle: ") {
-                    s.subtitles.push(codec.split([' ', ',', '(']).next().unwrap_or_default().to_string());
-                } else if rest.contains(": Attachment:") {
-                    s.attachments += 1;
-                } else if rest.contains(": Video:") && rest.contains("(attached pic)") {
-                    s.covers.extend(index);
-                } else if rest.contains(": Video:") && !main_video {
-                    main_video = true;
-                    s.hdr = rest.contains("smpte2084") || rest.contains("arib-std-b67");
-                    s.size = rest.split([' ', ',']).find_map(|t| {
-                        let (w, h) = t.split_once('x')?;
-                        Some((w.parse().ok()?, h.parse().ok()?))
-                    });
-                } else if rest.contains(": Video:") {
-                    s.extra_videos += 1;
-                }
-            }
-        }
-        s
-    }
-
-    /// Whether an MP4 can hold all of it as it is: no attachments, subtitles only in
-    /// mov_text (converting others would lose styling or can't be done at all), and audio
-    /// it takes without re-encoding (or non-copyable game audio re-encoded to AAC; integer
-    /// PCM becomes FLAC in MKV).
-    pub fn fits_mp4(&self) -> bool {
-        self.attachments == 0
-            && self.subtitles.iter().all(|c| c == "mov_text")
-            && self.audio_codecs.iter().all(|c| MP4_AUDIO.contains(&c.as_str()) || is_non_copyable_audio(c))
-    }
-
-    /// What makes the file unfit for re-encoding without losing something, if anything:
-    /// Dolby Vision (its dynamic metadata can't be re-encoded) or a data track no container
-    /// ffmpeg writes can carry (only `tmcd` timecode is rebuilt, in MP4/MOV).
-    pub fn blocker(&self, drop_data: bool) -> Option<Blocked> {
-        if self.dolby_vision {
-            return Some(Blocked { why: "Dolby Vision (its dynamic metadata can't be re-encoded)".into(), permanent: true });
-        }
-        if self.hdr10_plus {
-            return Some(Blocked { why: "HDR10+ (its dynamic metadata can't be re-encoded)".into(), permanent: true });
-        }
-        if self.extra_videos > 0 {
-            // Only the main picture is encoded: the other cameras would be lost.
-            return Some(Blocked { why: "more than one video track (only the first could be re-encoded)".into(), permanent: true });
-        }
-        if self.data.iter().any(|t| t == "qtvr") {
-            // The picture is the panorama's tiles: re-encoded, it is no longer a panorama.
-            return Some(Blocked { why: "a QuickTime VR panorama".into(), permanent: true });
-        }
-        let other = self.dropped_data();
-        (!other.is_empty() && !drop_data).then(|| Blocked {
-            why: format!("a data track that can't be carried over ({})", other.join(", ")),
-            permanent: false,
-        })
-    }
-
-    /// The data tracks the new version can't hold (everything but the timecode).
-    pub fn dropped_data(&self) -> Vec<&str> {
-        self.data.iter().map(String::as_str).filter(|t| *t != "tmcd").collect()
-    }
-}
-
-/// Why a video is left as it is (`Streams::blocker`).
-#[derive(Debug, PartialEq, Eq)]
-pub struct Blocked {
-    pub why: String,
-    /// Nothing can change it, so it goes into history; otherwise the "Remove data tracks"
-    /// option may let it through in a later run.
-    pub permanent: bool,
-}
-
-/// The extension of the new version: MP4 for the old containers (and GIFs), else the same as
-/// the original; MKV instead of MP4 when the file holds what MP4 can't (`Streams::fits_mp4`).
-pub fn output_ext(input: &Path, streams: &Streams) -> String {
-    let ext = ext_lower(input);
-    let target = if REMUX_TO_MP4_EXTS.contains(&ext.as_str()) { "mp4".to_string() } else { ext };
-    if matches!(target.as_str(), "mp4" | "m4v") && !is_animated_picture(input) && !streams.fits_mp4() {
-        "mkv".into()
-    } else {
-        target
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -360,7 +159,7 @@ impl Default for Options {
         Self {
             crf: 23,
             preset: "slow".into(),
-            encoder: "av1_nvenc".into(),
+            encoder: VideoEncoder::Av1Nvenc.as_str().into(),
             concurrency: 4,
             originals: Originals::RecycleBin,
             gif_min_bytes: 1024 * 1024,
@@ -384,6 +183,10 @@ impl Default for Options {
 }
 
 impl Options {
+    pub fn video_encoder(&self) -> VideoEncoder {
+        VideoEncoder::parse(&self.encoder).unwrap_or(VideoEncoder::Av1Nvenc)
+    }
+
     /// Clamps any out-of-range values back to defaults and clears blank folder paths.
     pub fn validated(mut self) -> Self {
         let d = Options::default();
@@ -393,7 +196,7 @@ impl Options {
         if !ALLOWED_PRESETS.contains(&self.preset.as_str()) {
             self.preset = d.preset;
         }
-        if !ALLOWED_ENCODERS.contains(&self.encoder.as_str()) {
+        if VideoEncoder::parse(&self.encoder).is_none() {
             self.encoder = d.encoder;
         }
         if !ALLOWED_CONCURRENCY.contains(&self.concurrency) {
@@ -402,7 +205,10 @@ impl Options {
         if !ALLOWED_IMAGE_TARGETS.contains(&self.image_target) {
             self.image_target = d.image_target;
         }
-        if self.vmaf_floor.is_some_and(|v| !ALLOWED_VMAF_FLOOR.iter().skip(1).any(|&f| f64::from(f) == v)) {
+        if self
+            .vmaf_floor
+            .is_some_and(|v| !ALLOWED_VMAF_FLOOR.iter().skip(1).any(|&f| f64::from(f) == v))
+        {
             self.vmaf_floor = d.vmaf_floor;
         }
         if let Originals::BackupFolder(ref mut dir) = self.originals {
@@ -410,280 +216,32 @@ impl Options {
                 *dir = None;
             }
         }
-        if self.temp_dir.as_ref().is_some_and(|p| p.as_os_str().to_string_lossy().trim().is_empty()) {
+        if self
+            .temp_dir
+            .as_ref()
+            .is_some_and(|p| p.as_os_str().to_string_lossy().trim().is_empty())
+        {
             self.temp_dir = None;
         }
         self
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Mode {
-    #[default]
-    Primary,
-    TranscodeAudio,
-    CpuFallback,
-}
-
-/// Per-attempt encoding parameters (kept separate from immutable batch [`Options`]).
-#[derive(Clone, Debug, Default)]
-pub struct EncodePlan {
-    pub mode: Mode,
-    /// Added to the CQ/CRF for the quality-checked retry (0 for the normal encode).
-    pub cq_boost: u32,
-    /// Decode on the GPU (NVDEC) and scale there to this fixed size when checked safe.
-    pub gpu_decode: Option<(u32, u32)>,
-    /// What the file being encoded holds besides its picture.
-    pub streams: Streams,
-}
-
-/// Audio codecs that neither MP4 nor MKV can stream-copy (e.g. Bink game audio): transcoded
-/// directly to AAC at 96 kb/s per channel so every track survives.
-pub fn is_non_copyable_audio(codec: &str) -> bool {
-    matches!(codec, "binkaudio_dct" | "binkaudio_rdft")
-}
-
-/// `<dir>/<stem>.mediaopti.w<id><ext>`, switching legacy containers to `.mp4`.
-#[cfg(test)]
-pub fn temp_name(input: &Path, worker_id: u32) -> std::path::PathBuf {
-    let out_ext = if REMUX_TO_MP4_EXTS.contains(&ext_lower(input).as_str()) {
-        "mp4".to_string()
-    } else {
-        input.extension().map_or_default(|e| e.to_string_lossy().into_owned())
-    };
-    temp_name_with(input, worker_id, &out_ext)
-}
-
-/// `<dir>/<stem>.mediaopti.w<id>.<ext>` (see [`output_ext`]).
-pub fn temp_name_with(input: &Path, worker_id: u32, ext: &str) -> std::path::PathBuf {
-    let stem = input.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
-    let dot = if ext.is_empty() { "" } else { "." };
-    input.with_file_name(format!("{stem}.mediaopti.w{worker_id}{dot}{ext}"))
-}
-
-fn map_nvenc_preset(ui_preset: &str) -> &'static str {
-    match ui_preset {
-        "ultrafast" => "p4",
-        "superfast" | "veryfast" => "p5",
-        "faster" | "fast" => "p6",
-        _ => "p7",
-    }
-}
-
-fn s(items: &[&str]) -> Vec<String> {
-    items.iter().map(ToString::to_string).collect()
-}
-
-pub fn build_ffmpeg_args(input: &Path, tmp: &Path, options: &Options, plan: &EncodePlan) -> Vec<String> {
-    let input = input.to_string_lossy().into_owned();
-    let tmp = tmp.to_string_lossy().into_owned();
-    // x264 CRF and NVENC CQ both top out at 51 (AV1 NVENC at 63); the boost only applies to
-    // the quality-checked retry.
-    let boost = plan.cq_boost;
-    let mode = plan.mode;
-    let streams = &plan.streams;
-    let crf = options.crf;
-    let x264_crf = (crf + boost).min(51);
-    let preset = options.preset.as_str();
-    let nvenc_preset = map_nvenc_preset(preset);
-    let gif = is_animated_picture(Path::new(&input));
-
-    // -reinit_filter 0 prevents mid-stream resolution changes from crashing the filtergraph
-    let base = s(&[
-        "-hide_banner", "-loglevel", "info", "-stats", "-fflags", "+genpts", "-reinit_filter", "0",
-    ]);
-    // Ensures dimensions are even and at least 2x2 (never 0x0 on tiny inputs)
-    let even_scale = s(&["-vf", "scale=max(2\\,trunc(iw/2)*2):max(2\\,trunc(ih/2)*2)"]);
-    // Animated pictures (GIF/WebP) carry variable per-frame delays; keep every frame's exact
-    // demux timestamp instead of letting the MP4 muxer resample/quantize to a fixed rate.
-    let anim_flags = || s(&["-an", "-fps_mode", "passthrough", "-enc_time_base", "demux"]);
-    let x264_audio = if gif {
-        anim_flags()
-    } else {
-        copy_audio(streams)
-    };
-
-    // Everything else the file holds is carried over: subtitles, attachments (MKV only: the
-    // output is MKV whenever there are some, see `output_ext`) and cover pictures, copied.
-    let mut keep = Vec::new();
-    if !gif {
-        keep.extend(s(&["-map", "0:s?", "-c:s", "copy"]));
-        if ext_lower(Path::new(&tmp)) == "mkv" {
-            keep.extend(s(&["-map", "0:t?"]));
-        }
-        for (k, index) in streams.covers.iter().enumerate() {
-            let n = k + 1; // output video 0 is the encoded picture
-            keep.extend(["-map".into(), format!("0:{index}"), format!("-c:v:{n}"), "copy".into(), format!("-disposition:v:{n}"), "attached_pic".into()]);
-        }
-    }
-
-    let mut args = base;
-
-    // Software CPU fallback for tiny GIFs/stickers or streams rejected by NVENC.
-    if mode == Mode::CpuFallback {
-        args.extend(s(&["-i", &input, "-map", "0:V:0"]));
-        args.extend(tag_flags(streams));
-        args.extend(even_scale);
-        args.extend(s(&["-c:v", "libx264", "-preset", "slow", "-crf", &x264_crf.to_string(), "-pix_fmt", "yuv420p"]));
-        if gif {
-            args.extend(anim_flags());
-        } else {
-            // Old VFR WMV/AVI files that reach this fallback could stall the muxer
-            // (FreeYourself.wmv): constant frame rate and a deep muxing queue. The audio is
-            // carried over as in the normal encode (this is a fallback for the picture).
-            args.extend(s(&["-fps_mode", "cfr", "-max_muxing_queue_size", "4096"]));
-            args.extend(copy_audio(streams));
-        }
-        args.extend(keep.clone());
-        args.extend(s(&["-movflags", "+faststart+use_metadata_tags", "-y", &tmp]));
-        return streams_specific(args, streams);
-    }
-
-    let audio_flags = if gif {
-        anim_flags()
-    } else if mode == Mode::TranscodeAudio {
-        // The muxer refused the audio as it was: every track re-encoded to AAC, keeping its
-        // channels, with timing repaired. 96 kb/s per channel (192 for stereo, 576 for 5.1) is
-        // above transparency for ffmpeg's AAC; the source here is old lossy audio (WMA, MP3)
-        // at or below that, so the second generation is not audibly worse.
-        let mut a = s(&["-fps_mode", "cfr", "-max_muxing_queue_size", "4096", "-map", "0:a?", "-af", "aresample=async=1:first_pts=0", "-c:a", "aac"]);
-        for (i, ch) in streams.audio_channels.iter().enumerate() {
-            a.extend([format!("-b:a:{i}"), format!("{}k", 96 * (*ch).max(1))]);
-        }
-        if streams.audio_channels.is_empty() {
-            a.extend(s(&["-b:a", "192k"]));
-        }
-        a
-    } else {
-        copy_audio(streams)
-    };
-
-    let nvenc = |codec: &str, cq: u32, aq: &str, bf: &str, ten_bit: bool| {
-        // GPU decode only feeds the 10-bit encoders: scale_cuda converts to P010 there, and
-        // for 4:2:0 input it hands the encoder the same frames as the CPU path (checked).
-        let gpu = plan.gpu_decode.filter(|_| ten_bit);
-        let mut a = if gpu.is_some() { s(&["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]) } else { Vec::new() };
-        a.extend(s(&["-i", &input, "-map", "0:V:0"]));
-        a.extend(tag_flags(streams));
-        if let Some((w, h)) = gpu {
-            a.extend(s(&["-vf", &format!("scale_cuda=w={w}:h={h}:format=p010le")]));
-        } else {
-            a.extend(even_scale.clone());
-        }
-        a.extend(s(&[
-            "-c:v", codec, "-preset", nvenc_preset, "-tune", "hq", "-rc", "vbr", "-cq",
-            &cq.to_string(), "-b:v", "0", "-multipass", "fullres", "-rc-lookahead", "32",
-            "-spatial-aq", "1", "-temporal-aq", "1", "-aq-strength", aq, "-bf", bf,
-            "-b_ref_mode", "middle",
-        ]));
-        if ten_bit && gpu.is_none() {
-            a.extend(s(&["-pix_fmt", "p010le"]));
-        }
-        a.extend(audio_flags.clone());
-        a.extend(keep.clone());
-        a.extend(s(&["-movflags", "+faststart+use_metadata_tags", "-y", &tmp]));
-        a
-    };
-
-    match options.encoder.as_str() {
-        "av1_nvenc" => {
-            let cq = (match crf { 20 => 32, 26 => 40, _ => 36 } + boost).min(63);
-            args.extend(nvenc("av1_nvenc", cq, "5", "4", true));
-        }
-        "hevc_nvenc" => {
-            let cq = (match crf { 20 => 26, 26 => 34, _ => 30 } + boost).min(51);
-            args.extend(nvenc("hevc_nvenc", cq, "6", "4", true));
-        }
-        "h264_nvenc" => {
-            let cq = (match crf { 20 => 22, 26 => 28, _ => 25 } + boost).min(51);
-            args.extend(nvenc("h264_nvenc", cq, "7", "3", false));
-        }
-        _ => {
-            args.extend(s(&["-i", &input, "-map", "0:V:0"]));
-            args.extend(even_scale);
-            args.extend(s(&["-vcodec", "libx264", "-preset", preset, "-crf", &x264_crf.to_string()]));
-            args.extend(tag_flags(streams));
-            args.extend(x264_audio);
-            args.extend(keep);
-            args.extend(s(&["-movflags", "+use_metadata_tags", "-y", &tmp]));
-        }
-    }
-
-    // On the GPU path the filter must be rebuilt when the frame size changes: scale_cuda
-    // then scales the new size to the fixed output. Kept as it was, it passes the larger
-    // frames on and NVENC encodes only their top-left corner, without any error.
-    if args.iter().any(|a| a == "-hwaccel") {
-        if let Some(i) = args.iter().position(|a| a == "-reinit_filter") {
-            args.drain(i..i + 2);
-        }
-    }
-    streams_specific(args, streams)
-}
-
-/// The input's tags carried over (with `use_metadata_tags`, MP4/MOV keep every key, e.g.
-/// the iPhone's place, make and model), minus the old format's bookkeeping, and the
-/// recording date given as one value (else MKV drops a doubled QuickTime date).
-fn tag_flags(streams: &Streams) -> Vec<String> {
-    let mut a = s(&["-map_metadata", "0"]);
-    for own in &OWN_TAGS[..3] {
-        a.extend(["-metadata".into(), format!("{own}=")]);
-    }
-    if let Some(t) = streams.creation_time() {
-        a.extend(["-metadata".into(), format!("creation_time={t}")]);
-    }
-    a
-}
-
-/// Every audio track copied as it is; integer PCM becomes FLAC (lossless, about half the
-/// size, and checked by decoding before the original is replaced); non-copyable game audio
-/// (Bink) becomes AAC at 96 kb/s per channel.
-fn copy_audio(streams: &Streams) -> Vec<String> {
-    let mut a = s(&["-map", "0:a?", "-c:a", "copy"]);
-    for (i, codec) in streams.audio_codecs.iter().enumerate() {
-        if is_integer_pcm(codec) {
-            a.extend([format!("-c:a:{i}"), "flac".into()]);
-        } else if is_non_copyable_audio(codec) {
-            let ch = streams.audio_channels.get(i).copied().unwrap_or(1).max(1);
-            a.extend([format!("-c:a:{i}"), "aac".into(), format!("-b:a:{i}"), format!("{}k", 96 * ch)]);
-        }
-    }
-    a
-}
-
-/// With cover pictures copied as extra video streams, the filter and pixel format must name
-/// the encoded stream (a filter on a copied stream is an error).
-fn streams_specific(mut args: Vec<String>, streams: &Streams) -> Vec<String> {
-    if !streams.covers.is_empty() {
-        for a in &mut args {
-            if a == "-vf" {
-                "-filter:v:0".clone_into(a);
-            } else if a == "-pix_fmt" {
-                "-pix_fmt:v:0".clone_into(a);
-            }
-        }
-    }
-    args
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     #[test]
-    fn cq_boost_raises_cq_and_crf_with_caps() {
-        let p = Path::new(r"C:\v\a.mp4");
-        let tmp = temp_name(p, 1);
-        let mut o = Options { crf: 20, ..Options::default() };
-        let mut plan = EncodePlan { cq_boost: 8, ..EncodePlan::default() };
-        assert!(build_ffmpeg_args(p, &tmp, &o, &plan).join(" ").contains("-cq 40"));
-        plan.cq_boost = 60;
-        assert!(build_ffmpeg_args(p, &tmp, &o, &plan).join(" ").contains("-cq 63"));
-        o.encoder = "libx264".into();
-        plan.cq_boost = 8;
-        assert!(build_ffmpeg_args(p, &tmp, &o, &plan).join(" ").contains("-crf 28"));
-        plan.mode = Mode::CpuFallback;
-        assert!(build_ffmpeg_args(p, &tmp, &o, &plan).join(" ").contains("-crf 28"));
+    fn video_encoder_parses_and_classifies() {
+        for name in ALLOWED_ENCODERS {
+            let enc = VideoEncoder::parse(name).expect(name);
+            assert_eq!(enc.as_str(), *name);
+        }
+        assert_eq!(VideoEncoder::parse("bogus"), None);
+        assert!(VideoEncoder::Av1Nvenc.is_nvenc() && VideoEncoder::Av1Nvenc.is_10bit_nvenc());
+        assert!(VideoEncoder::HevcNvenc.is_nvenc() && VideoEncoder::HevcNvenc.is_10bit_nvenc());
+        assert!(VideoEncoder::H264Nvenc.is_nvenc() && !VideoEncoder::H264Nvenc.is_10bit_nvenc());
+        assert!(!VideoEncoder::Libx264.is_nvenc() && !VideoEncoder::Libx264.is_10bit_nvenc());
     }
 
     #[test]
@@ -714,277 +272,5 @@ mod tests {
         assert_eq!(o.gif_min_bytes, 1024 * 1024);
         assert_eq!(o.vmaf_floor, Some(93.0));
         assert_eq!(Options::default().originals, Originals::RecycleBin, "originals go to the Recycle Bin by default");
-    }
-
-    #[test]
-    fn temp_name_remuxes_legacy_containers() {
-        let p = PathBuf::from(r"C:\v\clip.MOV");
-        assert_eq!(temp_name(&p, 2), PathBuf::from(r"C:\v\clip.mediaopti.w2.mp4"));
-        let p = PathBuf::from(r"C:\v\clip.mkv");
-        assert_eq!(temp_name(&p, 1), PathBuf::from(r"C:\v\clip.mediaopti.w1.mkv"));
-    }
-
-    #[test]
-    fn av1_args_match_electron_version() {
-        let o = Options::default();
-        let a = build_ffmpeg_args(Path::new("in.mp4"), Path::new("out.mp4"), &o, &EncodePlan::default());
-        let joined = a.join(" ");
-        assert!(joined.contains("-c:v av1_nvenc -preset p7 -tune hq -rc vbr -cq 36"));
-        assert!(joined.contains("-aq-strength 5 -bf 4 -b_ref_mode middle -pix_fmt p010le"));
-        assert!(joined.ends_with("-map 0:a? -c:a copy -map 0:s? -c:s copy -movflags +faststart+use_metadata_tags -y out.mp4"));
-    }
-
-    #[test]
-    fn gpu_decode_scales_on_the_gpu_for_10_bit_encoders_only() {
-        let o = Options::default();
-        let gpu = EncodePlan { gpu_decode: Some((1920, 1080)), ..EncodePlan::default() };
-        let a = build_ffmpeg_args(Path::new("in.mp4"), Path::new("out.mp4"), &o, &gpu).join(" ");
-        assert!(a.contains("-hwaccel cuda -hwaccel_output_format cuda -i in.mp4"), "{a}");
-        assert!(a.contains("-vf scale_cuda=w=1920:h=1080:format=p010le"), "{a}");
-        // The filter may be rebuilt when the size changes (it scales to the fixed size).
-        assert!(!a.contains("-reinit_filter 0"), "{a}");
-        assert!(!a.contains("-pix_fmt") && !a.contains("-vf scale="), "{a}");
-        // h264_nvenc (8-bit) and the CPU fallback keep decoding on the CPU.
-        let o = Options { encoder: "h264_nvenc".into(), ..Options::default() };
-        let a = build_ffmpeg_args(Path::new("in.mp4"), Path::new("out.mp4"), &o, &gpu).join(" ");
-        assert!(!a.contains("hwaccel"), "{a}");
-        let o = Options::default();
-        let cpu_plan = EncodePlan { mode: Mode::CpuFallback, ..gpu };
-        let a = build_ffmpeg_args(Path::new("in.mp4"), Path::new("out.mp4"), &o, &cpu_plan).join(" ");
-        assert!(!a.contains("hwaccel"), "{a}");
-    }
-
-    /// Writes args for every option combination to $ARGS_DUMP (used for parity checks
-    /// against the old Electron implementation). Run with `cargo test -- --ignored`.
-    #[test]
-    #[ignore = "writes a parity dump; needs ARGS_DUMP"]
-    fn dump_all_args() {
-        let Ok(out) = std::env::var("ARGS_DUMP") else { return };
-        let mut rows = Vec::new();
-        for encoder in ALLOWED_ENCODERS {
-            for crf in ALLOWED_CRF {
-                for preset in ["slow", "medium", "veryfast"] {
-                    for (mode_name, mode) in [
-                        ("primary", Mode::Primary),
-                        ("transcode-audio", Mode::TranscodeAudio),
-                        ("cpu-fallback", Mode::CpuFallback),
-                    ] {
-                        for input in [r"C:\v\a.mp4", r"C:\v\b.gif", r"C:\v\c.wmv"] {
-                            let o = Options {
-                                crf: *crf,
-                                preset: preset.into(),
-                                encoder: encoder.to_string(),
-                                concurrency: 2,
-                                ..Options::default()
-                            };
-                            let tmp = temp_name(Path::new(input), 1);
-                            let plan = EncodePlan { mode, ..EncodePlan::default() };
-                            rows.push(serde_json::json!({
-                                "encoder": encoder, "crf": crf, "preset": preset, "mode": mode_name,
-                                "input": input, "tmp": tmp.to_string_lossy(),
-                                "args": build_ffmpeg_args(Path::new(input), &tmp, &o, &plan),
-                            }));
-                        }
-                    }
-                }
-            }
-        }
-        std::fs::write(out, serde_json::to_string(&rows).unwrap()).unwrap();
-    }
-
-    #[test]
-    fn gif_drops_audio_and_cpu_fallback_uses_x264() {
-        let o = Options::default();
-        let cpu = EncodePlan { mode: Mode::CpuFallback, ..EncodePlan::default() };
-        let a = build_ffmpeg_args(Path::new("a.gif"), Path::new("a.mp4"), &o, &cpu);
-        let joined = a.join(" ");
-        assert!(joined.contains("-c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -an -fps_mode passthrough -enc_time_base demux"), "{joined}");
-        assert!(!joined.contains("-fps_mode cfr"), "GIFs keep their own frame timing");
-
-        let v = build_ffmpeg_args(Path::new("a.wmv"), Path::new("a.mp4"), &o, &cpu).join(" ");
-        assert!(v.contains("-fps_mode cfr -max_muxing_queue_size 4096 -map 0:a? -c:a copy"), "{v}");
-        assert!(!v.contains("aac") && !v.contains("-ac "), "audio is carried, not downmixed: {v}");
-    }
-
-    const LISTING: &str = "Input #0, matroska,webm, from 'in.mkv':\n  Metadata:\n    ENCODER         : Lavf61\n\
-        \x20 Duration: 00:01:02.50, start: 0.000000, bitrate: 1000 kb/s\n\
-        \x20 Chapters:\n    Chapter #0:0: start 0.000000, end 1.500000\n      Metadata:\n        title           : One\n\
-        \x20   Chapter #0:1: start 1.500000, end 3.000000\n\
-        \x20 Stream #0:0: Video: hevc (Main 10), yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), 640x360, 30 fps\n\
-        \x20 Stream #0:1(por): Audio: aac (LC), 44100 Hz, mono, fltp (default)\n\
-        \x20 Stream #0:2(eng): Audio: aac (LC), 44100 Hz, mono, fltp\n\
-        \x20 Stream #0:3: Subtitle: subrip (srt)\n\
-        \x20 Stream #0:4[0x5](und): Subtitle: hdmv_pgs_subtitle (pgssub), 1920x1080\n\
-        \x20 Stream #0:5: Attachment: ttf\n\
-        \x20 Stream #0:6: Video: mjpeg (Baseline), yuvj420p, 600x600, 90k tbn (attached pic)\n";
-
-    #[test]
-    fn streams_are_read_from_the_listing() {
-        let s = Streams::parse(LISTING);
-        assert_eq!(s.audio, 2);
-        assert_eq!(s.subtitles, ["subrip", "hdmv_pgs_subtitle"]);
-        assert_eq!((s.attachments, s.covers.clone(), s.chapters), (1, vec![6], 2));
-        assert!(s.duration.is_some_and(|d| (d - 62.5).abs() < 1e-9));
-        assert!(!s.duration_is_estimate, "Matroska states its length");
-        assert!(Streams::parse("Input #0, mpegts, from 'a.ts':\n  Duration: 00:01:00.00").duration_is_estimate);
-        assert!(Streams::parse("Input #0, avi, from 'a.avi':\n  Duration: 00:01:00.00").duration_is_estimate);
-        assert!(!Streams::parse("Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':\n  Duration: 00:01:00.00").duration_is_estimate);
-        assert!(!s.fits_mp4());
-        let mp4 = Streams { subtitles: vec!["mov_text".into()], audio: 3, ..Streams::default() };
-        assert!(mp4.fits_mp4());
-        assert_eq!(s.extra_videos, 0, "a cover is not an extra video");
-    }
-
-    /// A dashcam's two cameras: only the first was encoded and the second was lost, unchecked.
-    #[test]
-    fn a_second_video_track_leaves_the_file_alone() {
-        let listing = "Input #0, matroska,webm, from 'dashcam.mkv':\n  Duration: 00:01:00.00, start: 0.000000\n\
-            \x20 Stream #0:0: Video: h264 (High), yuv420p, 1920x1080, 30 fps\n\
-            \x20 Stream #0:1: Video: h264 (High), yuv420p, 1280x720, 30 fps\n\
-            \x20 Stream #0:2: Audio: aac (LC), 48000 Hz, stereo, fltp\n\
-            \x20 Stream #0:3: Video: mjpeg (Baseline), yuvj420p, 320x240 (attached pic)\n";
-        let s = Streams::parse(listing);
-        assert_eq!((s.extra_videos, s.covers.clone(), s.size), (1, vec![3], Some((1920, 1080))));
-        let blocked = s.blocker(false).expect("left alone");
-        assert!(blocked.permanent && blocked.why.contains("more than one video track"), "{blocked:?}");
-        assert!(s.blocker(true).is_some(), "Remove data tracks doesn't change it");
-    }
-
-    /// Lossless audio is never turned into AAC by the audio retry.
-    #[test]
-    fn lossless_audio_is_recognised() {
-        let track = |a: &str| Streams::parse(&format!("Input #0, matroska,webm, from 'a.mkv':\n  Duration: 00:00:01.00\n  Stream #0:1: Audio: {a}\n"));
-        for a in ["flac, 48000 Hz, stereo, s16", "truehd, 48000 Hz, 7.1, s32 (24 bit)", "pcm_s24le, 48000 Hz, stereo, s32",
-                  "dts (DTS-HD MA), 48000 Hz, 5.1(side), s32p (24 bit)", "alac (alac / 0x63616C61), 44100 Hz, stereo, s16p",
-                  "dts (DTS-HD MA + DTS:X), 48000 Hz, 7.1, s32p (24 bit)", "wmalossless (0x0163), 44100 Hz, stereo, s16p"] {
-            assert!(track(a).lossless_audio, "{a}");
-        }
-        for a in ["aac (LC), 48000 Hz, stereo, fltp", "dts (DTS), 48000 Hz, 5.1(side), fltp", "opus, 48000 Hz, stereo, fltp", "ac3, 48000 Hz, 5.1(side), fltp"] {
-            assert!(!track(a).lossless_audio, "{a}");
-        }
-    }
-
-    #[test]
-    fn container_tags_are_read_and_carried_over() {
-        let listing = "Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'IMG_0001.MOV':\n  Metadata:\n\
-            \x20   major_brand     : qt  \n    minor_version   : 0\n    compatible_brands: qt  \n\
-            \x20   creation_time   : 2024-05-01T10:20:30.000000Z;2024-05-01T10:20:30Z\n\
-            \x20   com.apple.quicktime.location.ISO6709: +12.3456-045.6789+010.000/\n\
-            \x20   com.apple.quicktime.make: Apple\n    comment         : line one\n                    : line two\n\
-            \x20   encoder         : Lavf61\n\
-            [mov,mp4,m4a,3gp,3g2,mj2 @ 0000020] stream 0, timescale not set: odd\n\
-            \x20 Duration: 00:00:02.00, start: 0.000000, bitrate: 1 kb/s\n\
-            \x20 Stream #0:0[0x1](und): Video: h264 (High) (avc1), yuv420p, 640x360, 30 fps\n\
-            \x20   Metadata:\n      handler_name    : Core Media Video\n";
-        let s = Streams::parse(listing);
-        let keys: Vec<&str> = s.tags.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["creation_time", "com.apple.quicktime.location.iso6709", "com.apple.quicktime.make", "comment"], "stream tags and bookkeeping left out");
-        assert_eq!(s.tags[3].1, "line one\nline two");
-        assert_eq!(s.creation_time(), Some("2024-05-01T10:20:30.000000Z"));
-        let plan = EncodePlan { streams: s, ..EncodePlan::default() };
-        let o = Options::default();
-        let a = build_ffmpeg_args(Path::new("IMG_0001.MOV"), Path::new("out.mp4"), &o, &plan).join(" ");
-        assert!(a.contains("-map_metadata 0 -metadata major_brand= -metadata minor_version= -metadata compatible_brands= -metadata creation_time=2024-05-01T10:20:30.000000Z"), "{a}");
-        assert!(a.contains("-movflags +faststart+use_metadata_tags"), "{a}");
-        let x = build_ffmpeg_args(Path::new("IMG_0001.MOV"), Path::new("out.mp4"), &Options { encoder: "libx264".into(), ..o }, &plan).join(" ");
-        assert!(x.contains("-map_metadata 0") && x.contains("+use_metadata_tags"), "{x}");
-        let tiny = "  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), 74x74, 8 kb/s, 1.90 fps\n";
-        assert_eq!(Streams::parse(tiny).size, Some((74, 74)));
-        assert!(!nvenc_fits("av1_nvenc", (74, 74)) && !nvenc_fits("av1_nvenc", (1920, 129)) && nvenc_fits("av1_nvenc", (130, 130)));
-        assert!(!nvenc_fits("h264_nvenc", (144, 400)) && nvenc_fits("h264_nvenc", (146, 130)) && nvenc_fits("hevc_nvenc", (131, 131)));
-        let hdr10_plus = Streams { hdr10_plus: true, ..Streams::default() };
-        assert!(hdr10_plus.blocker(true).is_some_and(|b| b.why.contains("HDR10+") && b.permanent));
-    }
-
-    #[test]
-    fn audio_data_hdr_and_dolby_vision_are_read() {
-        let listing = "  Duration: 00:00:10.00, start: 0.000000, bitrate: 1 kb/s\n\
-            \x20 Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1), yuv420p10le(tv, bt2020nc/bt2020/smpte2084), 3840x2160, 30 fps\n\
-            \x20     DOVI configuration record: version: 1.0, profile: 8, level: 6\n\
-            \x20 Stream #0:1[0x2](eng): Audio: ac3 (ac-3 / 0x332D6361), 48000 Hz, 5.1(side), fltp, 448 kb/s\n\
-            \x20 Stream #0:2[0x3](eng): Audio: pcm_s24le (in24), 48000 Hz, stereo, s32 (24 bit), 2304 kb/s\n\
-            \x20 Stream #0:3[0x4](eng): Audio: wmav2, 44100 Hz, 7 channels, fltp\n\
-            \x20 Stream #0:4[0x5](eng): Data: none (tmcd / 0x64636D74), 0 kb/s\n\
-            \x20 Stream #0:5[0x6](eng): Data: bin_data (gpmd / 0x646D7067), 61 kb/s\n\
-            \x20 Stream #0:6[0x7](eng): Data: none, 0 kb/s (default)\n";
-        let s = Streams::parse(listing);
-        assert_eq!(s.audio_codecs, ["ac3", "pcm_s24le", "wmav2"]);
-        assert_eq!(s.audio_channels, [6, 2, 7]);
-        assert_eq!(s.data, ["tmcd", "gpmd", "none"]);
-        assert!(s.hdr && s.dolby_vision && !s.fits_mp4());
-        assert!(s.blocker(true).is_some_and(|b| b.why.contains("Dolby Vision") && b.permanent));
-        let no_dv = Streams { dolby_vision: false, ..s };
-        let b = no_dv.blocker(false).unwrap();
-        assert!(b.why.contains("gpmd, none") && !b.why.contains("tmcd") && !b.permanent, "{b:?}");
-        assert_eq!(no_dv.blocker(true), None, "left out when the option is on");
-        let timecode_only = Streams { data: vec!["tmcd".into()], ..Streams::default() };
-        assert_eq!(timecode_only.blocker(false), None, "timecode is rebuilt in MP4/MOV");
-        let qtvr = Streams { data: vec!["qtvr".into(), "none".into()], ..Streams::default() };
-        assert!(qtvr.blocker(true).is_some_and(|b| b.why.contains("QuickTime VR") && b.permanent), "never re-encoded");
-        let opus = Streams { audio_codecs: vec!["opus".into(), "mp3".into(), "ac3".into()], ..Streams::default() };
-        assert!(opus.fits_mp4(), "copied into MP4 as they are");
-    }
-
-    #[test]
-    fn audio_is_copied_pcm_becomes_flac_and_aac_keeps_channels() {
-        let streams = Streams { audio_codecs: vec!["ac3".into(), "pcm_s16le".into()], audio_channels: vec![6, 2], ..Streams::default() };
-        let o = Options::default();
-        let plan = EncodePlan { streams, ..EncodePlan::default() };
-        let p = build_ffmpeg_args(Path::new("in.mov"), Path::new("out.mkv"), &o, &plan).join(" ");
-        assert!(p.contains("-map 0:a? -c:a copy -c:a:1 flac") && !p.contains("-c:a:0"), "{p}");
-        let t_plan = EncodePlan { mode: Mode::TranscodeAudio, ..plan.clone() };
-        let t = build_ffmpeg_args(Path::new("in.mov"), Path::new("out.mkv"), &o, &t_plan).join(" ");
-        assert!(t.contains("-c:a aac -b:a:0 576k -b:a:1 192k") && !t.contains("-ac "), "{t}");
-        let x = build_ffmpeg_args(Path::new("in.mov"), Path::new("out.mkv"), &Options { encoder: "libx264".into(), ..o }, &plan).join(" ");
-        assert!(x.contains("-map 0:a? -c:a copy -c:a:1 flac") && !x.contains("aac"), "{x}");
-    }
-
-    #[test]
-    fn mkv_when_mp4_cannot_hold_everything() {
-        let plain = Streams { audio: 1, ..Streams::default() };
-        let subs = Streams { subtitles: vec!["webvtt".into()], ..Streams::default() };
-        let fonts = Streams { attachments: 1, ..Streams::default() };
-        assert_eq!(output_ext(Path::new("a.webm"), &plain), "mp4");
-        assert_eq!(output_ext(Path::new("a.webm"), &subs), "mkv");
-        assert_eq!(output_ext(Path::new("a.mov"), &fonts), "mkv");
-        assert_eq!(output_ext(Path::new("a.mp4"), &subs), "mkv");
-        assert_eq!(output_ext(Path::new("a.mkv"), &subs), "mkv");
-        assert_eq!(output_ext(Path::new("a.gif"), &subs), "mp4");
-        assert_eq!(temp_name_with(Path::new(r"C:\v\a.mov"), 2, "mkv"), Path::new(r"C:\v\a.mediaopti.w2.mkv"));
-    }
-
-    #[test]
-    fn everything_else_is_carried_over() {
-        let o = Options::default();
-        let mut plan = EncodePlan { streams: Streams { covers: vec![3], ..Streams::default() }, ..EncodePlan::default() };
-        let mkv = build_ffmpeg_args(Path::new("in.mkv"), Path::new("out.mkv"), &o, &plan).join(" ");
-        assert!(mkv.contains("-map 0:a? -c:a copy -map 0:s? -c:s copy -map 0:t? -map 0:3 -c:v:1 copy -disposition:v:1 attached_pic"), "{mkv}");
-        assert!(mkv.contains("-filter:v:0 scale=") && mkv.contains("-pix_fmt:v:0 p010le") && !mkv.contains("-vf "), "{mkv}");
-        plan.streams = Streams::default();
-        for mode in [Mode::TranscodeAudio, Mode::CpuFallback] {
-            let p = EncodePlan { mode, ..plan.clone() };
-            let a = build_ffmpeg_args(Path::new("in.avi"), Path::new("out.mp4"), &o, &p).join(" ");
-            assert!(a.contains("-map 0:a? ") && !a.contains("0:a:0") && !a.contains("-map_chapters"), "{a}");
-            assert!(a.contains("-map 0:s? -c:s copy") && !a.contains("0:t?"), "no attachments in MP4: {a}");
-        }
-        let gif = build_ffmpeg_args(Path::new("a.gif"), Path::new("a.mp4"), &o, &plan).join(" ");
-        assert!(gif.contains("-an -fps_mode passthrough -enc_time_base demux") && !gif.contains("0:s?"), "{gif}");
-        let webp = build_ffmpeg_args(Path::new("a.webp"), Path::new("a.mp4"), &o, &plan).join(" ");
-        assert!(webp.contains(" -an -fps_mode passthrough -enc_time_base demux ") && !webp.contains("0:s?"), "{webp}");
-    }
-
-    #[test]
-    fn legacy_game_videos_and_webp_route_cleanly() {
-        for ext in ["bik", "xmv", "ogv", "asf", "pss", "webp"] {
-            assert!(is_video_file(Path::new(&format!("clip.{ext}"))), "{ext}");
-        }
-        let bink = Streams { audio: 2, audio_codecs: vec!["binkaudio_dct".into(), "binkaudio_rdft".into()], audio_channels: vec![1, 2], ..Streams::default() };
-        assert_eq!(output_ext(Path::new("cutscene.bik"), &bink), "mp4");
-        let bink_plan = EncodePlan { streams: bink, ..EncodePlan::default() };
-        let args = build_ffmpeg_args(Path::new("cutscene.bik"), Path::new("cutscene.mp4"), &Options::default(), &bink_plan).join(" ");
-        assert!(args.contains("-c:a:0 aac -b:a:0 96k -c:a:1 aac -b:a:1 192k"), "{args}");
-        let xmv = Streams { audio: 1, audio_codecs: vec!["pcm_s16le".into()], audio_channels: vec![2], ..Streams::default() };
-        assert_eq!(output_ext(Path::new("intro.xmv"), &xmv), "mkv");
-        assert_eq!(output_ext(Path::new("anim.webp"), &Streams::default()), "mp4");
     }
 }

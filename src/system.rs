@@ -5,7 +5,6 @@
 //! `spawn_blocking` so slow disks or network shares never stall the worker threads.
 
 use std::fs::{self, File, FileTimes};
-use std::io::Read;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
@@ -84,66 +83,6 @@ mod job {
     }
 }
 
-/// Files whose job panics on purpose (test builds only): see [`panic_here_in_tests`].
-#[cfg(test)]
-pub static PANIC_ON: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-/// Panic tests: a job panics at its start when its file's name is in `PANIC_ON` (test
-/// builds only).
-pub fn panic_here_in_tests(file: &Path) {
-    #[cfg(test)]
-    {
-        // The lock is let go first: panicking while holding it would poison it for the others.
-        let hit = {
-            let names = PANIC_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            file.file_name().is_some_and(|n| names.iter().any(|p| n == p.as_str()))
-        };
-        if hit {
-            panic!("test panic on {}", file.display());
-        }
-    }
-    #[cfg(not(test))]
-    let _ = file;
-}
-
-/// Files whose stream probe doesn't finish, as if it ran out of time (test builds only): a
-/// name in it matches every file whose name starts with it (`clip.mediaopti.` = its temps).
-#[cfg(test)]
-pub static PROBE_FAILS_ON: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-/// Whether `file`'s probe should fail on purpose (always false outside tests).
-pub fn probe_fails_in_tests(file: &Path) -> bool {
-    #[cfg(test)]
-    {
-        let names = PROBE_FAILS_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        file.file_name().is_some_and(|n| names.iter().any(|p| n.to_string_lossy().starts_with(p.as_str())))
-    }
-    #[cfg(not(test))]
-    {
-        let _ = file;
-        false
-    }
-}
-
-/// Pictures whose visually lossless search never has its memory free (test builds only):
-/// they get the lossless pass only, as a picture far too big for the free memory would.
-#[cfg(test)]
-pub static LOSSLESS_ONLY_ON: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-/// Whether `file`'s lossy search is refused on purpose (always false outside tests).
-pub fn lossless_only_in_tests(file: &Path) -> bool {
-    #[cfg(test)]
-    {
-        let names = LOSSLESS_ONLY_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        file.file_name().is_some_and(|n| names.iter().any(|p| n == p.as_str()))
-    }
-    #[cfg(not(test))]
-    {
-        let _ = file;
-        false
-    }
-}
-
 /// Files whose dates and attributes can't be restored (test builds only).
 #[cfg(test)]
 pub static ATTRIBUTES_FAIL_ON: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -215,50 +154,6 @@ pub fn assign_std_child_to_job(child: &std::process::Child) {
     {
         use std::os::windows::io::AsRawHandle;
         job::assign(child.as_raw_handle());
-    }
-}
-
-#[cfg(windows)]
-#[link(name = "ntdll", kind = "raw-dylib")]
-extern "system" {
-    fn NtSuspendProcess(process: *mut core::ffi::c_void) -> i32;
-    fn NtResumeProcess(process: *mut core::ffi::c_void) -> i32;
-}
-
-/// Freezes (or thaws) every thread of a child process, which is how Pause works: ffmpeg
-/// keeps its state and output file and simply continues where it was. Returns success.
-pub fn set_process_suspended(child: &tokio::process::Child, suspended: bool) -> bool {
-    #[cfg(windows)]
-    if let Some(h) = child.raw_handle() {
-        // SAFETY: `h` is the live process handle owned by `child` (full access rights).
-        let status = unsafe {
-            if suspended {
-                NtSuspendProcess(h as _)
-            } else {
-                NtResumeProcess(h as _)
-            }
-        };
-        return status >= 0;
-    }
-    let _ = (child, suspended);
-    false
-}
-
-/// [`set_process_suspended`] for a `std::process::Child` (image and audio tools).
-pub fn set_std_process_suspended(child: &std::process::Child, suspended: bool) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawHandle;
-        let h = child.as_raw_handle();
-        // SAFETY: `h` is the live process handle owned by `child` (full access rights).
-        let status = unsafe {
-            if suspended {
-                NtSuspendProcess(h as _)
-            } else {
-                NtResumeProcess(h as _)
-            }
-        };
-        status >= 0
     }
 }
 
@@ -591,49 +486,7 @@ pub enum Disposal {
 /// version then replaces only its own placeholder, never someone else's file.
 pub fn claim_new_name(path: &Path) -> std::io::Result<()> {
     fs::OpenOptions::new().write(true).create_new(true).open(path)?;
-    journal_claim(path);
     Ok(())
-}
-
-/// Where claimed names are noted, so an empty placeholder left by a crash or a forced quit
-/// (between the claim and the new version filling it) is removed at the next start.
-static CLAIMS_JOURNAL: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-static CLAIMS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-fn journal_claim(path: &Path) {
-    let Some(journal) = CLAIMS_JOURNAL.get() else { return };
-    let _guard = CLAIMS_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(journal) {
-        use std::io::Write;
-        let _ = writeln!(f, "{}", path.display());
-    }
-}
-
-/// Sets the claims journal (once per process) and removes the placeholders an earlier run left
-/// empty; returns how many. Only names this app claimed are touched, and only while empty.
-pub fn init_claims_journal(journal: &Path) -> usize {
-    if CLAIMS_JOURNAL.set(journal.to_path_buf()).is_err() {
-        return 0;
-    }
-    // On a first run the data folder may not exist yet: claims made before it did were
-    // not noted, and a placeholder left by a forced quit then stayed for good.
-    if let Some(dir) = journal.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    let _guard = CLAIMS_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    clean_claims(journal)
-}
-
-/// Removes the claimed names in `journal` that are still empty placeholders, then empties it.
-fn clean_claims(journal: &Path) -> usize {
-    let Ok(text) = fs::read_to_string(journal) else { return 0 };
-    let removed = text
-        .lines()
-        .map(Path::new)
-        .filter(|p| fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == 0) && fs::remove_file(p).is_ok())
-        .count();
-    let _ = fs::write(journal, "");
-    removed
 }
 
 /// Removes a placeholder made by [`claim_new_name`] if it is still empty.
@@ -1041,180 +894,9 @@ pub fn local_timestamp_compact() -> String {
     format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
 }
 
-/// Returns true only for real animated GIFs: at least 16x16 and more than one frame.
-/// Static 1-frame GIFs and spacer GIFs (DOT.GIF, spacer.gif) return false.
-/// Reads in chunks and stops at the second frame marker, so large GIFs aren't loaded whole.
-/// Graphic Control Extension block header in a GIF stream.
-const GIF_GCE_MARKER: [u8; 3] = [0x21, 0xF9, 0x04];
-
-pub fn is_animated_and_valid_gif(mut reader: impl Read) -> bool {
-    let mut header = [0u8; 13];
-    if reader.read_exact(&mut header).is_err()
-        || !(header.starts_with(b"GIF89a") || header.starts_with(b"GIF87a"))
-    {
-        return false;
-    }
-    let width = u16::from_le_bytes([header[6], header[7]]);
-    let height = u16::from_le_bytes([header[8], header[9]]);
-    if width < 16 || height < 16 {
-        return false;
-    }
-
-    // Count Graphic Control Extension blocks: more than one means animated.
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut carry = 0usize; // bytes kept from the previous chunk so markers can span chunks
-    let mut found = 0;
-    loop {
-        let n = match reader.read(&mut buf[carry..]) {
-            Ok(0) | Err(_) => return false,
-            Ok(n) => n,
-        };
-        let filled = carry + n;
-        let window = &buf[..filled];
-        let mut i = 0;
-        while i + 3 <= filled {
-            if window[i..i + 3] == GIF_GCE_MARKER {
-                found += 1;
-                if found >= 2 {
-                    return true;
-                }
-                i += 3;
-            } else {
-                i += 1;
-            }
-        }
-        // Keep the last two bytes (a marker can't start later than that).
-        carry = filled.min(2);
-        buf.copy_within(filled - carry..filled, 0);
-    }
-}
-
-/// Whether `reader` is an animated WebP (`RIFF....WEBP` with a `VP8X` chunk whose
-/// animation bit is set, canvas at least 16x16, and at least two `ANMF` frame chunks).
-/// Streams chunk headers without decoding pixels.
-pub fn is_animated_and_valid_webp(mut reader: impl Read) -> bool {
-    let mut head = [0u8; 12];
-    if reader.read_exact(&mut head).is_err() || &head[..4] != b"RIFF" || &head[8..12] != b"WEBP" {
-        return false;
-    }
-    let mut has_anim_flag = false;
-    let mut frames = 0u32;
-    let mut chunks = 0u32;
-    let mut hdr = [0u8; 8];
-    while chunks < 50_000 && reader.read_exact(&mut hdr).is_ok() {
-        chunks += 1;
-        let len = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
-        // RIFF chunks are padded to an even byte boundary.
-        let padded = u64::from(len) + u64::from(len & 1);
-        match &hdr[..4] {
-            b"VP8X" => {
-                if len < 10 {
-                    return false;
-                }
-                let mut vp8x = [0u8; 10];
-                if reader.read_exact(&mut vp8x).is_err() {
-                    return false;
-                }
-                let anim = vp8x[0] & 0x02 != 0;
-                let width = 1 + (u32::from(vp8x[4]) | (u32::from(vp8x[5]) << 8) | (u32::from(vp8x[6]) << 16));
-                let height = 1 + (u32::from(vp8x[7]) | (u32::from(vp8x[8]) << 8) | (u32::from(vp8x[9]) << 16));
-                if !anim || width < 16 || height < 16 {
-                    return false;
-                }
-                has_anim_flag = true;
-                if padded > 10 && std::io::copy(&mut reader.by_ref().take(padded - 10), &mut std::io::sink()).unwrap_or(0) != padded - 10 {
-                    return false;
-                }
-            }
-            b"ANMF" => {
-                if !has_anim_flag {
-                    return false;
-                }
-                frames += 1;
-                if frames >= 2 {
-                    return true;
-                }
-                if std::io::copy(&mut reader.by_ref().take(padded), &mut std::io::sink()).unwrap_or(0) != padded {
-                    return false;
-                }
-            }
-            _ => {
-                if std::io::copy(&mut reader.by_ref().take(padded), &mut std::io::sink()).unwrap_or(0) != padded {
-                    return false;
-                }
-            }
-        }
-    }
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
-
-    fn gif(w: u16, h: u16, frames: usize, padding_between: usize) -> Vec<u8> {
-        let mut g = b"GIF89a".to_vec();
-        g.extend(w.to_le_bytes());
-        g.extend(h.to_le_bytes());
-        g.extend([0u8; 3]);
-        g.extend(vec![0u8; 20]);
-        for _ in 0..frames {
-            g.extend(vec![0u8; padding_between]);
-            g.extend([0x21, 0xF9, 0x04]);
-        }
-        g
-    }
-
-    #[test]
-    fn gif_detection() {
-        assert!(!is_animated_and_valid_gif(Cursor::new(gif(32, 32, 1, 10))));
-        assert!(is_animated_and_valid_gif(Cursor::new(gif(32, 32, 2, 10))));
-        assert!(!is_animated_and_valid_gif(Cursor::new(gif(1, 1, 5, 10)))); // spacer
-        assert!(!is_animated_and_valid_gif(Cursor::new(b"not a gif at all".to_vec())));
-    }
-
-    #[test]
-    fn webp_animation_detection() {
-        let make = |w: u32, h: u32, anim: bool, anmf_count: usize| -> Vec<u8> {
-            let mut body = Vec::new();
-            body.extend_from_slice(b"WEBP");
-            body.extend_from_slice(b"VP8X");
-            body.extend_from_slice(&10u32.to_le_bytes());
-            let mut vp8x = [0u8; 10];
-            if anim {
-                vp8x[0] = 0x02;
-            }
-            let (wm, hm) = (w - 1, h - 1);
-            vp8x[4..7].copy_from_slice(&wm.to_le_bytes()[..3]);
-            vp8x[7..10].copy_from_slice(&hm.to_le_bytes()[..3]);
-            body.extend_from_slice(&vp8x);
-            for _ in 0..anmf_count {
-                body.extend_from_slice(b"ANMF");
-                body.extend_from_slice(&3u32.to_le_bytes()); // odd length exercises RIFF padding
-                body.extend_from_slice(&[1, 2, 3, 0]);
-            }
-            let mut out = b"RIFF".to_vec();
-            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
-            out.extend_from_slice(&body);
-            out
-        };
-        assert!(is_animated_and_valid_webp(Cursor::new(make(64, 64, true, 2))));
-        assert!(!is_animated_and_valid_webp(Cursor::new(make(64, 64, true, 1))));
-        assert!(!is_animated_and_valid_webp(Cursor::new(make(64, 64, false, 2))));
-        assert!(!is_animated_and_valid_webp(Cursor::new(make(8, 8, true, 3))));
-        assert!(!is_animated_and_valid_webp(Cursor::new(b"not a webp".to_vec())));
-    }
-
-    #[test]
-    fn gif_markers_split_across_chunks_are_found() {
-        // Second marker straddles the 64 KiB chunk boundary.
-        let mut g = gif(64, 64, 1, 0);
-        let pad = 64 * 1024 - (g.len() - 13) - 1;
-        g.extend(vec![0u8; pad]);
-        g.extend([0x21, 0xF9, 0x04]);
-        assert!(is_animated_and_valid_gif(Cursor::new(g)));
-    }
 
     #[test]
     fn restores_dates_and_readonly_flag() {
@@ -1441,23 +1123,6 @@ mod tests {
         assert_eq!(clean_stale_work(&dir), 2);
         assert!(dead.iter().all(|d| !dir.join(d).exists()));
         assert!(kept.iter().all(|d| dir.join(d).exists()), "only dead runs' exact names are removed");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn empty_placeholders_of_an_interrupted_run_are_removed() {
-        let dir = std::env::temp_dir().join(format!("mo-claims-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let (empty, filled, other) = (dir.join("a.png"), dir.join("b.flac"), dir.join("user.png"));
-        fs::write(&empty, b"").unwrap();
-        fs::write(&filled, b"converted").unwrap();
-        fs::write(&other, b"").unwrap(); // empty, but never claimed by the app
-        let journal = dir.join("claimed-names.txt");
-        fs::write(&journal, format!("{}\n{}\n", empty.display(), filled.display())).unwrap();
-        assert_eq!(clean_claims(&journal), 1);
-        assert!(!empty.exists() && filled.exists() && other.exists());
-        assert_eq!(fs::read_to_string(&journal).unwrap(), "", "journal emptied");
         let _ = fs::remove_dir_all(&dir);
     }
 

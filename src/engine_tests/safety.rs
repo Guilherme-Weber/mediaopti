@@ -8,7 +8,7 @@ fn originals_go_to_a_mirrored_backup_folder() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !tools.has("oxipng") {
         skip_test!("image tools not found");
         return;
@@ -81,7 +81,7 @@ fn files_under_long_paths_are_processed() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !["oxipng", "flac"].iter().all(|t| tools.has(t)) {
         skip_test!("oxipng or flac not found");
         return;
@@ -131,7 +131,7 @@ fn a_panic_fails_only_its_own_file() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !tools.has("oxipng") {
         skip_test!("oxipng not found");
         return;
@@ -144,10 +144,47 @@ fn a_panic_fails_only_its_own_file() {
     }
     lossless_video(&ff, 2, "320x240", &media.join("panic-me-too.mp4"));
     lossless_video(&ff, 2, "320x240", &media.join("fine.mp4"));
-    crate::system::PANIC_ON.lock().unwrap().extend(["panic-me.png".to_string(), "panic-me-too.mp4".to_string()]);
+    struct PanicVideoRunner;
+    impl crate::engine::ffmpeg::VideoRunner for PanicVideoRunner {
+        fn probe_streams<'a>(&'a self, e: &'a Engine, p: &'a Path, c: &'a tokio_util::sync::CancellationToken) -> crate::engine::ffmpeg::BoxFuture<'a, Result<crate::video_spec::Streams, crate::engine::ffmpeg::Unfinished>> {
+            if p.file_name().is_some_and(|n| n == "panic-me-too.mp4") {
+                panic!("test panic on {}", p.display());
+            }
+            crate::engine::ffmpeg::FfmpegAdapter.probe_streams(e, p, c)
+        }
+        fn video_timing<'a>(&'a self, e: &'a Engine, p: &'a Path, c: &'a tokio_util::sync::CancellationToken) -> crate::engine::ffmpeg::BoxFuture<'a, Result<Option<(u64, f64)>, crate::engine::ffmpeg::Unfinished>> {
+            crate::engine::ffmpeg::FfmpegAdapter.video_timing(e, p, c)
+        }
+        fn same_audio_track<'a>(&'a self, e: &'a Engine, a: &'a Path, b: &'a Path, i: usize, c: &'a tokio_util::sync::CancellationToken) -> crate::engine::ffmpeg::BoxFuture<'a, Result<bool, crate::engine::ffmpeg::Unfinished>> {
+            crate::engine::ffmpeg::FfmpegAdapter.same_audio_track(e, a, b, i, c)
+        }
+        fn encode<'a>(&'a self, e: &'a Arc<Engine>, w: u32, i: &'a Path, t: &'a Path, d: &'a str, p: &'a crate::video_spec::EncodePlan, c: &'a tokio_util::sync::CancellationToken) -> crate::engine::ffmpeg::BoxFuture<'a, crate::engine::ffmpeg::Attempt> {
+            crate::engine::ffmpeg::FfmpegAdapter.encode(e, w, i, t, d, p, c)
+        }
+        fn measure_vmaf<'a>(&'a self, e: &'a Engine, o: &'a Path, enc: &'a Path, dur: f64, th: Option<usize>, c: &'a tokio_util::sync::CancellationToken) -> crate::engine::ffmpeg::BoxFuture<'a, crate::engine::ffmpeg::VmafOutcome> {
+            crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(e, o, enc, dur, th, c)
+        }
+    }
+    struct PanicCpuRunner;
+    impl crate::engine::images::CpuRunner for PanicCpuRunner {
+        fn optimize(&self, ctx: &crate::image::Ctx, kind: crate::format::Kind, orig: &Path, src: &Path, work: &Path) -> Result<crate::image::Optimized, crate::tools::RunError> {
+            if orig.file_name().is_some_and(|n| n == "panic-me.png") {
+                panic!("test panic on {}", orig.display());
+            }
+            crate::engine::images::RealCpuRunner.optimize(ctx, kind, orig, src, work)
+        }
+    }
 
     let rt = runtime();
-    let (engine, rec) = new_engine(&rt, &root, ff);
+    let rec = Arc::new(Recorder::default());
+    let engine = Engine::new_with_runners(
+        Box::new(RecorderUi(rec.clone())),
+        &root.join("appdata"),
+        ff,
+        rt.handle().clone(),
+        Arc::new(PanicVideoRunner),
+        Arc::new(PanicCpuRunner),
+    );
     let raw = || Options { images: ImageMode::Lossless, ..opts("libx264", 1) };
     let finished = rt.block_on(async {
         engine.apply_options(raw());

@@ -1,6 +1,17 @@
 //! The VMAF-checked quality retry for videos and the VMAF measurement.
 
-use super::*;
+use super::ffmpeg::AttemptStatus;
+use super::Engine;
+use crate::args::{self, Options};
+use crate::video_spec::{self, Mode};
+use crate::system;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::AsyncReadExt;
+use tokio_util::sync::CancellationToken;
 
 pub(super) fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
@@ -17,7 +28,7 @@ pub(super) enum Retry {
 }
 
 /// Stop was pressed during a measurement.
-pub(super) struct Stopped;
+pub(crate) struct Stopped;
 
 /// What a video job had finished when Pause ended it (Pause stops every process to free
 /// memory). On Resume the job carries on from there, taking the same decisions, so its
@@ -69,7 +80,7 @@ pub(super) fn park_names(input: &Path, ext: &str) -> (PathBuf, PathBuf) {
     let mut names = (PathBuf::new(), PathBuf::new());
     for _ in 0..1500 {
         let n = 7000 + (NEXT.fetch_add(1, Ordering::Relaxed) % 1500) * 2;
-        names = (args::temp_name_with(input, n, ext), args::temp_name_with(input, n + 1, ext));
+        names = (video_spec::temp_name_with(input, n, ext), video_spec::temp_name_with(input, n + 1, ext));
         if !names.0.exists() && !names.1.exists() {
             break;
         }
@@ -119,12 +130,13 @@ impl Engine {
         input: &Path,
         tmp: &Path,
         display: &str,
-        base_plan: &args::EncodePlan,
+        base_plan: &video_spec::EncodePlan,
         in_size: f64,
         out_size: f64,
         duration_sec: f64,
         floor: f64,
         memo: &mut VideoResume,
+        cancel: &CancellationToken,
     ) -> Retry {
         const STEPS: [u32; 4] = [4, 8, 12, 16];
         const SHRINK_PER_STEP: f64 = 0.72;
@@ -141,7 +153,7 @@ impl Engine {
         ));
         // The best passing output is parked under another temp name while stronger steps run.
         let ext = args::ext_lower(tmp);
-        let keep = args::temp_name_with(input, worker_id + 1000, &ext);
+        let keep = video_spec::temp_name_with(input, worker_id + 1000, &ext);
         // Parked outputs while paused: named after the file, not the worker (another worker
         // may resume it); the paths are kept in `memo`.
         let (park_keep, park_encoded) = park_names(input, &ext);
@@ -186,8 +198,8 @@ impl Engine {
                 }
                 None => {
                     self.reset_worker(worker_id, display, &format!("quality retry +{boost}"));
-                    let step_plan = args::EncodePlan { cq_boost: boost, ..base_plan.clone() };
-                    let attempt = self.encode(worker_id, input, tmp, display, step_plan).await;
+                    let step_plan = video_spec::EncodePlan { cq_boost: boost, ..base_plan.clone() };
+                    let attempt = self.encode(worker_id, input, tmp, display, step_plan, cancel).await;
                     match attempt.status {
                         AttemptStatus::Stopped => {
                             self.park(&keep, &park_keep, best.map(|b| b.0), memo).await;
@@ -220,7 +232,7 @@ impl Engine {
             } else {
                 self.reset_worker(worker_id, display, &format!("measuring quality at +{boost}"));
                 self.send_state(false);
-                match self.measure_vmaf(input, tmp, duration_sec, None).await {
+                match self.measure_vmaf(input, tmp, duration_sec, None, cancel).await {
                     Err(Stopped) => {
                         self.park_measuring(tmp, &park_encoded, boost, size, memo).await;
                         self.park(&keep, &park_keep, best.map(|b| b.0), memo).await;
@@ -233,9 +245,8 @@ impl Engine {
             // free memory and measure once more on fewer threads.
             if measured.as_ref().is_err_and(|e| e.contains("alloc")) {
                 self.log(format!("[Worker {worker_id}] {display}: not enough memory to measure quality; waiting to retry"));
-                let cancel = self.release_token();
                 for _ in 0..60 {
-                    if system::memory_status().is_none_or(|m| m.available_commit >= 4 << 30) {
+                    if self.budget.has_vmaf_retry_memory() {
                         break;
                     }
                     tokio::select! {
@@ -247,7 +258,7 @@ impl Engine {
                         }
                     }
                 }
-                measured = match self.measure_vmaf(input, tmp, duration_sec, Some(2)).await {
+                measured = match self.measure_vmaf(input, tmp, duration_sec, Some(2), cancel).await {
                     Err(Stopped) => {
                         self.park_measuring(tmp, &park_encoded, boost, size, memo).await;
                         self.park(&keep, &park_keep, best.map(|b| b.0), memo).await;
@@ -337,8 +348,8 @@ impl Engine {
         encoded: &Path,
         duration_sec: f64,
         threads: Option<usize>,
+        cancel: &CancellationToken,
     ) -> Result<Result<(f64, f64), String>, Stopped> {
-        let cancel = self.release_token();
         let windows: Vec<(f64, f64)> = if duration_sec > 30.0 {
             [0.2, 0.5, 0.8].iter().map(|f| ((duration_sec * f - 4.0).max(0.0), 8.0)).collect()
         } else {
@@ -352,7 +363,7 @@ impl Engine {
         let log_name = format!("mediaopti-vmaf-{}-{n}.json", std::process::id());
         let mut scores = Vec::new();
         for (start, length) in windows {
-            if !self.wait_while_paused(&cancel).await {
+            if !self.wait_while_paused(cancel).await {
                 return Err(Stopped);
             }
             let cut = |args: &mut Vec<String>| {
@@ -379,7 +390,7 @@ impl Engine {
                 "null".into(),
                 "-".into(),
             ]);
-            if !self.wait_for_vmaf_memory(&cancel).await {
+            if !self.wait_for_vmaf_memory(cancel).await {
                 return Err(Stopped);
             }
             let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
@@ -404,29 +415,15 @@ impl Engine {
                 }
                 text
             });
-            // Pause suspends the measurement like an encode. On Stop (or a Pause that ends the
-            // processes) it is killed and waited for: a process killed but not yet gone keeps
-            // the encode open, and parking or removing it then failed with "os error 32".
+            // On Stop or Pause it is killed and waited for: a process killed but not yet gone
+            // keeps the encode open, and parking or removing it then failed with "os error 32".
             // (Measurements are CPU-only: killing them can't upset the GPU driver.)
-            let mut pause_rx = self.paused.subscribe();
-            let mut suspended = false;
-            let status = loop {
-                let pause = *pause_rx.borrow_and_update();
-                if pause != suspended && system::set_process_suspended(&child, pause) {
-                    suspended = pause;
-                }
-                tokio::select! {
-                    s = child.wait() => break s,
-                    changed = pause_rx.changed() => {
-                        if changed.is_err() {
-                            break child.wait().await;
-                        }
-                    }
-                    _ = cancel.cancelled() => {
-                        let _ = child.kill().await;
-                        let _ = system::remove_file_if_exists(&log_dir.join(&log_name));
-                        return Err(Stopped);
-                    }
+            let status = tokio::select! {
+                s = child.wait() => s,
+                _ = cancel.cancelled() => {
+                    let _ = child.kill().await;
+                    let _ = system::remove_file_if_exists(&log_dir.join(&log_name));
+                    return Err(Stopped);
                 }
             };
             let stderr = err_task.await.unwrap_or_default();

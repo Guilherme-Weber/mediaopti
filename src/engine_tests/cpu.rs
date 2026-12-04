@@ -8,7 +8,7 @@ fn images_and_videos_in_one_batch() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !["oxipng", "jpegtran", "djpeg"].iter().all(|t| tools.has(t)) {
         skip_test!("image tools not found");
         return;
@@ -120,7 +120,7 @@ fn a_lower_quality_floor_redoes_pictures_done_at_a_higher_one() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !["oxipng", "ssimulacra2"].iter().all(|t| tools.has(t)) {
         skip_test!("image tools not found");
         return;
@@ -181,7 +181,7 @@ fn cover_art_follows_the_picture_quality_floor() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     // Everything a FLAC's lossy cover pass needs (`missing_tool`, `lossy_tools_present`).
     let jpeg_encoder = tools.has("djpeg") && (tools.has("cjpegli") || tools.has("cjpeg"));
     let lossy = (tools.has("beeim") || tools.has("pingo")) && (jpeg_encoder || tools.has("pingo"));
@@ -239,7 +239,7 @@ fn a_lossless_only_picture_is_redone_lossy_later() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !["oxipng", "ssimulacra2"].iter().all(|t| tools.has(t)) {
         skip_test!("image tools not found");
         return;
@@ -250,17 +250,42 @@ fn a_lossless_only_picture_is_redone_lossy_later() {
     let png = media.join("toobig.png");
     make(&ff, &["-f", "lavfi", "-i", "mandelbrot=s=640x480", "-frames:v", "1", "-compression_level", "1"], &png);
     let before = std::fs::metadata(&png).unwrap().len();
-    crate::system::LOSSLESS_ONLY_ON.lock().unwrap().push("toobig.png".to_string());
+    struct LosslessOnlyRunner;
+    impl crate::engine::images::CpuRunner for LosslessOnlyRunner {
+        fn optimize(
+            &self,
+            ctx: &crate::image::Ctx,
+            kind: crate::format::Kind,
+            original: &Path,
+            src: &Path,
+            work: &Path,
+        ) -> Result<crate::image::Optimized, crate::tools::RunError> {
+            if original.file_name().is_some_and(|n| n == "toobig.png") {
+                let lossless_ctx = crate::image::Ctx { lossy: false, ..ctx.clone() };
+                let mut res = crate::engine::images::RealCpuRunner.optimize(&lossless_ctx, kind, original, src, work)?;
+                res.lossless_only = true;
+                return Ok(res);
+            }
+            crate::engine::images::RealCpuRunner.optimize(ctx, kind, original, src, work)
+        }
+    }
 
     let rt = runtime();
     let lossy = || Options { images: ImageMode::Lossy, ..opts("av1_nvenc", 1) };
-    let (engine, rec) = new_engine(&rt, &root, ff.clone());
+    let rec = Arc::new(Recorder::default());
+    let engine = Engine::new_with_runners(
+        Box::new(RecorderUi(rec.clone())),
+        &root.join("appdata"),
+        ff.clone(),
+        rt.handle().clone(),
+        Arc::new(crate::engine::ffmpeg::FfmpegAdapter),
+        Arc::new(LosslessOnlyRunner),
+    );
     rt.block_on(async {
         engine.apply_options(lossy());
         engine.load_dir(media.clone()).await;
         engine.clone().run_batch(lossy()).await;
     });
-    crate::system::LOSSLESS_ONLY_ON.lock().unwrap().retain(|n| n != "toobig.png");
     let logs = rec.logs.lock().unwrap().join("\n");
     println!("{logs}");
     assert!(logs.contains("lossless only this time"), "{logs}");
@@ -284,7 +309,7 @@ fn wav_becomes_flac_only_when_safe() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    if !crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir()).has("flac") {
+    if !crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir()).has("flac") {
         skip_test!("flac not found");
         return;
     }
@@ -357,7 +382,7 @@ fn empty_cut_off_and_skipped_files_are_told_apart() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !["jpegtran", "djpeg", "oxipng"].iter().all(|t| tools.has(t)) {
         skip_test!("image tools not found");
         return;
@@ -452,7 +477,7 @@ fn same_content_keeps_what_the_original_has() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !["jpegtran", "djpeg"].iter().all(|t| tools.has(t)) {
         skip_test!("image tools not found");
         return;
@@ -498,7 +523,7 @@ fn same_names_and_wrong_extensions() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !["oxipng", "ssimulacra2", "djpeg"].iter().all(|t| tools.has(t)) {
         skip_test!("image tools not found");
         return;

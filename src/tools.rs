@@ -15,10 +15,29 @@ pub const NAMES: &[&str] = &[
     "beeim", "pingo", "oxipng", "ect", "jpegtran", "djpeg", "cjpeg", "cjpegli", "gifsicle", "ssimulacra2", "flac", "optivorbis", "7z", "qpdf", "mutool",
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolSource {
+    Included,
+    Downloaded,
+    System,
+}
+
+impl ToolSource {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Included => "included",
+            Self::Downloaded => "downloaded",
+            Self::System => "on this PC",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Tools {
     paths: HashMap<&'static str, PathBuf>,
+    sources: HashMap<&'static str, ToolSource>,
     pub ffmpeg: PathBuf,
+    ffmpeg_source: Option<ToolSource>,
     /// Tools run through a Scoop shim kept for its arguments: Stop and Pause reach the shim,
     /// not the tool it starts.
     behind_shims: Vec<&'static str>,
@@ -47,18 +66,19 @@ impl Tools {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+        let included_dir = exe_dir.as_ref().map(|d| d.join("tools"));
+        let downloaded_dir = data_dir.join("tools");
         let mut dirs: Vec<PathBuf> = Vec::new();
-        if let Some(d) = &exe_dir {
+        if let Some(tools) = &included_dir {
             // The release zip keeps each tool in its own folder (with its DLLs and licence).
-            let tools = d.join("tools");
-            let mut sub: Vec<PathBuf> = std::fs::read_dir(&tools)
+            let mut sub: Vec<PathBuf> = std::fs::read_dir(tools)
                 .map_or_default(|r| r.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect());
             sub.sort();
-            dirs.push(tools);
+            dirs.push(tools.clone());
             dirs.extend(sub);
         }
         // Tools downloaded by the app itself (pingo, beeim: see `download_missing`).
-        dirs.push(data_dir.join("tools"));
+        dirs.push(downloaded_dir.clone());
         // The checkout's bin folder, for tests and debug builds only: a release must find its
         // tools the way users' installs do.
         #[cfg(any(test, debug_assertions))]
@@ -67,6 +87,7 @@ impl Tools {
             dirs.extend(std::env::split_paths(&path));
         }
         let mut paths = HashMap::new();
+        let mut sources = HashMap::new();
         let mut behind_shims = Vec::new();
         for name in NAMES {
             let file = if cfg!(windows) { format!("{name}.exe") } else { (*name).to_string() };
@@ -80,10 +101,28 @@ impl Tools {
                 if target.is_none() && p.with_extension("shim").is_file() {
                     behind_shims.push(*name);
                 }
-                paths.insert(*name, target.unwrap_or(p));
+                let resolved = target.unwrap_or(p);
+                let src = if included_dir.as_ref().is_some_and(|d| resolved.starts_with(d)) {
+                    ToolSource::Included
+                } else if resolved.starts_with(&downloaded_dir) {
+                    ToolSource::Downloaded
+                } else {
+                    ToolSource::System
+                };
+                sources.insert(*name, src);
+                paths.insert(*name, resolved);
             }
         }
-        Self { paths, ffmpeg, behind_shims }
+        let ffmpeg_included = included_dir.as_ref().is_some_and(|d| ffmpeg.starts_with(d))
+            || exe_dir.as_ref().is_some_and(|d| ffmpeg.parent() == Some(d.as_path()));
+        let ffmpeg_source = Some(if ffmpeg_included {
+            ToolSource::Included
+        } else if ffmpeg.starts_with(&downloaded_dir) {
+            ToolSource::Downloaded
+        } else {
+            ToolSource::System
+        });
+        Self { paths, sources, ffmpeg, ffmpeg_source, behind_shims }
     }
 
     pub fn get(&self, name: &str) -> Option<&Path> {
@@ -94,10 +133,25 @@ impl Tools {
         self.paths.contains_key(name)
     }
 
+    pub fn source_of(&self, name: &str) -> ToolSource {
+        if name == "ffmpeg" {
+            self.ffmpeg_source.unwrap_or(ToolSource::System)
+        } else {
+            self.sources.get(name).copied().unwrap_or(ToolSource::System)
+        }
+    }
+
+    /// The required tool `kind` cannot do without if missing; skipping silently would record the
+    /// file as processed instead of flagging a tool problem.
+    pub fn missing_for(&self, kind: crate::format::Kind) -> Option<&'static str> {
+        kind.spec().required_tools.iter().copied().find(|t| !self.has(t))
+    }
+
     /// The same tools without `names` (tests: a machine missing them).
     #[cfg(test)]
     pub fn without(mut self, names: &[&str]) -> Self {
         self.paths.retain(|k, _| !names.contains(k));
+        self.sources.retain(|k, _| !names.contains(k));
         self
     }
 
@@ -278,8 +332,8 @@ pub struct Ran {
     pub stderr: Vec<u8>,
 }
 
-/// Stop and Pause for the external tools: Stop kills a running tool, Pause suspends it
-/// (time spent paused doesn't count toward its timeout).
+/// Stop and Pause for external tools: Stop and Pause both cancel running tools via `cancel`
+/// (ADR-003), while `paused` parks worker loops and `BigLossyGate` between files.
 #[derive(Clone, Debug, Default)]
 pub struct Gate {
     pub cancel: CancellationToken,
@@ -364,8 +418,6 @@ impl Progress {
         (total > 0).then(|| (self.done.load(std::sync::atomic::Ordering::Relaxed).min(total), total))
     }
 }
-
-pub use crate::budget::Slots;
 
 #[derive(Debug)]
 pub enum RunError {
@@ -456,7 +508,6 @@ pub fn run(
     });
 
     let started = Instant::now();
-    let (mut suspended_at, mut paused_for) = (None::<Instant>, Duration::ZERO);
     // Bytes read by the tool, added to the job's progress as they grow.
     let mut reported = 0u64;
     let mut report_reads = |child: &std::process::Child| {
@@ -474,14 +525,7 @@ pub fn run(
             Ok(None) => {}
             Err(_) => break None,
         }
-        let pause = gate.is_paused() && !gate.is_cancelled();
-        if pause != suspended_at.is_some() && crate::system::set_std_process_suspended(&child, pause) {
-            match suspended_at.take() {
-                Some(t) => paused_for += t.elapsed(),
-                None => suspended_at = Some(Instant::now()),
-            }
-        }
-        let active = started.elapsed().saturating_sub(paused_for + suspended_at.map_or(Duration::ZERO, |t| t.elapsed()));
+        let active = started.elapsed();
         if overflow.load(std::sync::atomic::Ordering::Relaxed) {
             let _ = child.kill();
             let _ = child.wait();
@@ -612,29 +656,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
-    /// A paused tool is suspended, and the time paused doesn't count toward its timeout.
+    /// Cancelling the gate ends a running tool promptly instead of waiting for its timeout.
     #[test]
-    fn pause_suspends_a_tool_without_timing_it_out() {
+    fn cancel_ends_running_tool_promptly() {
         let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
         if !ffmpeg.exists() {
             skip_test!("bundled ffmpeg not found");
             return;
         }
-        let (tx, rx) = tokio::sync::watch::channel(true);
-        let gate = Gate::new(CancellationToken::new(), Some(rx));
-        let resume = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(6));
-            tx.send_replace(false);
+        let token = CancellationToken::new();
+        let gate = Gate::new(token.clone(), None);
+        let cancel_thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            token.cancel();
         });
         let t = Instant::now();
-        // 1 s of real-time work, paused for the first 6 s: it ends after the pause (it was
-        // suspended) and isn't killed by the 5 s limit (paused time doesn't count; the rest is
-        // margin for a busy machine).
-        let args = crate::os_args!["-v", "error", "-re", "-f", "lavfi", "-i", "anullsrc=d=1", "-f", "null", "-"];
-        let ran = run(&ffmpeg, args, None, Capture::None, Duration::from_secs(5), &gate);
-        resume.join().unwrap();
-        assert!(ran.as_ref().is_ok_and(|r| r.success), "{ran:?}");
-        assert!(t.elapsed() >= Duration::from_millis(5900), "it ran while paused: {:?}", t.elapsed());
+        let args = crate::os_args!["-v", "error", "-re", "-f", "lavfi", "-i", "anullsrc=d=10", "-f", "null", "-"];
+        let ran = run(&ffmpeg, args, None, Capture::None, Duration::from_secs(30), &gate);
+        cancel_thread.join().unwrap();
+        assert!(matches!(ran, Err(RunError::Cancelled)), "{ran:?}");
+        assert!(t.elapsed() < Duration::from_secs(5), "took {:?}", t.elapsed());
     }
 
     /// Downloads pingo and beeim from css-ig.net into a temp folder (network).
@@ -660,7 +701,7 @@ mod tests {
 
     #[test]
     fn slots_are_borrowed_and_returned() {
-        let s = Slots::new(3);
+        let s = crate::budget::Slots::new(3);
         let g = Gate::default();
         assert!(s.acquire(&g));
         assert_eq!(s.borrow_idle(5), 2);

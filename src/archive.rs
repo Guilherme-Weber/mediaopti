@@ -8,8 +8,9 @@
 //! through its CRC, and must match the expected names, order, storage and CRCs. Encrypted and
 //! digitally signed files are left alone.
 
-use crate::image::tools::{self, Capture, RunError};
+use crate::budget::SlotStep;
 use crate::image::{self, Ctx, Kind, Optimized};
+use crate::tools::{self, Capture, Progress, RunError};
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -65,53 +66,31 @@ impl From<zip::result::ZipError> for Error {
 /// alpha, comics as set.
 fn inner_ctx(ctx: &Ctx, kind: Kind) -> Ctx {
     Ctx {
-        tools: ctx.tools.clone(),
         lossy: ctx.lossy && matches!(kind, Kind::Cbz | Kind::Cbr),
-        target: ctx.target,
-        lossy_min_gain: ctx.lossy_min_gain,
-        strip: ctx.strip,
         // Documents keep every pixel, even fully transparent ones (invisible, but their
         // colours are content: an editor could change the alpha later).
         strict_alpha: ctx.strict_alpha || kind == Kind::Doc,
         lossy_docs: false,
         // Pages run side by side on borrowed slots: one thread each.
         threads: 1,
-        timeout: ctx.timeout,
-        gate: ctx.gate.clone(),
-        max: ctx.max,
-        slots: ctx.slots.clone(),
-        budget: std::sync::Arc::clone(&ctx.budget),
-        // Pages count on the archive's own progress (see `optimize_pages`).
-        progress: None,
+        ..ctx.sub_job()
     }
 }
 
 fn image_kind(name: &str) -> Option<Kind> {
-    image::kind_of(Path::new(name)).filter(|k| matches!(k, Kind::Png | Kind::Jpg | Kind::Gif))
+    Kind::of(Path::new(name)).filter(|k| matches!(k, Kind::Png | Kind::Jpg | Kind::Gif))
 }
 
-/// A smaller verified version of an image entry, and the steps that made it.
-type Better = (Vec<u8>, Vec<String>);
+/// A smaller verified version of an image entry, the steps that made it, and its lossy score.
+type Better = (Vec<u8>, Vec<String>, Option<f64>);
 
 /// Optimizes one image entry in its own temp folder.
 fn optimize_entry(ictx: &Ctx, kind: Kind, data: &[u8], work: &Path) -> Result<Option<Better>, RunError> {
     if data.len() <= MIN_ENTRY_IMAGE {
         return Ok(None);
     }
-    let ext = match kind {
-        Kind::Png => "png",
-        Kind::Jpg => "jpg",
-        _ => "gif",
-    };
-    let file = work.join(format!("in.{ext}"));
-    if std::fs::create_dir_all(work).and_then(|()| std::fs::write(&file, data)).is_err() {
-        return Ok(None);
-    }
-    // `image::optimize` gates big lossy searches internally through `BigLossyGate`.
-    let r = image::optimize(ictx, kind, &file, work)?;
-    let result = r.best.and_then(|b| std::fs::read(b).ok()).filter(|b| b.len() < data.len()).map(|b| (b, r.steps));
-    let _ = std::fs::remove_dir_all(work);
-    Ok(result)
+    // `image::optimize_embedded` gates big lossy searches internally through `BigLossyGate`.
+    Ok(image::optimize_embedded(ictx, kind, data, work)?.map(|e| (e.bytes, e.steps, e.lossy_score)))
 }
 
 /// Pictures read ahead and optimized together: at most this many, or this many bytes.
@@ -120,61 +99,30 @@ const BATCH_BYTES: u64 = 256 * 1024 * 1024;
 
 /// One picture of a batch: its index in the archive, kind and bytes.
 type Page = (usize, Kind, Vec<u8>);
-/// A picture after optimizing: its index, bytes (smaller or the same) and steps.
-type Done = (usize, Vec<u8>, Vec<String>);
+/// A picture after optimizing: its index, bytes (smaller or the same), steps, and lossy score.
+type Done = (usize, Vec<u8>, Vec<String>, Option<f64>);
 
 /// Optimizes a batch of pictures: on this job's own thread plus the image workers' idle CPU
 /// slots (a comic's pages then use the whole CPU near the end of a run). When running one page
 /// at a time (no idle slots, or a single page), its tools use every thread (`threads: 0`,
 /// memory-checked) like standalone pictures. Returns, per page, its index, bytes (optimized
-/// or not) and steps.
-fn optimize_pages(ictx: &Ctx, pages: Vec<Page>, work: &Path, progress: Option<&image::tools::Progress>) -> Result<Vec<Done>, RunError> {
-    let borrowed = ictx.budget.borrow_slots(ictx.slots.as_ref(), pages.len(), crate::budget::PAGE_COMMIT);
-    let extra = borrowed.extra();
-    // Running one page at a time: let oxipng/ECT and lossy methods use every thread
-    // (memory-checked inside `image`). Running pages in parallel: one thread per page.
-    let page_ctx = if extra == 0 {
-        Ctx { threads: 0, ..ictx.clone() }
-    } else {
-        ictx.clone()
-    };
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let pages: Vec<std::sync::Mutex<Option<Page>>> = pages.into_iter().map(|p| std::sync::Mutex::new(Some(p))).collect();
-    let results = std::sync::Mutex::new(Vec::with_capacity(pages.len()));
-    let failure = std::sync::Mutex::new(None);
-    std::thread::scope(|scope| {
-        for _ in 0..=extra {
-            scope.spawn(|| loop {
-                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let Some(slot) = pages.get(i) else { break };
-                let Some((idx, kind, data)) = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() else { continue };
-                if failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some() || !page_ctx.gate.wait_while_paused() {
-                    failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(RunError::Cancelled);
-                    break;
-                }
-                crate::system::panic_here_in_tests(work);
-                let r = optimize_entry(&page_ctx, kind, &data, &work.join(format!("z{idx}")));
-                if let Some(p) = progress {
-                    p.step();
-                }
-                match r {
-                    Ok(better) => {
-                        let (bytes, steps) = better.unwrap_or((data, Vec::new()));
-                        results.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((idx, bytes, steps));
-                    }
-                    Err(e) => {
-                        failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(e);
-                        break;
-                    }
-                }
-            });
-        }
-    });
-    drop(borrowed);
-    if let Some(e) = failure.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
-        return Err(e);
-    }
-    Ok(results.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner))
+/// or not), steps, and optional lossy score.
+fn optimize_pages(ictx: &Ctx, pages: Vec<Page>, work: &Path, progress: Option<&Progress>) -> Result<Vec<Done>, RunError> {
+    let single_ctx = Ctx { threads: 0, ..ictx.clone() };
+    let (results, _) = ictx.budget.parallel_on_slots(
+        ictx.slots.as_ref(),
+        pages,
+        crate::budget::PAGE_COMMIT,
+        &ictx.gate,
+        progress,
+        |(idx, kind, data), single_slot| {
+            let page_ctx = if single_slot { &single_ctx } else { ictx };
+            let better = optimize_entry(page_ctx, kind, &data, &work.join(format!("z{idx}")))?;
+            let (bytes, steps, score) = better.unwrap_or((data, Vec::new(), None));
+            Ok(SlotStep::Item((idx, bytes, steps, score)))
+        },
+    )?;
+    Ok(results)
 }
 
 fn label(base: &str, n: usize, steps: &BTreeSet<String>) -> String {
@@ -243,7 +191,7 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
     let out = work.join(format!("repack.{}", crate::args::ext_lower(src)));
     let mut zout = ZipWriter::new(BufWriter::new(File::create(&out)?));
     zout.set_raw_comment(zin.comment().into())?;
-    let (mut expected, mut n_img, mut steps) = (Vec::new(), 0, BTreeSet::new());
+    let (mut expected, mut n_img, mut steps, mut lossy_score) = (Vec::new(), 0, BTreeSet::new(), None);
     let mut start = 0;
     while start < zin.len() {
         // Read a batch of pictures ahead and optimize them together...
@@ -259,8 +207,9 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
             }
             end += 1;
         }
-        let mut done: HashMap<usize, (Vec<u8>, Vec<String>)> =
-            optimize_pages(&ictx, pages, work, ctx.progress.as_deref())?.into_iter().map(|(i, b, s)| (i, (b, s))).collect();
+        type DonePage = (Vec<u8>, Vec<String>, Option<f64>);
+        let mut done: HashMap<usize, DonePage> =
+            optimize_pages(&ictx, pages, work, ctx.progress.as_deref())?.into_iter().map(|(i, b, s, sc)| (i, (b, s, sc))).collect();
         // ...then write the entries of the batch in their order.
         for i in start..end {
             let mut f = zin.by_index(i)?;
@@ -273,11 +222,12 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
             let mut crc = f.crc32();
             if f.is_dir() {
                 zout.add_directory(name, options)?;
-            } else if let Some((data, s)) = done.remove(&i) {
+            } else if let Some((data, s, sc)) = done.remove(&i) {
                 if !s.is_empty() {
                     crc = crc32(&data);
                     n_img += 1;
                     steps.extend(s);
+                    lossy_score = image::merge_min_score(lossy_score, sc);
                 }
                 zout.start_file(name, options)?;
                 zout.write_all(&data)?;
@@ -295,7 +245,7 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
     if !smaller || !verify(&out, &expected)? {
         return Ok(Optimized::nothing());
     }
-    Ok(Optimized::found(Some(out), vec![label("zip-repack", n_img, &steps)]))
+    Ok(Optimized::found(Some(out), vec![label("zip-repack", n_img, &steps)]).with_lossy_score(lossy_score))
 }
 
 struct ZipEntryExpect {
@@ -374,6 +324,11 @@ fn recompress_zip(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error
     Ok(Optimized::found(Some(out), vec!["ect-zip-9".into()]))
 }
 
+/// Whether a CBZ holds the same files as a CBR job's extracted work folder (`work/x`).
+pub fn same_as_cbr_work(ctx: &Ctx, work: &Path, cbz: &Path) -> Result<bool, RunError> {
+    same_as_folder(ctx, &work.join("x"), cbz, work)
+}
+
 /// Whether a CBZ holds the same files as an extracted CBR folder: the same names, each file
 /// identical or (pictures) the same picture. A CBZ made earlier from that CBR passes.
 pub fn same_as_folder(ctx: &Ctx, dir: &Path, cbz: &Path, work: &Path) -> Result<bool, RunError> {
@@ -416,7 +371,7 @@ pub fn same_as_folder(ctx: &Ctx, dir: &Path, cbz: &Path, work: &Path) -> Result<
             continue;
         }
         let Some(kind) = image_kind(&name) else { return Ok(false) };
-        let copy = cmp.join(format!("page.{}", image::ext_of(kind)));
+        let copy = cmp.join(format!("page.{}", kind.spec().canonical_ext));
         let same = std::fs::write(&copy, &data).is_ok() && image::same_picture(ctx, &orig, &copy)?;
         if !same {
             return Ok(false);
@@ -455,27 +410,22 @@ fn safe_relative(p: &str) -> bool {
     !p.is_empty() && path.components().all(|c| matches!(c, Component::Normal(_)))
 }
 
-/// CBR (RAR) -> CBZ (ZIP): the same files in the same order, images optimized (as comics:
-/// lossy follows the image setting), each extracted file checked against its CRC.
-fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
-    let Some(sz) = ctx.tools.get("7z") else { return Ok(Optimized::skipped("7-Zip is missing")) };
-    let listing = tools::run(sz, crate::os_args!["l", "-slt", "-ba", "-sccUTF-8", src], None, Capture::Bytes, ctx.timeout, &ctx.gate)?;
-    if !listing.success {
-        return Ok(Optimized::skipped("7-Zip cannot read it"));
-    }
-    let text = String::from_utf8_lossy(&listing.stdout).replace('\r', "");
+/// Parses `7z l -slt -ba -sccUTF-8` stdout into entries, skipping directories and rejecting
+/// encrypted, empty, or path-traversal archives.
+fn parse_7z_listing(stdout: &str) -> Result<Vec<RarEntry>, &'static str> {
+    let text = stdout.replace('\r', "");
     let mut files = Vec::new();
     for block in text.split("\n\n") {
         let d: HashMap<&str, &str> = block.lines().filter_map(|l| l.split_once(" = ")).collect();
         let Some(path) = d.get("Path").filter(|p| !p.is_empty()) else { continue };
         if d.get("Encrypted") == Some(&"+") {
-            return Ok(Optimized::skipped("encrypted: skipped"));
+            return Err("encrypted: skipped");
         }
         if d.get("Folder") == Some(&"+") || d.get("Attributes").is_some_and(|a| a.contains('D')) {
             continue;
         }
         if !safe_relative(path) {
-            return Ok(Optimized::skipped("unsafe path inside the archive: skipped"));
+            return Err("unsafe path inside the archive: skipped");
         }
         files.push(RarEntry {
             path: (*path).to_string(),
@@ -484,8 +434,23 @@ fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
         });
     }
     if files.is_empty() {
-        return Ok(Optimized::skipped("empty archive (or not one 7-Zip lists)"));
+        return Err("empty archive (or not one 7-Zip lists)");
     }
+    Ok(files)
+}
+
+/// CBR (RAR) -> CBZ (ZIP): the same files in the same order, images optimized (as comics:
+/// lossy follows the image setting), each extracted file checked against its CRC.
+fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
+    let Some(sz) = ctx.tools.get("7z") else { return Ok(Optimized::skipped("7-Zip is missing")) };
+    let listing = tools::run(sz, crate::os_args!["l", "-slt", "-ba", "-sccUTF-8", src], None, Capture::Bytes, ctx.timeout, &ctx.gate)?;
+    if !listing.success {
+        return Ok(Optimized::skipped("7-Zip cannot read it"));
+    }
+    let files = match parse_7z_listing(&String::from_utf8_lossy(&listing.stdout)) {
+        Ok(f) => f,
+        Err(why) => return Ok(Optimized::skipped(why)),
+    };
     let xdir = work.join("x");
     let mut out_arg = std::ffi::OsString::from("-o");
     out_arg.push(&xdir);
@@ -500,7 +465,7 @@ fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
     }
     let out = work.join("out.cbz");
     let mut zout = ZipWriter::new(BufWriter::new(File::create(&out)?));
-    let (mut expected, mut n_img, mut steps) = (Vec::new(), 0, BTreeSet::new());
+    let (mut expected, mut n_img, mut steps, mut lossy_score) = (Vec::new(), 0, BTreeSet::new(), None);
     let mut i = 0;
     while i < files.len() {
         // Read files (each checked against its CRC) until a batch of pictures is ready...
@@ -520,15 +485,16 @@ fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
         let (pages, others): (Vec<_>, Vec<_>) = batch.into_iter().partition(|(j, _)| image_kind(&files[*j].path).is_some());
         let pages = pages.into_iter().filter_map(|(j, d)| Some((j, image_kind(&files[j].path)?, d))).collect();
         let mut ready = optimize_pages(&ictx, pages, work, ctx.progress.as_deref())?;
-        ready.extend(others.into_iter().map(|(j, d)| (j, d, Vec::new())));
+        ready.extend(others.into_iter().map(|(j, d)| (j, d, Vec::new(), None)));
         ready.sort_by_key(|r| r.0);
-        for (j, data, s) in ready {
+        for (j, data, s, sc) in ready {
             let e = &files[j];
             let name = e.path.replace('\\', "/");
             let kind = image_kind(&name);
             if !s.is_empty() {
                 n_img += 1;
                 steps.extend(s);
+                lossy_score = image::merge_min_score(lossy_score, sc);
             }
             write_cbz_entry(&mut zout, e, &name, kind.is_some(), &data)?;
             let stored = kind.is_some() || name.to_ascii_lowercase().ends_with(".webp");
@@ -540,7 +506,7 @@ fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
         return Ok(Optimized::skipped("the CBZ did not verify: kept"));
     }
     let step = label("to-cbz", n_img, &steps);
-    Ok(Optimized { new_ext: Some("cbz"), ..Optimized::found(Some(out), vec![step]) })
+    Ok(Optimized { new_ext: Some("cbz"), ..Optimized::found(Some(out), vec![step]).with_lossy_score(lossy_score) })
 }
 
 /// Adds one file of a CBR to the new CBZ.
@@ -562,28 +528,12 @@ fn write_cbz_entry(zout: &mut ZipWriter<BufWriter<File>>, e: &RarEntry, name: &s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image::tools::Tools;
-    use std::time::Duration;
+    use crate::tools::Tools;
 
     fn ctx() -> Option<Ctx> {
         let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
-        (ffmpeg.exists() && ["oxipng", "7z"].iter().all(|n| t.has(n))).then(|| Ctx {
-            tools: t,
-            lossy: true,
-            target: 93.0,
-            lossy_min_gain: 0.03,
-            strip: false,
-            strict_alpha: false,
-            lossy_docs: false,
-            threads: 0,
-            timeout: Duration::from_secs(120),
-            gate: crate::image::tools::Gate::default(),
-            max: crate::image::Max::default(),
-            slots: None,
-            budget: crate::budget::ResourceBudget::os(),
-            progress: None,
-        })
+        (ffmpeg.exists() && ["oxipng", "7z"].iter().all(|n| t.has(n))).then(|| image::test_ctx(t, true))
     }
 
     fn png_bytes(c: &Ctx, dir: &Path) -> Vec<u8> {
@@ -687,28 +637,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A page that panics (a bug, a picture nobody foresaw) fails its comic, and the CPU
-    /// slots the comic borrowed come back: the other image workers don't wait for them.
-    #[test]
-    fn borrowed_slots_come_back_after_a_panic() {
-        let Some(mut c) = ctx() else {
-            skip_test!("tools not found");
-            return;
-        };
-        let slots = crate::image::tools::Slots::new(4);
-        assert!(slots.acquire(&c.gate), "the job's own slot");
-        c.slots = Some(slots.clone());
-        let work = std::env::temp_dir().join(format!("mo-slot-panic-{}", std::process::id()));
-        std::fs::create_dir_all(&work).unwrap();
-        crate::system::PANIC_ON.lock().unwrap().push(work.file_name().unwrap().to_string_lossy().into_owned());
-        let pages: Vec<Page> = (0..6).map(|i| (i, Kind::Png, vec![0u8; 16])).collect();
-        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| optimize_pages(&c, pages, &work, None))).is_err();
-        crate::system::PANIC_ON.lock().unwrap().retain(|n| !n.starts_with("mo-slot-panic-"));
-        assert!(panicked);
-        assert_eq!(slots.borrow_idle(usize::MAX), 3, "every borrowed slot is back (the job still holds its own)");
-        let _ = std::fs::remove_dir_all(&work);
-    }
-
     /// A comic with more pages than a batch, on borrowed CPU slots: every page optimized,
     /// the entries in their order, and the borrowed slots given back.
     #[test]
@@ -718,10 +646,10 @@ mod tests {
             return;
         };
         c.lossy = false;
-        let slots = crate::image::tools::Slots::new(4);
+        let slots = crate::budget::Slots::new(4);
         assert!(slots.acquire(&c.gate), "the job's own slot");
         c.slots = Some(slots.clone());
-        let progress = std::sync::Arc::new(crate::image::tools::Progress::default());
+        let progress = std::sync::Arc::new(Progress::default());
         c.progress = Some(progress.clone());
         let dir = std::env::temp_dir().join(format!("mo-comic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -823,5 +751,19 @@ mod tests {
         z.by_name("notes.txt").unwrap().read_to_string(&mut got).unwrap();
         assert_eq!(got, payload);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_7z_listing_parses_entries_and_rejects_encrypted_and_traversal() {
+        let listing = "Path = ch1\r\nFolder = +\r\n\r\nPath = ch1\\p01.jpg\r\nCRC = 01A2B3C4\r\nModified = 2024-05-01 10:20:30\r\n\r\n";
+        let entries = parse_7z_listing(listing).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, r"ch1\p01.jpg");
+        assert_eq!(entries[0].crc, Some(0x01A2_B3C4));
+        assert!(entries[0].modified.is_some());
+
+        assert_eq!(parse_7z_listing("").err(), Some("empty archive (or not one 7-Zip lists)"));
+        assert_eq!(parse_7z_listing("Path = secret.jpg\nEncrypted = +\n").err(), Some("encrypted: skipped"));
+        assert_eq!(parse_7z_listing("Path = ../evil.jpg\n").err(), Some("unsafe path inside the archive: skipped"));
     }
 }

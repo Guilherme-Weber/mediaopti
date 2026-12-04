@@ -55,7 +55,7 @@ fn gifs_the_video_path_fails_on_are_left_alone() {
     make(&ff, &["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10:duration=3"], &broken);
     make(&ff, &["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10:duration=3"], &still);
     // Every video attempt (NVENC, then x264) writes to this name: a folder makes them fail.
-    let blocked = crate::args::temp_name(&broken, 1);
+    let blocked = crate::video_spec::temp_name(&broken, 1);
     std::fs::create_dir_all(&blocked).unwrap();
     let (broken_before, still_bytes) = (std::fs::read(&broken).unwrap(), {
         make(&ff, &["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=1:duration=1", "-frames:v", "1"], &root.join("still-frame.gif"));

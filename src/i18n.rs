@@ -113,6 +113,106 @@ pub fn log_line(en: &str) -> String {
     }
 }
 
+/// 337426 -> "337,426" ("337.426" in Portuguese)
+pub fn group_thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let sep = if current() == Lang::PtBr { '.' } else { ',' };
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(sep);
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// "45.2 MB" -> "45,2 MB" in Portuguese (the decimal comma).
+pub fn local_decimals(s: String) -> String {
+    if current() == Lang::PtBr { s.replace('.', ",") } else { s }
+}
+
+/// 75 s -> "1:15", 3725 s -> "1:02:05"
+pub fn format_duration(d: std::time::Duration) -> String {
+    let s = d.as_secs();
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// Rough time left from the share done so far: localized "about 3 h 20 min", or nothing
+/// while too early to tell. (Files run largest first, so early estimates run high.)
+pub fn format_eta(elapsed: std::time::Duration, fraction: f64) -> Option<String> {
+    if fraction < 0.02 || fraction >= 1.0 || elapsed.as_secs() < 60 {
+        return None;
+    }
+    let left = (elapsed.as_secs_f64() * (1.0 - fraction) / fraction) as u64;
+    let m = left.div_ceil(60);
+    Some(match m {
+        0..=1 => tr("about a minute"),
+        2..=59 => trf("about {} min", &[&m]),
+        60..=1439 => trf("about {} h {} min", &[&(m / 60), &format!("{:02}", m % 60)]),
+        _ => trf("about {} days {} h", &[&(m / 1440), &(m / 60 % 24)]),
+    })
+}
+
+/// "1 video" / "3 videos"
+pub fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{} {}", group_thousands(n), tr(if n == 1 { one } else { many }))
+}
+
+pub fn format_mb(value: f64) -> String {
+    if value >= 10.0 {
+        format!("{}", value.round() as i64)
+    } else {
+        format!("{value:.1}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    }
+}
+
+/// Bytes as "38 B", "812 KB", "45.2 MB", "1.3 GB".
+pub fn format_bytes(b: u64) -> String {
+    local_decimals(format_bytes_en(b))
+}
+
+fn format_bytes_en(b: u64) -> String {
+    if b >= 1024 * 1024 * 1024 {
+        format!("{:.1} GB", b as f64 / (1024.0 * 1024.0 * 1024.0))
+    } else if b >= 1024 * 1024 {
+        format!("{:.1} MB", b as f64 / (1024.0 * 1024.0))
+    } else if b >= 1024 {
+        format!("{:.0} KB", (b as f64 / 1024.0).min(1023.0))
+    } else {
+        format!("{b} B")
+    }
+}
+
+/// Space saved: B below 1 KB, KB below 1 MB, MB below 1 GB, otherwise GB with one decimal.
+pub fn format_saved(mb: f64) -> String {
+    local_decimals(format_saved_en(mb))
+}
+
+fn format_saved_en(mb: f64) -> String {
+    if mb <= 0.0 {
+        "0 MB".into()
+    } else if mb >= 1024.0 {
+        format!("{:.1} GB", mb / 1024.0)
+    } else if mb >= 1.0 {
+        format!("{} MB", format_mb(mb))
+    } else {
+        let bytes = (mb * 1024.0 * 1024.0).round() as u64;
+        if bytes >= 1024 {
+            format!("{:.0} KB", (bytes as f64 / 1024.0).min(1023.0))
+        } else {
+            format!("{bytes} B")
+        }
+    }
+}
+
 fn translate_log(s: &str, depth: u8) -> String {
     if depth > 4 {
         return s.to_string();
@@ -396,10 +496,18 @@ mod tests {
         for f in ["ui/app.slint", "ui/widgets.slint"] {
             look(&std::fs::read_to_string(root.join(f)).unwrap(), "@tr(");
         }
-        for f in ["src/app.rs", "src/app/controller.rs", "src/app/prefs.rs"] {
+        for f in ["src/app.rs", "src/app/controller.rs", "src/app/prefs.rs", "src/app/presenter.rs", "src/i18n.rs"] {
             let text = std::fs::read_to_string(root.join(f)).unwrap();
-            look(&text, "tr(");
-            look(&text, "trf(");
+            let code: String = text
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap_or(&text)
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            look(&code, "tr(");
+            look(&code, "trf(");
         }
         missing.sort();
         missing.dedup();
@@ -445,5 +553,50 @@ mod tests {
             assert_eq!(log_line("Something new nobody translated"), "Something new nobody translated");
         });
         with_lang(Lang::En, || assert_eq!(log_line("[Images] Kept a.png (already optimal)"), "[Images] Kept a.png (already optimal)"));
+    }
+
+    #[test]
+    fn formatting_helpers_respect_language() {
+        use std::time::Duration;
+        with_lang(Lang::En, || {
+            assert_eq!(group_thousands(7), "7");
+            assert_eq!(group_thousands(337_426), "337,426");
+            assert_eq!(local_decimals("3.5 MB".into()), "3.5 MB");
+            assert_eq!(format_mb(0.0), "0");
+            assert_eq!(format_mb(3.04), "3");
+            assert_eq!(format_mb(3.46), "3.5");
+            assert_eq!(format_mb(192.4), "192");
+            assert_eq!(format_saved(0.0), "0 MB");
+            assert_eq!(format_saved(512.0 / (1024.0 * 1024.0)), "512 B");
+            assert_eq!(format_saved(0.5), "512 KB");
+            assert_eq!(format_saved(192.4), "192 MB");
+            assert_eq!(format_saved(1611.1), "1.6 GB");
+            assert_eq!(format_bytes(174), "174 B");
+            assert_eq!(format_bytes(1023), "1023 B");
+            assert_eq!(format_bytes(1024), "1 KB");
+            assert_eq!(format_bytes(1024 * 1024), "1.0 MB");
+            assert_eq!(format_duration(Duration::from_secs(75)), "1:15");
+            assert_eq!(format_duration(Duration::from_secs(3725)), "1:02:05");
+            assert_eq!(plural(1, "video", "videos"), "1 video");
+            assert_eq!(plural(1200, "video", "videos"), "1,200 videos");
+            assert_eq!(format_eta(Duration::from_secs(30), 0.5), None);
+            assert_eq!(format_eta(Duration::from_secs(100), 0.01), None);
+            assert_eq!(format_eta(Duration::from_secs(100), 1.0), None);
+            assert_eq!(format_eta(Duration::from_secs(60), 0.5).as_deref(), Some("about a minute"));
+            assert_eq!(format_eta(Duration::from_secs(120), 0.1).as_deref(), Some("about 18 min"));
+            assert_eq!(format_eta(Duration::from_secs(600), 0.08).as_deref(), Some("about 1 h 55 min"));
+            assert_eq!(format_eta(Duration::from_secs(3600), 0.02).as_deref(), Some("about 2 days 1 h"));
+        });
+        with_lang(Lang::PtBr, || {
+            assert_eq!(group_thousands(337_426), "337.426");
+            assert_eq!(local_decimals("3.5 MB".into()), "3,5 MB");
+            assert_eq!(format_saved(1611.1), "1,6 GB");
+            assert_eq!(format_bytes(1024 * 1024), "1,0 MB");
+            assert_eq!(plural(1200, "video", "videos"), "1.200 videos");
+            assert_eq!(format_eta(Duration::from_secs(60), 0.5).as_deref(), Some("cerca de 1 min"));
+            assert_eq!(format_eta(Duration::from_secs(120), 0.1).as_deref(), Some("cerca de 18 min"));
+            assert_eq!(format_eta(Duration::from_secs(600), 0.08).as_deref(), Some("cerca de 1 h 55 min"));
+            assert_eq!(format_eta(Duration::from_secs(3600), 0.02).as_deref(), Some("cerca de 2 dias 1 h"));
+        });
     }
 }

@@ -28,8 +28,6 @@ fn nvenc_encodes_quit_cleanly() {
             tokio::time::sleep(Duration::from_secs(10)).await;
             if release {
                 engine.set_paused(true);
-                tokio::time::sleep(Duration::from_secs(2)).await;
-                engine.release_paused_jobs();
                 while !engine.snapshot().telemetry.workers.is_empty() {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
@@ -181,8 +179,6 @@ fn pause_releases_memory_and_resume_redoes_the_files() {
         let runner = tokio::spawn(engine.clone().run_batch(opts("libx264", 2)));
         wait_for_progress(&engine).await;
         engine.set_paused(true);
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        engine.release_paused_jobs();
         // The jobs end (their processes killed, temp files gone) while still paused.
         let until = std::time::Instant::now() + Duration::from_secs(20);
         while !engine.snapshot().telemetry.workers.is_empty() && std::time::Instant::now() < until {

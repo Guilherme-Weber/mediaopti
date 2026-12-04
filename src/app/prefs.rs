@@ -62,6 +62,53 @@ pub(super) const QUALITY_CHECK: &[(u32, &str)] = &[
 
 // ------------------------------------------------------------------- settings
 
+/// Advanced settings shown on the Advanced page (flattened into `ui-settings.json`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct AdvancedPrefs {
+    /// Advanced: GPU decoding allowed.
+    pub(super) gpu_decoding: bool,
+    /// Advanced: the maximum-effort parts in use (`image::Max` field names). Saved only when
+    /// they differ from the default, so a better default reaches everyone who kept it.
+    #[serde(skip_serializing_if = "is_default_parts")]
+    pub(super) max_parts: Vec<String>,
+    /// Advanced: leave out data tracks no container can carry over.
+    pub(super) drop_data: bool,
+    /// Advanced: remove metadata (pictures) and tag padding (audio).
+    pub(super) strip: bool,
+    /// Advanced: with `strip`, redo files processed without it.
+    pub(super) redo_stripped: bool,
+}
+
+impl Default for AdvancedPrefs {
+    fn default() -> Self {
+        Self {
+            gpu_decoding: true,
+            max_parts: crate::image::Max::chosen().names().into_iter().map(String::from).collect(),
+            drop_data: false,
+            strip: false,
+            redo_stripped: false,
+        }
+    }
+}
+
+impl AdvancedPrefs {
+    pub(super) fn is_default(&self) -> bool {
+        let d = Self::default();
+        self.gpu_decoding == d.gpu_decoding
+            && self.drop_data == d.drop_data
+            && self.strip == d.strip
+            && self.redo_stripped == d.redo_stripped
+            && self.max_parts_sorted() == d.max_parts_sorted()
+    }
+
+    pub(super) fn max_parts_sorted(&self) -> Vec<&str> {
+        let mut v: Vec<&str> = self.max_parts.iter().map(String::as_str).collect();
+        v.sort_unstable();
+        v
+    }
+}
+
 /// Saved settings. `serde(default)`: settings from batchviproc or older versions lack the
 /// newer fields, which then take their defaults.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,18 +151,8 @@ pub(super) struct Prefs {
     pub(super) nav_compact: bool,
     /// The window's language (`i18n::Lang::code`); empty: follow Windows until one is chosen.
     pub(super) language: String,
-    /// Advanced: GPU decoding allowed.
-    pub(super) gpu_decoding: bool,
-    /// Advanced: the maximum-effort parts in use (`image::Max` field names). Saved only when
-    /// they differ from the default, so a better default reaches everyone who kept it.
-    #[serde(skip_serializing_if = "is_default_parts")]
-    pub(super) max_parts: Vec<String>,
-    /// Advanced: leave out data tracks no container can carry over.
-    pub(super) drop_data: bool,
-    /// Advanced: remove metadata (pictures) and tag padding (audio).
-    pub(super) strip: bool,
-    /// Advanced: with `strip`, redo files processed without it.
-    pub(super) redo_stripped: bool,
+    #[serde(flatten)]
+    pub(super) advanced: AdvancedPrefs,
 }
 
 impl Default for Prefs {
@@ -143,12 +180,8 @@ impl Default for Prefs {
             fix_ext: 0,
             nav_compact: false,
             language: String::new(),
-            gpu_decoding: true,
             version: PREFS_VERSION,
-            max_parts: crate::image::Max::chosen().names().into_iter().map(String::from).collect(),
-            drop_data: false,
-            strip: false,
-            redo_stripped: false,
+            advanced: AdvancedPrefs::default(),
         }
     }
 }
@@ -169,7 +202,7 @@ pub(super) fn is_default_parts(parts: &[String]) -> bool {
         v.sort();
         v
     };
-    sorted(parts) == sorted(&Prefs::default().max_parts)
+    sorted(parts) == sorted(&AdvancedPrefs::default().max_parts)
 }
 
 impl Prefs {
@@ -229,41 +262,6 @@ impl Prefs {
         }
     }
 
-    /// Reads the current selection from the window.
-    pub(super) fn from_window(w: &AppWindow) -> Self {
-        let pick = |i: i32, len: usize| (i.max(0) as usize).min(len - 1);
-        Self {
-            version: PREFS_VERSION,
-            encoder: ENCODERS[pick(w.get_encoder_index(), ENCODERS.len())].0.into(),
-            concurrency: JOBS[pick(w.get_jobs_index(), JOBS.len())].0,
-            crf: QUALITY[pick(w.get_quality_index(), QUALITY.len())].0,
-            preset: SPEEDS[pick(w.get_speed_index(), SPEEDS.len())].0.into(),
-            originals: ORIGINALS[pick(w.get_originals_index(), ORIGINALS.len())].0,
-            backup_dir: w.get_backup_dir().into(),
-            gif_min_mb: GIFS[pick(w.get_gifs_index(), GIFS.len())].0,
-            vmaf_floor: QUALITY_CHECK[pick(w.get_check_index(), QUALITY_CHECK.len())].0,
-            images: IMAGES[pick(w.get_images_index(), IMAGES.len())].0,
-            videos: w.get_videos_on(),
-            images_on: w.get_images_on(),
-            audio_on: w.get_audio_on(),
-            docs: w.get_docs_on(),
-            conv_wav: w.get_conv_wav(),
-            conv_img: w.get_conv_img(),
-            conv_cbr: w.get_conv_cbr(),
-            lossy_docs: PDFS[pick(w.get_pdf_index(), PDFS.len())].0,
-            audio: AUDIO[pick(w.get_audio_index(), AUDIO.len())].0,
-            temp_dir: w.get_temp_dir().into(),
-            fix_ext: FIX_EXT[pick(w.get_fix_ext_index(), FIX_EXT.len())].0,
-            nav_compact: w.get_nav_compact(),
-            language: w.get_language_code().into(),
-            gpu_decoding: w.get_gpu_decoding(),
-            max_parts: w.get_adv_parts().iter().filter(|p| p.on).map(|p| p.name.to_string()).collect(),
-            drop_data: w.get_drop_data(),
-            strip: w.get_strip(),
-            redo_stripped: w.get_redo_stripped(),
-        }
-    }
-
     /// Shows the selection in the window; unknown saved values (e.g. the removed OpenCL
     /// encoder) fall back to the defaults.
     pub(super) fn apply_to_window(&self, w: &AppWindow) {
@@ -289,35 +287,23 @@ impl Prefs {
         w.set_temp_dir(self.temp_dir.as_str().into());
         w.set_fix_ext_index(position(FIX_EXT, &self.fix_ext, &d.fix_ext));
         w.set_nav_compact(self.nav_compact);
-        w.set_language_code(self.language.as_str().into());
         let lang = self.lang();
         w.set_language_index(i18n::Lang::ALL.iter().position(|l| *l == lang).unwrap_or(0) as i32);
-        w.set_gpu_decoding(self.gpu_decoding);
-        w.set_drop_data(self.drop_data);
-        w.set_strip(self.strip);
-        w.set_redo_stripped(self.redo_stripped);
+        w.set_gpu_decoding(self.advanced.gpu_decoding);
+        w.set_drop_data(self.advanced.drop_data);
+        w.set_strip(self.advanced.strip);
+        w.set_redo_stripped(self.advanced.redo_stripped);
         let parts: Vec<AdvPart> = crate::image::Max::PARTS
             .iter()
             .map(|(name, label, detail)| AdvPart {
                 name: (*name).into(),
                 label: i18n::tr(label).into(),
                 detail: i18n::tr(detail).into(),
-                on: self.max_parts.iter().any(|p| p == name),
+                on: self.advanced.max_parts.iter().any(|p| p == name),
             })
             .collect();
         w.set_adv_parts(ModelRc::new(VecModel::from(parts)));
-        w.set_adv_default(self.advanced_are_defaults());
-    }
-
-    pub(super) fn advanced_are_defaults(&self) -> bool {
-        let d = Prefs::default();
-        self.gpu_decoding == d.gpu_decoding && self.drop_data == d.drop_data && self.strip == d.strip && self.redo_stripped == d.redo_stripped && self.max_parts_sorted() == d.max_parts_sorted()
-    }
-
-    pub(super) fn max_parts_sorted(&self) -> Vec<&str> {
-        let mut v: Vec<&str> = self.max_parts.iter().map(String::as_str).collect();
-        v.sort_unstable();
-        v
+        w.set_adv_default(self.advanced.is_default());
     }
 
     pub(super) fn to_options(&self) -> Options {
@@ -375,13 +361,150 @@ impl Prefs {
             },
             temp_dir: non_empty(&self.temp_dir),
             fix_ext: self.fix_ext != 0,
-            gpu_decoding: self.gpu_decoding,
-            max: crate::image::Max::from_names(&self.max_parts.iter().map(String::as_str).collect::<Vec<_>>()),
-            drop_data: self.drop_data,
-            strip: self.strip,
-            redo_stripped: self.redo_stripped,
+            gpu_decoding: self.advanced.gpu_decoding,
+            max: crate::image::Max::from_names(&self.advanced.max_parts.iter().map(String::as_str).collect::<Vec<_>>()),
+            drop_data: self.advanced.drop_data,
+            strip: self.advanced.strip,
+            redo_stripped: self.advanced.redo_stripped,
         }
         .validated()
+    }
+}
+
+/// Settings-page controls pushed from the Slint UI when the user edits an option.
+#[allow(clippy::struct_excessive_bools)]
+pub(super) struct MainPrefsPatch {
+    pub(super) encoder_index: i32,
+    pub(super) jobs_index: i32,
+    pub(super) quality_index: i32,
+    pub(super) speed_index: i32,
+    pub(super) originals_index: i32,
+    pub(super) gifs_index: i32,
+    pub(super) check_index: i32,
+    pub(super) images_index: i32,
+    pub(super) pdf_index: i32,
+    pub(super) audio_index: i32,
+    pub(super) fix_ext_index: i32,
+    pub(super) videos: bool,
+    pub(super) images_on: bool,
+    pub(super) audio_on: bool,
+    pub(super) docs: bool,
+    pub(super) conv_wav: bool,
+    pub(super) conv_img: bool,
+    pub(super) conv_cbr: bool,
+}
+
+/// Single source of truth for UI settings on the window thread: owns the loaded [`Prefs`] and
+/// persistence path so callbacks only mutate the setting that actually changed.
+pub(super) struct SettingsStore {
+    path: PathBuf,
+    prefs: Prefs,
+    last_encoder: String,
+}
+
+impl SettingsStore {
+    pub(super) fn load(path: PathBuf) -> (Self, Option<String>) {
+        let (prefs, problem) = Prefs::load(&path);
+        let last_encoder = prefs.encoder.clone();
+        (Self { path, prefs, last_encoder }, problem)
+    }
+
+    pub(super) fn prefs(&self) -> &Prefs {
+        &self.prefs
+    }
+
+    pub(super) fn to_options(&self) -> Options {
+        self.prefs.to_options()
+    }
+
+    pub(super) fn save(&self) {
+        self.prefs.save(&self.path);
+    }
+
+    /// Applies main settings-page widget indices/toggles. Returns `true` when switching
+    /// to/from `libx264` automatically adjusted `concurrency` and the window must re-sync.
+    pub(super) fn apply_main_patch(&mut self, patch: &MainPrefsPatch) -> bool {
+        let pick = |i: i32, len: usize| (i.max(0) as usize).min(len - 1);
+        self.prefs.encoder = ENCODERS[pick(patch.encoder_index, ENCODERS.len())].0.into();
+        self.prefs.concurrency = JOBS[pick(patch.jobs_index, JOBS.len())].0;
+        self.prefs.crf = QUALITY[pick(patch.quality_index, QUALITY.len())].0;
+        self.prefs.preset = SPEEDS[pick(patch.speed_index, SPEEDS.len())].0.into();
+        self.prefs.originals = ORIGINALS[pick(patch.originals_index, ORIGINALS.len())].0;
+        self.prefs.gif_min_mb = GIFS[pick(patch.gifs_index, GIFS.len())].0;
+        self.prefs.vmaf_floor = QUALITY_CHECK[pick(patch.check_index, QUALITY_CHECK.len())].0;
+        self.prefs.images = IMAGES[pick(patch.images_index, IMAGES.len())].0;
+        self.prefs.videos = patch.videos;
+        self.prefs.images_on = patch.images_on;
+        self.prefs.audio_on = patch.audio_on;
+        self.prefs.docs = patch.docs;
+        self.prefs.conv_wav = patch.conv_wav;
+        self.prefs.conv_img = patch.conv_img;
+        self.prefs.conv_cbr = patch.conv_cbr;
+        self.prefs.lossy_docs = PDFS[pick(patch.pdf_index, PDFS.len())].0;
+        self.prefs.audio = AUDIO[pick(patch.audio_index, AUDIO.len())].0;
+        self.prefs.fix_ext = FIX_EXT[pick(patch.fix_ext_index, FIX_EXT.len())].0;
+
+        let mut adjusted = false;
+        if self.last_encoder != self.prefs.encoder {
+            if self.prefs.encoder == "libx264" {
+                self.prefs.concurrency = 1;
+                adjusted = true;
+            } else if self.prefs.concurrency == 1 {
+                self.prefs.concurrency = Prefs::default().concurrency;
+                adjusted = true;
+            }
+            self.last_encoder.clone_from(&self.prefs.encoder);
+        }
+        adjusted
+    }
+
+    pub(super) fn set_advanced(&mut self, gpu_decoding: bool, drop_data: bool, strip: bool, redo_stripped: bool) {
+        self.prefs.advanced.gpu_decoding = gpu_decoding;
+        self.prefs.advanced.drop_data = drop_data;
+        self.prefs.advanced.strip = strip;
+        self.prefs.advanced.redo_stripped = redo_stripped;
+    }
+
+    /// Toggles the `Max::PARTS` entry at `index`, returning its new `on` state.
+    pub(super) fn toggle_max_part(&mut self, index: usize) -> Option<bool> {
+        let (name, _, _) = crate::image::Max::PARTS.get(index)?;
+        let on = if let Some(pos) = self.prefs.advanced.max_parts.iter().position(|p| p == name) {
+            self.prefs.advanced.max_parts.remove(pos);
+            false
+        } else {
+            self.prefs.advanced.max_parts.push((*name).to_string());
+            true
+        };
+        Some(on)
+    }
+
+    pub(super) fn set_nav_compact(&mut self, compact: bool) {
+        self.prefs.nav_compact = compact;
+    }
+
+    pub(super) fn set_language(&mut self, lang: i18n::Lang) {
+        self.prefs.language = lang.code().into();
+    }
+
+    pub(super) fn set_temp_dir(&mut self, dir: String) {
+        self.prefs.temp_dir = dir;
+    }
+
+    pub(super) fn set_backup_dir(&mut self, dir: String) {
+        self.prefs.backup_dir = dir;
+    }
+
+    /// Resets Settings-page choices while keeping `nav_compact`, `language`, and `advanced`.
+    pub(super) fn restore_defaults(&mut self) {
+        let keep_nav = self.prefs.nav_compact;
+        let keep_lang = std::mem::take(&mut self.prefs.language);
+        let keep_adv = std::mem::take(&mut self.prefs.advanced);
+        self.prefs = Prefs { nav_compact: keep_nav, language: keep_lang, advanced: keep_adv, ..Prefs::default() };
+        self.last_encoder.clone_from(&self.prefs.encoder);
+    }
+
+    pub(super) fn restore_advanced_defaults(&mut self) {
+        self.prefs.advanced = AdvancedPrefs::default();
     }
 }
 
@@ -428,11 +551,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mo-prefs-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("ui-settings.json");
-        std::fs::write(&path, r#"{"version":1,"concurrency":"four","originals":2,"backup_dir":"F:\\backup"}"#).unwrap();
+        std::fs::write(&path, r#"{"version":1,"concurrency":"four","originals":2,"backup_dir":"F:\\backup","gpu_decoding":"yes","strip":true}"#).unwrap();
         let (p, problem) = Prefs::load(&path);
         assert_eq!((p.originals, p.backup_dir.as_str()), (2, r"F:\backup"));
         assert_eq!(p.concurrency, Prefs::default().concurrency);
-        assert!(problem.is_some_and(|w| w.contains("concurrency")));
+        assert!(p.advanced.gpu_decoding, "bad advanced field resets to its default");
+        assert!(p.advanced.strip, "valid flattened advanced field is kept");
+        let w = problem.unwrap();
+        assert!(w.contains("concurrency") && w.contains("gpu_decoding"), "{w}");
         // An unreadable file: defaults, reported.
         std::fs::write(&path, "{ not json").unwrap();
         let (p, problem) = Prefs::load(&path);
@@ -453,7 +579,10 @@ mod tests {
         Prefs::default().save(&path);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(r#""version": 1"#) && !text.contains("max_parts"), "{text}");
-        let custom = Prefs { max_parts: vec!["flac_e".into()], ..Prefs::default() };
+        let custom = Prefs {
+            advanced: AdvancedPrefs { max_parts: vec!["flac_e".into()], ..AdvancedPrefs::default() },
+            ..Prefs::default()
+        };
         custom.save(&path);
         assert_eq!(Prefs::load(&path).0, custom);
         // A file from before versions: read like before, version 0.
@@ -476,15 +605,15 @@ mod tests {
     fn advanced_options_default_to_the_measured_choice() {
         // Settings saved before Advanced options existed take the defaults.
         let old: Prefs = serde_json::from_str(r#"{"encoder":"av1_nvenc","concurrency":2}"#).unwrap();
-        assert!(old.gpu_decoding);
-        assert_eq!(old.max_parts, ["png_ect"]);
+        assert!(old.advanced.gpu_decoding);
+        assert_eq!(old.advanced.max_parts, ["png_ect"]);
         let o = old.to_options();
         assert!(o.gpu_decoding);
-        assert!(!old.drop_data && !o.drop_data && !old.strip && !o.strip);
+        assert!(!old.advanced.drop_data && !o.drop_data && !old.advanced.strip && !o.strip);
         assert_eq!(o.max, crate::image::Max::chosen());
-        // Chosen parts reach the engine; unknown names are ignored.
-        let p = Prefs { gpu_decoding: false, drop_data: true, strip: true, max_parts: vec!["flac_e".into(), "bogus".into()], ..Prefs::default() };
-        let o = p.to_options();
+        // Legacy flat JSON advanced fields populate `AdvancedPrefs`.
+        let legacy: Prefs = serde_json::from_str(r#"{"gpu_decoding":false,"drop_data":true,"strip":true,"max_parts":["flac_e","bogus"]}"#).unwrap();
+        let o = legacy.to_options();
         assert!(!o.gpu_decoding && o.drop_data && o.strip);
         assert_eq!(o.max, crate::image::Max { flac_e: true, ..crate::image::Max::default() });
         // Quality floors and off-states map straight to Options.
@@ -505,5 +634,68 @@ mod tests {
             assert_eq!(crate::image::Max::from_names(&[name]).names(), [*name]);
         }
         assert_eq!(crate::image::Max::PARTS.len(), 10);
+    }
+
+    #[test]
+    fn settings_store_manages_patches_toggles_and_resets() {
+        let dir = std::env::temp_dir().join(format!("mo-settings-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ui-settings.json");
+
+        let (mut store, problem) = SettingsStore::load(path.clone());
+        assert!(problem.is_none());
+
+        // Switching to libx264 drops concurrency to 1; leaving restores default concurrency.
+        let mut patch = MainPrefsPatch {
+            encoder_index: position(ENCODERS, &"libx264", &"av1_nvenc"),
+            jobs_index: position(JOBS, &4, &4),
+            quality_index: 1,
+            speed_index: 0,
+            originals_index: 0,
+            gifs_index: 0,
+            check_index: 0,
+            images_index: 0,
+            pdf_index: 0,
+            audio_index: 0,
+            fix_ext_index: 0,
+            videos: true,
+            images_on: true,
+            audio_on: true,
+            docs: true,
+            conv_wav: true,
+            conv_img: true,
+            conv_cbr: true,
+        };
+        assert!(store.apply_main_patch(&patch));
+        assert_eq!(store.prefs().concurrency, 1);
+        patch.encoder_index = 0;
+        patch.jobs_index = position(JOBS, &1, &4);
+        assert!(store.apply_main_patch(&patch));
+        assert_eq!(store.prefs().concurrency, Prefs::default().concurrency);
+
+        // Toggle a max part and change nav / language / advanced flags.
+        let flac_idx = crate::image::Max::PARTS.iter().position(|(n, _, _)| *n == "flac_e").unwrap();
+        assert_eq!(store.toggle_max_part(flac_idx), Some(true));
+        assert_eq!(store.toggle_max_part(999), None);
+        store.set_nav_compact(true);
+        store.set_language(i18n::Lang::PtBr);
+        store.set_advanced(false, true, true, true);
+        assert!(!store.prefs().advanced.is_default());
+
+        // Restoring main defaults keeps nav_compact, language, and advanced.
+        store.restore_defaults();
+        assert!(store.prefs().nav_compact);
+        assert_eq!(store.prefs().language, "pt-BR");
+        assert!(!store.prefs().advanced.gpu_decoding && store.prefs().advanced.strip);
+
+        // Restoring advanced defaults leaves main prefs alone and resets advanced.
+        store.restore_advanced_defaults();
+        assert!(store.prefs().advanced.is_default());
+
+        store.save();
+        let (reloaded, _) = SettingsStore::load(path);
+        assert_eq!(reloaded.prefs(), store.prefs());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

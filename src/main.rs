@@ -34,8 +34,10 @@ mod pdf;
 mod progress;
 mod system;
 mod taskbar;
+mod tools;
 mod toolver;
 mod update;
+mod video_spec;
 
 fn main() -> Result<(), slint::PlatformError> {
     let appdata = std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from);

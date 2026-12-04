@@ -1,36 +1,31 @@
 //! Batch engine: folder scanning, the work queue, parallel ffmpeg workers with retries
 //! and fallbacks, GPU telemetry and state broadcasting to the UI.
 
-use crate::args::{self, ImageMode, Mode, Options, Originals};
-use crate::image;
-use crate::history::{self, ContentHash, History};
-use crate::progress::{self, Diagnostics, WorkerProgress};
-use crate::system::{self, OriginalAttributes, PowerGuard};
+use crate::args::{Options, Originals};
+use crate::history::History;
+use crate::progress::WorkerProgress;
+use crate::system::{self, PowerGuard};
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 use tokio_util::sync::CancellationToken;
 
 mod batch;
-mod ffmpeg;
-mod images;
+pub(crate) mod ffmpeg;
+pub(crate) mod images;
 mod queue;
 mod records;
 mod replace;
 mod scan;
 mod video;
 mod vmaf;
-use batch::*;
-use ffmpeg::*;
-use queue::*;
-use replace::*;
-use scan::*;
-use vmaf::*;
+
+use queue::WorkQueue;
+use scan::default_backup_root;
+use vmaf::round1;
 
 pub use batch::cpu_slot_count;
 pub use ffmpeg::locate_ffmpeg;
@@ -148,7 +143,7 @@ struct Inner {
     /// When each CPU file being processed was started.
     cpu_started: std::collections::HashMap<PathBuf, Instant>,
     /// The progress of the CPU files that report it (comics, PDFs).
-    cpu_progress: std::collections::HashMap<PathBuf, Arc<image::tools::Progress>>,
+    cpu_progress: std::collections::HashMap<PathBuf, Arc<crate::tools::Progress>>,
     cpu_waiting_memory: bool,
     history: History,
     history_save_pending: bool,
@@ -195,7 +190,7 @@ pub struct Engine {
     ffmpeg_path: PathBuf,
     /// External image optimizers found at start-up.
     /// Found at start-up, found again after pingo/beeim are downloaded.
-    image_tools: Mutex<image::tools::Tools>,
+    image_tools: Mutex<crate::tools::Tools>,
     data_dir: PathBuf,
     /// Media files found so far by the running scan (shown while scanning).
     scan_found: Arc<std::sync::atomic::AtomicUsize>,
@@ -203,15 +198,17 @@ pub struct Engine {
     scan_cancel: Arc<AtomicBool>,
     inner: Mutex<Inner>,
     budget: Arc<crate::budget::ResourceBudget>,
+    journal: Arc<replace::CommitJournal>,
+    history_save_lock: Mutex<()>,
     video_runner: Arc<dyn ffmpeg::VideoRunner>,
+    cpu_runner: Arc<dyn images::CpuRunner>,
     emit: Mutex<EmitThrottle>,
     /// Serializes encoder start-up so memory checks see the previous encoder's usage.
     admission: Arc<tokio::sync::Mutex<()>>,
     /// The newest settings sent by `apply_options_in_background` (older ones still waiting
     /// for the lock are dropped).
     options_generation: std::sync::atomic::AtomicU64,
-    /// True while the batch is paused: running ffmpeg processes are suspended and no
-    /// new file is started.
+    /// True while the batch is paused: running jobs are ended via `release` and no new file is started.
     paused: tokio::sync::watch::Sender<bool>,
 }
 
@@ -233,21 +230,33 @@ impl Engine {
         ffmpeg_path: PathBuf,
         rt: tokio::runtime::Handle,
     ) -> Arc<Self> {
-        Self::new_with_runner(ui, data_dir, ffmpeg_path, rt, Arc::new(ffmpeg::FfmpegAdapter))
+        Self::new_with_runners(ui, data_dir, ffmpeg_path, rt, Arc::new(ffmpeg::FfmpegAdapter), Arc::new(images::RealCpuRunner))
     }
 
-    fn new_with_runner(
+    #[cfg(test)]
+    pub(crate) fn new_with_runner(
         ui: Box<dyn Ui>,
         data_dir: &Path,
         ffmpeg_path: PathBuf,
         rt: tokio::runtime::Handle,
         video_runner: Arc<dyn ffmpeg::VideoRunner>,
     ) -> Arc<Self> {
+        Self::new_with_runners(ui, data_dir, ffmpeg_path, rt, video_runner, Arc::new(images::RealCpuRunner))
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn new_with_runners(
+        ui: Box<dyn Ui>,
+        data_dir: &Path,
+        ffmpeg_path: PathBuf,
+        rt: tokio::runtime::Handle,
+        video_runner: Arc<dyn ffmpeg::VideoRunner>,
+        cpu_runner: Arc<dyn images::CpuRunner>,
+    ) -> Arc<Self> {
         system::put_app_in_kill_on_exit_job();
         let history = History::load(data_dir.join("processedFiles.txt"));
-        let placeholders = system::init_claims_journal(&data_dir.join("claimed-names.txt"));
-        replace::init_pending_journal(&data_dir.join("pending-replacements.txt"));
-        let image_tools = image::tools::Tools::discover(ffmpeg_path.clone(), data_dir);
+        let (journal, placeholders) = replace::CommitJournal::open(data_dir);
+        let image_tools = crate::tools::Tools::discover(ffmpeg_path.clone(), data_dir);
         if placeholders > 0 {
             ui.log(format!("Removed {placeholders} empty name placeholder(s) left by an interrupted run"));
         }
@@ -289,7 +298,10 @@ impl Engine {
                 gpu_polling: false,
             }),
             budget: crate::budget::ResourceBudget::os(),
+            journal,
+            history_save_lock: Mutex::new(()),
             video_runner,
+            cpu_runner,
             emit: Mutex::new(EmitThrottle {
                 last_sent: None,
                 pending: false,
@@ -353,16 +365,16 @@ impl Engine {
     // ---------------------------------------------------------------- external tools
 
     /// The external tools in use.
-    pub(crate) fn tools(&self) -> image::tools::Tools {
+    pub(crate) fn tools(&self) -> crate::tools::Tools {
         self.image_tools.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Downloads pingo and beeim if they are missing (they may not be bundled), then looks
     /// for the tools again. Blocking; returns the log lines.
     pub fn download_missing_tools(&self) -> Vec<String> {
-        let lines = image::tools::download_missing(&self.tools(), &self.data_dir);
+        let lines = crate::tools::download_missing(&self.tools(), &self.data_dir);
         if !lines.is_empty() {
-            let found = image::tools::Tools::discover(self.ffmpeg_path.clone(), &self.data_dir);
+            let found = crate::tools::Tools::discover(self.ffmpeg_path.clone(), &self.data_dir);
             *self.image_tools.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = found;
         }
         lines
@@ -370,7 +382,7 @@ impl Engine {
 
     /// Looks for the tools again (after new versions were put in place).
     pub fn reload_tools(&self) {
-        let found = image::tools::Tools::discover(self.ffmpeg_path.clone(), &self.data_dir);
+        let found = crate::tools::Tools::discover(self.ffmpeg_path.clone(), &self.data_dir);
         *self.image_tools.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = found;
     }
 
@@ -394,6 +406,149 @@ impl Engine {
     /// The external tools found at start-up, and the missing ones.
     pub fn tool_lists(&self) -> (Vec<&'static str>, Vec<&'static str>) {
         let tools = self.tools();
-        image::tools::NAMES.iter().partition(|n| tools.has(n))
+        crate::tools::NAMES.iter().partition(|n| tools.has(n))
+    }
+}
+
+impl Inner {
+    pub(super) fn lossy_for(&self, file: &Path) -> bool {
+        WorkQueue::lossy_for(file, &self.options)
+    }
+
+    pub(super) fn target_for(&self, file: &Path) -> u32 {
+        WorkQueue::target_for(file, &self.options)
+    }
+
+    pub(super) fn image_pass_for(&self, file: &Path) -> crate::history::Pass {
+        WorkQueue::image_pass_for(file, &self.options)
+    }
+
+    pub(super) fn want(&self, file: &Path, size: u64) -> crate::history::Pass {
+        self.queue.want(file, size, &self.options)
+    }
+
+    pub(super) fn images_lossy(&self) -> bool {
+        self.options.images == crate::args::ImageMode::Lossy
+    }
+
+    pub(super) fn rebuild_queue(&mut self) {
+        self.queue.rebuild(&self.options, &self.history);
+    }
+
+    /// Root of the backup folder for replaced originals, if that option is chosen.
+    pub(super) fn backup_root(&self) -> Option<PathBuf> {
+        let Originals::BackupFolder(chosen) = &self.options.originals else { return None };
+        chosen.clone().or_else(|| self.queue.dir().map(default_backup_root))
+    }
+
+    /// What happens to `original` when it is replaced. Backups mirror the scanned folder's
+    /// structure, so originals can be found (and restored) where they belong.
+    pub(super) fn disposal_for(&self, original: &Path) -> system::Disposal {
+        match &self.options.originals {
+            Originals::Delete => system::Disposal::Delete,
+            Originals::RecycleBin => system::Disposal::RecycleBin,
+            Originals::BackupFolder(_) => {
+                let root = self.backup_root().unwrap_or_else(|| default_backup_root(original));
+                let rel = self
+                    .queue
+                    .dir()
+                    .and_then(|d| original.strip_prefix(d).ok())
+                    .map_or_else(|| PathBuf::from(original.file_name().unwrap_or_default()), Path::to_path_buf);
+                system::Disposal::MoveTo(root.join(rel))
+            }
+        }
+    }
+
+    pub(super) fn reset_run_tracking(&mut self) {
+        self.queue.reset_run_state();
+        self.cpu_started.clear();
+        self.cpu_progress.clear();
+        self.cpu_waiting_memory = false;
+        self.workers.clear();
+        self.worker_files.clear();
+        self.space_saved_mb = 0.0;
+    }
+
+    pub(super) fn snapshot(&self) -> StateDto {
+        let mut total_fps = 0.0;
+        let mut total_speed = 0.0;
+        let mut progress_sum = 0.0;
+        // While paused, the last parsed fps/speed would be stale.
+        let live = self.status != Status::Paused;
+        let workers = self
+            .workers
+            .values()
+            .map(|w| {
+                let (fps, speed) = if live { (w.fps, w.speed) } else { (0.0, 0.0) };
+                total_fps += fps;
+                total_speed += speed;
+                let pct = w.percent.clamp(0.0, 100.0);
+                progress_sum += pct / 100.0;
+                WorkerDto {
+                    file: w.file.clone(),
+                    fps: fps.round() as i64,
+                    speed: round1(speed),
+                    percent: pct.round() as i64,
+                    step: w.step.clone(),
+                    secs: w.started.elapsed().as_secs(),
+                }
+            })
+            .collect();
+
+        let mut started: Vec<(&PathBuf, &Instant)> = self.cpu_started.iter().collect();
+        started.sort_by_key(|(_, t)| **t);
+        let cpu_jobs = started
+            .into_iter()
+            .map(|(p, t)| {
+                let progress = self.cpu_progress.get(p);
+                CpuJob {
+                    name: self.queue.display_name(p),
+                    secs: t.elapsed().as_secs(),
+                    parts: progress.and_then(|pr| pr.get()),
+                    phase: progress.and_then(|pr| pr.phase()),
+                }
+            })
+            .collect();
+        let r = &self.run;
+        let videos_running = self.workers.len();
+        let cpu_active = self.queue.cpu_active();
+        let type_progress = [
+            (r.completed.saturating_sub(r.images_done), r.total.saturating_sub(r.images_total), videos_running),
+            (r.stage_done[0], r.stage_total[0], cpu_active[0]),
+            (r.stage_done[1], r.stage_total[1], cpu_active[1]),
+            (r.stage_done[2], r.stage_total[2], cpu_active[2]),
+        ];
+
+        StateDto {
+            status: self.status,
+            dir: self.queue.dir().map(|d| d.to_string_lossy().into_owned()),
+            total_files: self.queue.total_files(),
+            pending_files: self.queue.remaining_pending(),
+            skipped_known: self.queue.skipped_known(),
+            skipped_generated: self.queue.skipped_generated(),
+            skipped_small_gifs: self.queue.skipped_small_gifs(),
+            history_count: self.history.len(),
+            run_total: self.run.total,
+            completed_this_run: self.run.completed,
+            compressed_this_run: self.run.compressed,
+            kept_this_run: self.run.kept,
+            skipped_this_run: self.run.skipped,
+            failed_this_run: self.run.failed,
+            space_saved_mb: round1(self.space_saved_mb),
+            queue_counts: self.queue.queue_counts(),
+            queue_revision: self.queue.revision(),
+            cpu_jobs,
+            type_progress,
+            cpu_waiting_memory: self.cpu_waiting_memory,
+            scan_found: 0,
+            telemetry: TelemetryDto {
+                total_fps: total_fps.round() as i64,
+                total_speed: round1(total_speed),
+                active_progress_sum: progress_sum,
+                nvenc_util: self.gpu_enc,
+                vram_gb: round1(self.gpu_vram_mb / 1024.0),
+                workers,
+            },
+        }
     }
 }

@@ -30,7 +30,6 @@ export component AppWindow inherits Window {
     in property <bool> can-start;
     in property <bool> stop-enabled;
     in property <bool> paused;
-    in property <bool> show-options;
     in property <bool> show-stats;
     in property <bool> show-log;
     in property <bool> show-history;
@@ -73,7 +72,6 @@ export component AppWindow inherits Window {
     // settings ("" = follow Windows until one is chosen).
     in property <[string]> language-options;
     in-out property <int> language-index;
-    in-out property <string> language-code;
     callback language-changed();
     in property <[string]> encoder-options;
     in property <[string]> jobs-options;

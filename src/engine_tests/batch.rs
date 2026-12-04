@@ -108,7 +108,7 @@ fn dropped_items_join_the_queue() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !tools.has("oxipng") {
         skip_test!("oxipng not found");
         return;
@@ -160,7 +160,7 @@ fn queue_runs_in_stages_and_types_can_be_skipped() {
         skip_test!("bundled ffmpeg not found");
         return;
     };
-    let tools = crate::image::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
+    let tools = crate::tools::Tools::discover(ff.clone(), &std::env::temp_dir());
     if !["oxipng", "flac"].iter().all(|t| tools.has(t)) {
         skip_test!("tools not found");
         return;

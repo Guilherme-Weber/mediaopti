@@ -1,6 +1,14 @@
 //! Loading folders and dropped files into the queue: scanning, readability checks, file state.
 
-use super::*;
+use super::replace::{self, is_orphan_temp, Settled};
+use super::{Engine, Inner, RunStats, Status};
+use crate::{args, system};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// The deepest folder holding all `paths` (a file counts as its folder). Paths on different
 /// drives have none: the first one's folder is used.
@@ -58,8 +66,8 @@ pub(super) struct ScanResult {
 /// the scan.
 pub(super) fn media_readable(ffmpeg: &Path, path: &Path) -> Option<bool> {
     let args = crate::os_args!["-hide_banner", "-v", "error", "-i", path, "-map", "0", "-c", "copy", "-f", "null", "-"];
-    let gate = image::tools::Gate::new(CancellationToken::new(), None);
-    match image::tools::run(ffmpeg, args, None, image::tools::Capture::None, Duration::from_secs(600), &gate) {
+    let gate = crate::tools::Gate::new(CancellationToken::new(), None);
+    match crate::tools::run(ffmpeg, args, None, crate::tools::Capture::None, Duration::from_secs(600), &gate) {
         Ok(r) => Some(r.success && r.stderr.is_empty()),
         Err(_) => None,
     }
@@ -123,16 +131,7 @@ pub(super) fn find_static_gifs(files: &[PathBuf], cancel: Option<&AtomicBool>) -
                 scope.spawn(move || {
                     part.iter()
                         .take_while(|_| cancel.is_none_or(|c| !c.load(Ordering::Relaxed)))
-                        .filter(|p| {
-                            !std::fs::File::open(p).is_ok_and(|f| {
-                                let r = std::io::BufReader::new(f);
-                                if args::is_webp(p) {
-                                    system::is_animated_and_valid_webp(r)
-                                } else {
-                                    system::is_animated_and_valid_gif(r)
-                                }
-                            })
-                        })
+                        .filter(|p| !crate::format::is_valid_animated_picture(p))
                         .map(|p| (*p).clone())
                         .collect::<Vec<_>>()
                 })
@@ -145,20 +144,22 @@ pub(super) fn find_static_gifs(files: &[PathBuf], cancel: Option<&AtomicBool>) -
     static_gifs
 }
 
-/// `settle_temps`: leftover temp files are settled (`settle_orphan_temp`); off while a batch
-/// runs, whose workers' temps are not leftovers. `exclude`: backup folders (never scanned).
-/// `check_gifs`: when false (Videos switched off), skips opening every GIF's header on disk.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn scan_folder(
-    roots: &[PathBuf],
-    exclude: &[PathBuf],
-    temp: Option<&Path>,
-    found: &std::sync::atomic::AtomicUsize,
-    cancel: &AtomicBool,
-    ffmpeg: &Path,
-    settle_temps: bool,
-    check_gifs: bool,
-) -> ScanResult {
+/// Inputs for one folder scan (`settle_temps` is false while a batch runs so active worker
+/// temps are never treated as orphans; `check_gifs` skips GIF/WebP header I/O when Videos is off).
+pub(super) struct ScanConfig<'a> {
+    pub(super) roots: &'a [PathBuf],
+    pub(super) exclude: &'a [PathBuf],
+    pub(super) temp: Option<&'a Path>,
+    pub(super) found: &'a AtomicUsize,
+    pub(super) cancel: &'a AtomicBool,
+    pub(super) ffmpeg: &'a Path,
+    pub(super) journal: &'a replace::CommitJournal,
+    pub(super) settle_temps: bool,
+    pub(super) check_gifs: bool,
+}
+
+pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
+    let ScanConfig { roots, exclude, temp, found, cancel, ffmpeg, journal, settle_temps, check_gifs } = *cfg;
     let mut messages = Vec::new();
     let mut cleaned_orphans = 0;
     // Work folders of runs that were killed or crashed.
@@ -223,7 +224,7 @@ pub(super) fn scan_folder(
             // A leftover with its original still there is a half-made version: removed. If
             // the original is gone, the app was stopped after setting it aside but before the
             // new version got its name: the leftover IS the file now, so it gets the name.
-            match settle_orphan_temp(entry.path(), &|p| media_readable(ffmpeg, p)) {
+            match journal.settle_orphan_temp(entry.path(), &|p| media_readable(ffmpeg, p)) {
                 Ok(Settled::Removed) => cleaned_orphans += 1,
                 Ok(Settled::Recovered(named)) => messages.push(format!(
                     "Recovered {} (the app had stopped while replacing it; its original is in the Recycle Bin or backup folder)",
@@ -359,8 +360,6 @@ impl Engine {
             exclude.extend(inner.backup_root());
             (exclude, inner.options.temp_dir.clone(), inner.options.videos)
         };
-        let roots = items.clone();
-        // The window shows the count as it grows (nothing else updates it during a scan).
         let found = Arc::clone(&self.scan_found);
         found.store(0, Ordering::Relaxed);
         let scan_cancel = Arc::clone(&self.scan_cancel);
@@ -374,10 +373,22 @@ impl Engine {
                 }
             })
         };
-        let ffmpeg = self.ffmpeg_path.clone();
+        let (ffmpeg, journal) = (self.ffmpeg_path.clone(), Arc::clone(&self.journal));
         let scan = self
             .rt
-            .spawn_blocking(move || scan_folder(&roots, &exclude, temp.as_deref(), &found, &scan_cancel, &ffmpeg, !working, check_gifs))
+            .spawn_blocking(move || {
+                scan_folder(&ScanConfig {
+                    roots: &items,
+                    exclude: &exclude,
+                    temp: temp.as_deref(),
+                    found: &found,
+                    cancel: &scan_cancel,
+                    ffmpeg: &ffmpeg,
+                    journal: &journal,
+                    settle_temps: !working,
+                    check_gifs,
+                })
+            })
             .await;
         ticker.abort();
         let result = match scan {
@@ -405,6 +416,20 @@ impl Engine {
             self.send_state(true);
             return;
         }
+        self.report_scan_notes(&result);
+        let recognised = self.recognise_by_content(&result.files, &result.sizes).await;
+        if recognised > 0 {
+            self.log(format!("{recognised} moved, renamed or copied files recognised as already processed"));
+        }
+
+        if working {
+            self.finish_scan_during_run(result);
+        } else {
+            self.finish_scan_idle(result, check_gifs, add, &root);
+        }
+    }
+
+    fn report_scan_notes(&self, result: &ScanResult) {
         for msg in &result.messages {
             self.log(msg.clone());
         }
@@ -412,44 +437,43 @@ impl Engine {
             self.log(format!("{} empty (0-byte) file(s) left out: nothing to optimize", result.empty));
         }
         if result.unreadable > 0 {
-            self.log(format!("{} files or folders could not be read (permissions or broken links) and were skipped", result.unreadable));
+            self.log(format!(
+                "{} files or folders could not be read (permissions or broken links) and were skipped",
+                result.unreadable
+            ));
         }
         if result.cleaned_orphans > 0 {
             self.log(format!("Removed {} leftover temporary (.mediaopti) file(s)", result.cleaned_orphans));
         }
-        let recognised = self.recognise_by_content(&result.files, &result.sizes).await;
-        if recognised > 0 {
-            self.log(format!("{recognised} moved, renamed or copied files recognised as already processed"));
-        }
+    }
 
-        if working {
-            // Appended to the running batch; more workers start if the queues need them.
-            let (videos, cpu) = {
-                let mut inner = self.lock();
-                let (videos, stages) = {
-                    let Inner { queue, options, history, .. } = &mut *inner;
-                    queue.append_during_run(result.files, result.sizes, &result.static_gifs, options, history)
-                };
-                let cpu: usize = stages.iter().sum();
-                for (s, n) in stages.into_iter().enumerate() {
-                    inner.run.stage_total[s] += n;
-                }
-                inner.run.total += videos + cpu;
-                inner.run.images_total += cpu;
-                if inner.working {
-                    self.spawn_workers(&mut inner);
-                }
-                (videos, cpu)
+    fn finish_scan_during_run(self: &Arc<Self>, result: ScanResult) {
+        let (videos, cpu) = {
+            let mut inner = self.lock();
+            let (videos, stages) = {
+                let Inner { queue, options, history, .. } = &mut *inner;
+                queue.append_during_run(result.files, result.sizes, &result.static_gifs, options, history)
             };
-            self.log(if videos + cpu == 0 {
-                "Nothing new to add to the queue (already processed, or switched off)".to_string()
-            } else {
-                format!("Added to the queue: {videos} videos and {cpu} images, audio or documents")
-            });
-            self.send_state(true);
-            return;
-        }
+            let cpu: usize = stages.iter().sum();
+            for (s, n) in stages.into_iter().enumerate() {
+                inner.run.stage_total[s] += n;
+            }
+            inner.run.total += videos + cpu;
+            inner.run.images_total += cpu;
+            if inner.working {
+                self.spawn_workers(&mut inner);
+            }
+            (videos, cpu)
+        };
+        self.log(if videos + cpu == 0 {
+            "Nothing new to add to the queue (already processed, or switched off)".to_string()
+        } else {
+            format!("Added to the queue: {videos} videos and {cpu} images, audio or documents")
+        });
+        self.send_state(true);
+    }
 
+    fn finish_scan_idle(self: &Arc<Self>, result: ScanResult, check_gifs: bool, add: bool, root: &Path) {
         let (known, generated, small_gifs, videos, cpu, total) = {
             let mut inner = self.lock();
             inner.reset_run_tracking();
@@ -494,6 +518,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use super::super::queue::WorkQueue;
     use super::*;
 
     #[test]
@@ -511,7 +536,7 @@ mod tests {
 
     #[test]
     fn sibling_folders_sharing_drive_root_do_not_flag_whole_drive() {
-        let mut q = queue::WorkQueue::new();
+        let mut q = WorkQueue::new();
         // Two sibling folders under a drive share `C:\` as `common_root`, without scanning `C:\`.
         q.begin_scan(PathBuf::from(r"C:\"), None, false);
         assert!(q.drive_root().is_none());

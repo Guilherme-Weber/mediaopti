@@ -17,21 +17,28 @@
 
 pub mod jpeg;
 pub mod png;
-pub mod tools;
 pub mod verify;
 
+use crate::budget::Slots;
+use crate::tools::{self, Capture, Gate, Progress, RunError, Tools};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tools::{Capture, RunError, Tools};
 use verify::Verifier;
 
 pub use crate::format::Kind;
 
-/// Files for the CPU workers, by extension (GIFs are routed separately: big animated ones
-/// become video).
-pub fn kind_of(path: &Path) -> Option<Kind> {
-    Kind::of(path)
+/// PNG, JPEG or GIF by magic bytes.
+pub fn sniff_picture_bytes(head: &[u8]) -> Option<Kind> {
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some(Kind::Png)
+    } else if head.starts_with(b"\xff\xd8\xff") {
+        Some(Kind::Jpg)
+    } else if head.len() >= 6 && (head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a")) {
+        Some(Kind::Gif)
+    } else {
+        None
+    }
 }
 
 /// PNG, JPEG or GIF by content, whatever the extension says (misnamed files are common:
@@ -39,12 +46,7 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
 pub fn sniff_picture(path: &Path) -> Option<Kind> {
     let mut head = [0u8; 8];
     std::io::Read::read_exact(&mut std::fs::File::open(path).ok()?, &mut head).ok()?;
-    match head {
-        [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] => Some(Kind::Png),
-        [0xff, 0xd8, 0xff, ..] => Some(Kind::Jpg),
-        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some(Kind::Gif),
-        _ => None,
-    }
+    sniff_picture_bytes(&head)
 }
 
 /// Streams a GIF from disk (never loads the full file into RAM) to check whether any
@@ -114,7 +116,7 @@ fn gif_trailing_data(path: &Path) -> Option<bool> {
 pub fn has_data_after_end(kind: Kind, path: &Path) -> bool {
     match kind {
         Kind::Png => png::trailing_data(path) == Some(true),
-        Kind::Jpg => jpeg::trailing_data(path) == Some(true) && jpeg::samsung_trailer(path).is_none(),
+        Kind::Jpg => matches!(jpeg::inspect_trailer(path), jpeg::JpegTrailer::OtherData),
         Kind::Gif => gif_trailing_data(path) == Some(true),
         _ => false,
     }
@@ -127,7 +129,7 @@ pub fn has_data_after_end(kind: Kind, path: &Path) -> bool {
 pub fn looks_cut_off(kind: Kind, path: &Path) -> bool {
     match kind {
         Kind::Png => png::trailing_data(path).is_none(),
-        Kind::Jpg => jpeg::trailing_data(path).is_none(),
+        Kind::Jpg => matches!(jpeg::inspect_trailer(path), jpeg::JpegTrailer::Truncated),
         Kind::Gif => gif_trailing_data(path).is_none(),
         _ => false,
     }
@@ -138,8 +140,8 @@ pub fn looks_cut_off(kind: Kind, path: &Path) -> bool {
 pub fn real_picture_ext(path: &Path) -> Option<&'static str> {
     let mut head = [0u8; 12];
     std::io::Read::read_exact(&mut std::fs::File::open(path).ok()?, &mut head).ok()?;
-    match sniff_picture(path) {
-        Some(k) => Some(ext_of(k)),
+    match sniff_picture_bytes(&head) {
+        Some(k) => Some(k.spec().canonical_ext),
         None if &head[..4] == b"RIFF" && &head[8..12] == b"WEBP" => Some("webp"),
         None if &head[..2] == b"BM" && u32::from_le_bytes([head[2], head[3], head[4], head[5]]) > 26 => Some("bmp"),
         None => None,
@@ -151,9 +153,6 @@ pub fn ext_is(real: &str, ext: &str) -> bool {
     ext == real || (real == "jpg" && matches!(ext, "jpeg" | "jpe" | "jfif"))
 }
 
-/// Whether two pictures show the same thing: identical pixels and frame timing, or (single
-/// frames of the same size) SSIMULACRA2 at or above the target. Used before removing one of
-/// two files that would get the same name.
 /// Width × height of a PNG, JPEG or GIF, from its header (whatever its extension says).
 /// `None` for other files, or a JPEG whose frame header is past its first megabyte.
 pub fn pixel_count(path: &Path) -> Option<u64> {
@@ -162,7 +161,7 @@ pub fn pixel_count(path: &Path) -> Option<u64> {
     let be32 = |at: usize| Some(u64::from(u32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?)));
     let le16 = |at: usize| Some(u64::from(u16::from_le_bytes(head.get(at..at + 2)?.try_into().ok()?)));
     let le32 = |at: usize| Some(u32::from_le_bytes(head.get(at..at + 4)?.try_into().ok()?));
-    match sniff_picture(path) {
+    match sniff_picture_bytes(&head) {
         Some(Kind::Png) => Some(be32(16)? * be32(20)?),
         Some(Kind::Jpg) => jpeg::dimensions(&head).map(|(w, h)| u64::from(w) * u64::from(h)),
         Some(Kind::Gif) => Some(le16(6)? * le16(8)?),
@@ -195,7 +194,31 @@ pub fn same_metadata(ctx: &Ctx, a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Whether two pictures show the same thing: identical pixels and frame timing, or (single
+/// frames of the same size) SSIMULACRA2 at or above the target. Used before removing one of
+/// two files that would get the same name.
 pub fn same_picture(ctx: &Ctx, a: &Path, b: &Path) -> Result<bool, RunError> {
+    if let (Some(ka), Some(kb)) = (sniff_picture(a), sniff_picture(b)) {
+        if ka == kb {
+            let ver = Verifier::new(ctx, ka, a);
+            if ver.same_pixels(b)? {
+                return Ok(true);
+            }
+            let single_frame = match ka {
+                Kind::Jpg => true,
+                Kind::Png => {
+                    !ver.png.as_ref().is_some_and(png::PngInfo::is_apng)
+                        && !png::info(b).is_some_and(|p| p.is_apng())
+                }
+                Kind::Gif => {
+                    !std::fs::File::open(a).is_ok_and(|f| crate::format::is_animated_and_valid_gif(std::io::BufReader::new(f)))
+                        && !std::fs::File::open(b).is_ok_and(|f| crate::format::is_animated_and_valid_gif(std::io::BufReader::new(f)))
+                }
+                _ => false,
+            };
+            return Ok(single_frame && ssim_score(ctx, a, b)?.is_some_and(|s| s >= ctx.target));
+        }
+    }
     let decode = |p: &Path| -> Result<Option<(Vec<u8>, usize)>, RunError> {
         let args = crate::os_args!["-v", "error", "-i", p, "-map", "0:v:0", "-fps_mode", "passthrough", "-enc_time_base", "demux", "-pix_fmt", "rgba", "-f", "framemd5", "-"];
         let ran = tools::run(&ctx.tools.ffmpeg, args, None, Capture::BytesUpTo(64 << 20), ctx.timeout, &ctx.gate)?;
@@ -211,10 +234,6 @@ pub fn same_picture(ctx: &Ctx, a: &Path, b: &Path) -> Result<bool, RunError> {
         return Ok(true);
     }
     Ok(fa == 1 && fb == 1 && ssim_score(ctx, a, b)?.is_some_and(|s| s >= ctx.target))
-}
-
-pub fn ext_of(kind: Kind) -> &'static str {
-    kind.spec().canonical_ext
 }
 
 /// The parts of the "maximum" effort, each one on or off (measured separately, see
@@ -329,18 +348,24 @@ pub struct Ctx {
     pub threads: usize,
     pub timeout: Duration,
     /// Stop and Pause.
-    pub gate: tools::Gate,
+    pub gate: Gate,
     /// The "maximum" effort parts in use (all off at normal effort).
     pub max: Max,
     /// The image workers' CPU slots (borrowed by jobs with many parts), if shared.
-    pub slots: Option<std::sync::Arc<tools::Slots>>,
+    pub slots: Option<std::sync::Arc<Slots>>,
     /// Shared resource budget (commit memory promises, big lossy gate, slot borrowing, disk).
     pub budget: std::sync::Arc<crate::budget::ResourceBudget>,
     /// This job's progress (pages of a comic, images of a PDF), if someone shows it.
-    pub progress: Option<std::sync::Arc<tools::Progress>>,
+    pub progress: Option<std::sync::Arc<Progress>>,
 }
 
 impl Ctx {
+    /// Derives a child-job context that keeps `gate.progress` (accumulating tool byte reads)
+    /// while clearing `progress` so inner steps do not overwrite the outer job's phase label.
+    pub fn sub_job(&self) -> Self {
+        Self { progress: None, ..self.clone() }
+    }
+
     /// Shows what the job does now; `reads` are the files its tools will read whole (their
     /// sizes give the percentage), empty if unknown.
     pub fn phase(&self, name: &'static str, reads: &[&Path]) {
@@ -354,6 +379,8 @@ pub struct Optimized {
     /// The smallest verified result, or `None` if nothing was smaller.
     pub best: Option<PathBuf>,
     pub steps: Vec<String>,
+    /// Lowest SSIMULACRA2 score of any accepted lossy step (floored to 0.1), if lossy ran.
+    pub lossy_score: Option<f64>,
     /// Why the file was not processed, if it wasn't.
     pub note: Option<String>,
     /// The result is another format, saved with this extension (e.g. WAV -> "flac").
@@ -365,7 +392,7 @@ pub struct Optimized {
 
 impl Optimized {
     pub fn found(best: Option<PathBuf>, steps: Vec<String>) -> Self {
-        Self { best, steps, note: None, new_ext: None, lossless_only: false }
+        Self { best, steps, lossy_score: None, note: None, new_ext: None, lossless_only: false }
     }
 
     pub fn nothing() -> Self {
@@ -375,6 +402,69 @@ impl Optimized {
     pub fn skipped(why: &str) -> Self {
         Self { note: Some(why.to_string()), ..Self::nothing() }
     }
+
+    pub fn with_lossy_score(mut self, score: Option<f64>) -> Self {
+        self.lossy_score = score;
+        self
+    }
+}
+
+pub fn merge_min_score(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, y) => x.or(y),
+    }
+}
+
+pub(crate) struct EmbeddedOptimized {
+    pub bytes: Vec<u8>,
+    pub steps: Vec<String>,
+    pub lossy_score: Option<f64>,
+}
+
+/// Optimizes an embedded picture (`data` of `kind`) inside `work`, returning the result only
+/// if it verified strictly smaller than `data.len()`. Cleans `work` when done.
+pub(crate) fn optimize_embedded(ctx: &Ctx, kind: Kind, data: &[u8], work: &Path) -> Result<Option<EmbeddedOptimized>, RunError> {
+    let file = work.join(format!("in.{}", kind.spec().canonical_ext));
+    if std::fs::create_dir_all(work).and_then(|()| std::fs::write(&file, data)).is_err() {
+        return Ok(None);
+    }
+    let r = optimize(ctx, kind, &file, work)?;
+    let out = r
+        .best
+        .and_then(|b| std::fs::read(b).ok())
+        .filter(|b| b.len() < data.len())
+        .map(|bytes| EmbeddedOptimized {
+            bytes,
+            steps: r.steps,
+            lossy_score: r.lossy_score,
+        });
+    let _ = std::fs::remove_dir_all(work);
+    Ok(out)
+}
+
+#[cfg(test)]
+pub(crate) fn test_ctx(tools: Tools, lossy: bool) -> Ctx {
+    Ctx {
+        tools,
+        lossy,
+        target: f64::from(DEFAULT_TARGET),
+        lossy_min_gain: 0.03,
+        strip: false,
+        strict_alpha: false,
+        lossy_docs: false,
+        threads: 0,
+        timeout: Duration::from_secs(120),
+        gate: Gate::default(),
+        max: Max::default(),
+        slots: None,
+        budget: crate::budget::ResourceBudget::os(),
+        progress: None,
+    }
+}
+
+pub(crate) fn floor_tenth(score: f64) -> f64 {
+    (score * 10.0).floor() / 10.0
 }
 
 pub(crate) use crate::budget::{LossyTurn, Promise, BIG_LOSSY_JOB, LOSSY_BYTES_PER_PIXEL};
@@ -389,20 +479,6 @@ pub(crate) fn lossy_turn(ctx: &Ctx, pixels: u64) -> Result<(bool, Option<LossyTu
     }
     let turn = ctx.budget.acquire_lossy_turn(need, &ctx.gate, || ctx.phase("waiting for memory", &[]))?;
     Ok((turn.is_some(), turn))
-}
-
-/// The tool a kind can't do without, if it is missing. Without it the chain skips its steps
-/// silently (`run` gives `Ok(false)`), and the file would be remembered as done: it is a
-/// tool problem instead (`ImageResult::ToolUnavailable`, tried again next run).
-pub fn missing_tool(ctx: &Ctx, kind: Kind) -> Option<&'static str> {
-    kind.spec().required_tools.iter().copied().find(|t| !ctx.tools.has(t))
-}
-
-/// Whether the visually lossless search can run on a picture of this kind: the scorer and
-/// one lossy encoder (pingo and beeim are downloaded, not shipped). Without them it gets
-/// the lossless pass and is noted as lossless, so it is searched once they are there.
-pub fn lossy_tools_present(ctx: &Ctx, kind: Kind) -> bool {
-    ctx.tools.supports_lossy(kind)
 }
 
 /// Whether a file of this kind has a visually lossless part under `ctx` (PDFs only with the
@@ -437,6 +513,7 @@ struct Chain<'a> {
     best: PathBuf,
     best_size: u64,
     steps: Vec<String>,
+    lossy_score: Option<f64>,
     n: usize,
     ext: String,
 }
@@ -449,6 +526,7 @@ impl<'a> Chain<'a> {
             best: src.to_path_buf(),
             best_size: size(src).unwrap_or(u64::MAX),
             steps: Vec::new(),
+            lossy_score: None,
             n: 0,
             ext: crate::args::ext_lower(src),
         }
@@ -564,26 +642,22 @@ fn optimize_keeping_trailer(ctx: &Ctx, src: &Path, work: &Path, end: u64, traile
     Ok(r)
 }
 
-/// Optimizes `src` (a private copy inside `work`). Returns the best verified result.
+/// Optimizes picture `src` (a private copy inside `work`). Returns the best verified result.
 pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, RunError> {
-    if kind.is_audio() {
-        return crate::audio::optimize(ctx, kind, src, work);
-    }
-    if kind == Kind::Pdf {
-        return crate::pdf::optimize(ctx, src, work);
-    }
-    if kind.is_archive() {
-        return crate::archive::optimize(ctx, kind, src, work);
-    }
     if matches!(kind, Kind::Bmp | Kind::Tga) {
         return to_png(ctx, kind, src, work);
     }
     if kind == Kind::Jpg {
-        if let Some((end, trailer)) = jpeg::samsung_trailer(src) {
-            return optimize_keeping_trailer(ctx, src, work, end, &trailer);
+        match jpeg::inspect_trailer(src) {
+            jpeg::JpegTrailer::SamsungMetadata { end, bytes } => {
+                return optimize_keeping_trailer(ctx, src, work, end, &bytes);
+            }
+            jpeg::JpegTrailer::OtherData => {
+                return Ok(Optimized::skipped("it has data after the end of the picture (a motion photo, second picture or gain map): kept as it is"));
+            }
+            jpeg::JpegTrailer::Clean | jpeg::JpegTrailer::Truncated => {}
         }
-    }
-    if has_data_after_end(kind, src) {
+    } else if has_data_after_end(kind, src) {
         return Ok(Optimized::skipped("it has data after the end of the picture (a motion photo, second picture or gain map): kept as it is"));
     }
     let ver = Verifier::new(ctx, kind, src);
@@ -612,7 +686,7 @@ pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimi
             lossy_chain.best.clone_from(&fast.best);
             lossy_chain.best_size = fast_size;
             lossy_png(ctx, work, src, &mut lossy_chain, &ver, turn)?;
-            let lossy_won = lossy_chain.steps.iter().any(|s| s.contains('='));
+            let lossy_won = lossy_chain.lossy_score.is_some();
             if lossy_won && fast_ran && lossy_chain.best_size <= (fast_size as f64 * 0.82) as u64 {
                 lossy_chain
             } else {
@@ -647,7 +721,7 @@ pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimi
                 }, &mut check, None)?;
                 c
             }
-            _ => unreachable!("handled above"),
+            _ => unreachable!("not a picture: {kind:?}"),
         };
         if try_lossy && kind == Kind::Jpg && jpeg_lossy_eligible(ctx, src, &ver) {
             let (may_lossy, turn) = lossy_turn(ctx, pixel_count(src).unwrap_or(0))?;
@@ -662,7 +736,7 @@ pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimi
     };
     let _ = &mut chain;
     let best = (chain.best != src).then_some(chain.best);
-    Ok(Optimized { lossless_only, ..Optimized::found(best, chain.steps) })
+    Ok(Optimized { lossless_only, ..Optimized::found(best, chain.steps).with_lossy_score(chain.lossy_score) })
 }
 
 /// BMP and TGA files bigger than this are left alone (their alpha plane is read into memory).
@@ -725,7 +799,7 @@ fn to_png(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, R
     }
     let r = optimize(ctx, Kind::Png, &png, work)?;
     let steps = std::iter::once("to-png".to_string()).chain(r.steps).collect();
-    Ok(Optimized { new_ext: Some("png"), lossless_only: r.lossless_only, ..Optimized::found(Some(r.best.unwrap_or(png)), steps) })
+    Ok(Optimized { new_ext: Some("png"), lossless_only: r.lossless_only, lossy_score: r.lossy_score, ..Optimized::found(Some(r.best.unwrap_or(png)), steps) })
 }
 
 /// Fast lossless PNG steps (`beeim -sl=5` / `pingo`), separated so lossy PNGs can skip
@@ -970,13 +1044,7 @@ fn quality_search(
         }
         if let Some(q) = ssim_score_cached(ctx, reference, &out, Some(ref_cache))?.filter(|q| *q >= ctx.target) {
             limit.fetch_min(s, Relaxed);
-            if best.as_ref().is_none_or(|(_, b, _)| s < *b) {
-                if let Some((old, _, _)) = best.replace((out, s, q)) {
-                    let _ = std::fs::remove_file(old);
-                }
-            } else {
-                let _ = std::fs::remove_file(out);
-            }
+            keep_smaller(&mut best, (out, s, q), |c| c.1, |c| c.0);
             hi = i64::from(n) - 1;
         } else {
             let _ = std::fs::remove_file(out);
@@ -986,23 +1054,20 @@ fn quality_search(
     Ok(best.map(|(p, _, q)| (p, q)))
 }
 
-/// A lossy step's label carries the score its result was measured at (`beeim-quantizer=81~87.4`):
-/// it reaches the log through comics, cover art and PDFs, whose labels nest their pictures'.
-pub(crate) fn scored_label(label: &str, score: f64) -> String {
-    format!("{label}~{:.1}", (score * 10.0).floor() / 10.0)
+fn keep_smaller<T>(best: &mut Option<T>, cand: T, size_of: impl Fn(&T) -> u64, path_of: impl FnOnce(T) -> PathBuf) {
+    if best.as_ref().is_none_or(|b| size_of(&cand) < size_of(b)) {
+        if let Some(old) = best.replace(cand) {
+            let _ = std::fs::remove_file(path_of(old));
+        }
+    } else {
+        let _ = std::fs::remove_file(path_of(cand));
+    }
 }
 
-/// The lowest score in a result's steps (see [`scored_label`]): the quality of its most
-/// changed picture. `None` when no lossy step was scored.
-pub fn lowest_score(steps: &[String]) -> Option<f64> {
-    steps
-        .iter()
-        .flat_map(|s| s.split('~').skip(1))
-        .filter_map(|after| {
-            let n: String = after.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-            n.parse::<f64>().ok()
-        })
-        .min_by(f64::total_cmp)
+/// A lossy step's label carries the score its result was measured at (`beeim-quantizer=81~87.4`)
+/// for diagnostics/logs.
+pub(crate) fn scored_label(label: &str, score: f64) -> String {
+    format!("{label}~{:.1}", floor_tenth(score))
 }
 
 /// Tries each method, each limited by the best result so far. `base_promised` is true when
@@ -1014,11 +1079,12 @@ pub(crate) fn search_methods(
     methods: Vec<(&str, u32, u32, Encoder)>,
     limit: u64,
     base_promised: bool,
-) -> Result<Option<(PathBuf, String)>, RunError> {
-    let found = |name: &str, (c, score): (PathBuf, f64)| {
+) -> Result<Option<(PathBuf, String, f64)>, RunError> {
+    let found = |name: &str, (c, score): (PathBuf, f64)| -> Found {
         let s = size(&c).unwrap_or(u64::MAX);
         let q: String = c.file_stem().map_or_default(|f| f.to_string_lossy().chars().filter(char::is_ascii_digit).collect());
-        (c, scored_label(&format!("{name}={q}"), score), s)
+        let floored = floor_tenth(score);
+        (c, scored_label(&format!("{name}={q}"), score), s, floored)
     };
     let shared_limit = std::sync::atomic::AtomicU64::new(limit);
     let ref_cache = std::sync::Mutex::new(None::<PathBuf>);
@@ -1036,14 +1102,7 @@ pub(crate) fn search_methods(
                             let next = queue.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop_front();
                             let Some((name, lo, hi, mut enc)) = next else { break };
                             if let Some(c) = quality_search(ctx, reference, lo, hi, &mut enc, &shared_limit, &ref_cache)? {
-                                let candidate = found(name, c);
-                                if local_best.as_ref().is_none_or(|b| candidate.2 < b.2) {
-                                    if let Some((old, _, _)) = local_best.replace(candidate) {
-                                        let _ = std::fs::remove_file(old);
-                                    }
-                                } else {
-                                    let _ = std::fs::remove_file(candidate.0);
-                                }
+                                keep_smaller(&mut local_best, found(name, c), |x| x.2, |x| x.0);
                             }
                         }
                         Ok(local_best)
@@ -1055,31 +1114,18 @@ pub(crate) fn search_methods(
         let mut best: Option<Found> = None;
         for r in results {
             if let Some(c) = r? {
-                if best.as_ref().is_none_or(|b| c.2 < b.2) {
-                    if let Some((old, _, _)) = best.replace(c) {
-                        let _ = std::fs::remove_file(old);
-                    }
-                } else {
-                    let _ = std::fs::remove_file(c.0);
-                }
+                keep_smaller(&mut best, c, |x| x.2, |x| x.0);
             }
         }
-        Ok(best.map(|(p, l, _)| (p, l)))
+        Ok(best.map(|(p, l, _, score)| (p, l, score)))
     } else {
         let mut best: Option<Found> = None;
         for (name, lo, hi, mut enc) in methods {
             if let Some(c) = quality_search(ctx, reference, lo, hi, &mut enc, &shared_limit, &ref_cache)? {
-                let candidate = found(name, c);
-                if best.as_ref().is_none_or(|b| candidate.2 < b.2) {
-                    if let Some((old, _, _)) = best.replace(candidate) {
-                        let _ = std::fs::remove_file(old);
-                    }
-                } else {
-                    let _ = std::fs::remove_file(candidate.0);
-                }
+                keep_smaller(&mut best, found(name, c), |x| x.2, |x| x.0);
             }
         }
-        Ok(best.map(|(p, l, _)| (p, l)))
+        Ok(best.map(|(p, l, _, score)| (p, l, score)))
     };
     if let Some(cached_ref) = ref_cache.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
         let _ = std::fs::remove_file(cached_ref);
@@ -1087,8 +1133,8 @@ pub(crate) fn search_methods(
     result
 }
 
-/// A method's best output: its file, label (`beeim-quantizer=81`) and size.
-type Found = (PathBuf, String, u64);
+/// A method's best output: its file, label (`beeim-quantizer=81~87.4`), size, and floored score.
+type Found = (PathBuf, String, u64, f64);
 
 /// How many lossy methods (`2..=n`) may search side by side: falls back smoothly from `n`
 /// down to `2` (e.g. 2 of 3 JPEG methods) instead of dropping straight to 1. The promise
@@ -1144,7 +1190,7 @@ fn lossy_png(
     // Release the big-lossy turn before post-lossless optimization so the next big picture's
     // search can start immediately.
     drop(turn);
-    let Some((cand, label)) = found else { return Ok(()) };
+    let Some((cand, label, score)) = found else { return Ok(()) };
     if !ver.meta_ok(&cand) {
         return Ok(());
     }
@@ -1158,6 +1204,7 @@ fn lossy_png(
         chain.best = post.best;
         chain.best_size = post.best_size;
         chain.steps = std::iter::once(label).chain(post.steps).collect();
+        chain.lossy_score = Some(score);
     }
     Ok(())
 }
@@ -1242,7 +1289,7 @@ fn lossy_jpeg(
     let limit = (chain.best_size as f64 * (1.0 - ctx.lossy_min_gain)) as u64;
     let found = search_methods(ctx, src, methods, limit, turn.is_some())?;
     drop(turn);
-    let Some((cand, label)) = found else { return Ok(()) };
+    let Some((cand, label, score)) = found else { return Ok(()) };
     // Re-encoders drop the Adobe marker on purpose.
     let ok = jpeg::segments(&cand).is_some_and(|n| jpeg::meta_ok(&jpeg::without_adobe(segs), &n, ctx.strip));
     if ok {
@@ -1250,6 +1297,7 @@ fn lossy_jpeg(
             chain.best = cand;
             chain.best_size = s;
             chain.steps = vec![label];
+            chain.lossy_score = Some(score);
         }
     }
     Ok(())
@@ -1259,17 +1307,17 @@ fn lossy_jpeg(
 mod tests {
     use super::*;
 
-    /// The score rides in the label, cut (never rounded up past what was measured), and the
-    /// lowest one is found inside a comic's or a cover's nested labels.
+    /// Lossy scores are floored to 0.1 without rounding up and combined via `merge_min_score`.
     #[test]
     fn lossy_labels_carry_their_score() {
         assert_eq!(scored_label("beeim-quantizer=81", 87.46), "beeim-quantizer=81~87.4");
         assert_eq!(scored_label("jpegli-q=90", 93.0), "jpegli-q=90~93.0");
-        let comic = vec!["zip-repack[3 img: beeim-quantizer=70~85.9+jpegli-q=88~93.2+oxipng]".to_string(), "oxipng".into()];
-        assert_eq!(lowest_score(&comic), Some(85.9));
-        assert_eq!(lowest_score(&["cover-art[1: pingo-quality=90~80.1]".to_string()]), Some(80.1));
-        assert_eq!(lowest_score(&["qpdf+2 jpeg+3 img lossy=ssim93~100.0".to_string()]), Some(100.0));
-        assert_eq!(lowest_score(&["oxipng".to_string(), "ect-9".into()]), None);
+        assert_eq!(floor_tenth(87.46), 87.4);
+        assert_eq!(merge_min_score(None, Some(85.9)), Some(85.9));
+        assert_eq!(merge_min_score(Some(93.2), Some(85.9)), Some(85.9));
+        assert_eq!(merge_min_score(None, None), None);
+        let opt = Optimized::found(None, vec!["oxipng".into()]).with_lossy_score(Some(85.9));
+        assert_eq!(opt.lossy_score, Some(85.9));
     }
 
     fn tools() -> Option<Tools> {
@@ -1279,22 +1327,7 @@ mod tests {
     }
 
     fn ctx(tools: Tools, lossy: bool) -> Ctx {
-        Ctx {
-            tools,
-            lossy,
-            target: 93.0,
-            lossy_min_gain: 0.03,
-            strip: false,
-            strict_alpha: false,
-            lossy_docs: false,
-            threads: 0,
-            timeout: Duration::from_secs(120),
-            gate: tools::Gate::default(),
-            max: crate::image::Max::default(),
-            slots: None,
-            budget: crate::budget::ResourceBudget::os(),
-            progress: None,
-        }
+        test_ctx(tools, lossy)
     }
 
     fn make(ff: &Path, args: &[&str], out: &Path) {
@@ -1312,7 +1345,7 @@ mod tests {
             return;
         };
         let full = ctx(t.clone(), true);
-        assert_eq!(missing_tool(&full, Kind::Mp3), None);
+        assert_eq!(full.tools.missing_for(Kind::Mp3), None);
         let without = |names: &[&str]| ctx(t.clone().without(names), true);
         for (tool, kinds) in [
             ("flac", &[Kind::Wav, Kind::Flac, Kind::LosslessAudio][..]),
@@ -1326,19 +1359,19 @@ mod tests {
         ] {
             let c = without(&[tool]);
             for &k in kinds {
-                assert_eq!(missing_tool(&c, k), Some(tool), "{k:?}");
+                assert_eq!(c.tools.missing_for(k), Some(tool), "{k:?}");
             }
         }
         if full.tools.has("pingo") || full.tools.has("beeim") {
-            assert!(lossy_tools_present(&full, Kind::Png));
+            assert!(full.tools.supports_lossy(Kind::Png));
         }
-        assert!(!lossy_tools_present(&without(&["pingo", "beeim"]), Kind::Png));
-        assert!(!lossy_tools_present(&without(&["ssimulacra2"]), Kind::Jpg));
-        assert!(lossy_tools_present(&without(&["pingo", "beeim"]), Kind::Gif), "no lossy search there anyway");
+        assert!(!without(&["pingo", "beeim"]).tools.supports_lossy(Kind::Png));
+        assert!(!without(&["ssimulacra2"]).tools.supports_lossy(Kind::Jpg));
+        assert!(without(&["pingo", "beeim"]).tools.supports_lossy(Kind::Gif), "no lossy search there anyway");
         // Comics and cover art hold either kind of picture; PDF pages are rendered to check.
-        assert!(!lossy_tools_present(&without(&["pingo", "beeim"]), Kind::Cbz));
-        assert!(!lossy_tools_present(&without(&["pingo", "beeim"]), Kind::Mp3));
-        assert!(!lossy_tools_present(&without(&["mutool"]), Kind::Pdf));
+        assert!(!without(&["pingo", "beeim"]).tools.supports_lossy(Kind::Cbz));
+        assert!(!without(&["pingo", "beeim"]).tools.supports_lossy(Kind::Mp3));
+        assert!(!without(&["mutool"]).tools.supports_lossy(Kind::Pdf));
         assert!(has_lossy_part(&full, Kind::Cbz) && !has_lossy_part(&full, Kind::Pdf), "PDF only with its option");
         assert!(!has_lossy_part(&ctx(t.clone(), false), Kind::Png));
         let summary = t.clone().without(&["pingo", "beeim"]).summary();
@@ -1491,7 +1524,7 @@ mod tests {
         let (Some(t), Ok(dir)) = (tools(), std::env::var("MEDIAOPTI_TEST_IMAGES")) else { return };
         for entry in std::fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
             let src = entry.path();
-            let Some(kind) = kind_of(&src).filter(|k| *k != Kind::Gif) else { continue };
+            let Some(kind) = Kind::of(&src).filter(|k| *k != Kind::Gif) else { continue };
             let work = std::env::temp_dir().join(format!("mo-real-{}-{}", std::process::id(), entry.file_name().to_string_lossy()));
             let _ = std::fs::remove_dir_all(&work);
             std::fs::create_dir_all(&work).unwrap();
@@ -1592,7 +1625,7 @@ mod tests {
             let mut d = std::fs::read(&f).unwrap();
             d.extend(&extra);
             std::fs::write(&f, d).unwrap();
-            let kind = kind_of(&f).unwrap();
+            let kind = Kind::of(&f).unwrap();
             assert_eq!(has_data_after_end(kind, &f), kept, "{name}");
             let w = dir.join(format!("w-{name}"));
             std::fs::create_dir_all(&w).unwrap();
@@ -1621,7 +1654,7 @@ mod tests {
         };
         // 64 frames of 1000x1000 RGBA = 256 MB, over a 16 MB cap: stopped, reported as failed.
         let args = crate::os_args!["-v", "error", "-f", "lavfi", "-i", "color=s=1000x1000:d=64:r=1", "-pix_fmt", "rgba", "-f", "rawvideo", "-"];
-        let ran = tools::run(&t.ffmpeg, args, None, Capture::BytesUpTo(16 << 20), Duration::from_secs(60), &tools::Gate::default()).unwrap();
+        let ran = tools::run(&t.ffmpeg, args, None, Capture::BytesUpTo(16 << 20), Duration::from_secs(60), &Gate::default()).unwrap();
         assert!(!ran.success && ran.stdout.is_empty());
     }
 
@@ -1692,7 +1725,7 @@ mod tests {
             make(&ff, &a, &file);
             let work = dir.join(format!("w-{name}"));
             std::fs::create_dir_all(&work).unwrap();
-            let kind = kind_of(&file).unwrap();
+            let kind = Kind::of(&file).unwrap();
             // Strict alpha: by default the PNG chain may recolour fully transparent pixels
             // (invisible), which the exact comparison below would flag.
             let c = Ctx { strict_alpha: true, ..ctx(t.clone(), false) };

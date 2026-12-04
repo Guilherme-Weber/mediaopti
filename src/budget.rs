@@ -5,12 +5,13 @@
 //! `FakeProbe` in unit tests), and all tracking state is instance-scoped inside
 //! [`ResourceBudget`] (no process-global statics).
 
-use crate::image::tools::{Gate, RunError};
+use crate::args::VideoEncoder;
 use crate::system::{self, MemoryStatus};
+use crate::tools::{Gate, Progress, RunError};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 // ------------------------------------------------------------------- constants
@@ -62,6 +63,7 @@ pub const DRIVE_WORK_DIR: &str = ".mediaopti-temp";
 pub trait SystemProbe: Send + Sync {
     fn memory_status(&self) -> Option<MemoryStatus>;
     fn free_space(&self, path: &Path) -> Option<u64>;
+    fn free_vram_mb(&self) -> Option<u64>;
 }
 
 /// Production probe backed by Windows memory and disk APIs.
@@ -74,6 +76,36 @@ impl SystemProbe for OsProbe {
 
     fn free_space(&self, path: &Path) -> Option<u64> {
         system::free_space(path)
+    }
+
+    fn free_vram_mb(&self) -> Option<u64> {
+        use std::io::Read;
+        let mut cmd = std::process::Command::new("nvidia-smi");
+        cmd.args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let mut child = cmd.spawn().ok()?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+            }
+        }
+        let mut out = String::new();
+        child.stdout.take()?.read_to_string(&mut out).ok()?;
+        out.lines().next()?.trim().parse().ok()
     }
 }
 
@@ -152,7 +184,12 @@ impl Drop for SlotGuard<'_> {
     }
 }
 
-// ------------------------------------------------------------------- promises & big lossy gate
+/// Result of one work item in [`ResourceBudget::parallel_on_slots`].
+pub enum SlotStep<R> {
+    Item(R),
+    Skip,
+    Stop,
+}
 
 /// Memory promised to one job; given back when dropped (waking any waiting big lossy job).
 pub struct Promise {
@@ -445,17 +482,27 @@ impl ResourceBudget {
 
     // ---- video & VMAF admission ----
 
-    pub fn may_start_encoder(&self, running: usize, free_vram_mb: Option<u64>) -> (bool, Option<MemoryStatus>) {
+    pub fn may_start_encoder(&self, encoder: VideoEncoder, running: usize, gpu_users: usize) -> (bool, Option<MemoryStatus>, Option<u64>) {
         let mem = self.effective_memory();
-        (encoder_fits(running, mem, free_vram_mb), mem)
+        let free_vram = if encoder.is_nvenc() && gpu_users > 0 {
+            self.probe.free_vram_mb()
+        } else {
+            None
+        };
+        (encoder_fits(running, mem, free_vram), mem, free_vram)
     }
 
-    pub fn encoder_plentiful(&self, jobs: u64, vram_plentiful: bool) -> bool {
-        vram_plentiful && self.effective_memory().is_some_and(|m| m.available_commit >= MIN_FREE_COMMIT * jobs)
+    pub fn encoder_has_plenty(&self, encoder: VideoEncoder, jobs: u64) -> bool {
+        let vram_ok = !encoder.is_nvenc() || self.probe.free_vram_mb().is_none_or(|v| v >= MIN_FREE_VRAM_MB * jobs);
+        vram_ok && self.effective_memory().is_some_and(|m| m.available_commit >= MIN_FREE_COMMIT * jobs)
     }
 
     pub fn may_start_vmaf(&self, busy: usize) -> bool {
         busy == 0 || self.effective_memory().is_none_or(|m| m.available_commit >= VMAF_MIN_FREE_COMMIT)
+    }
+
+    pub fn has_vmaf_retry_memory(&self) -> bool {
+        self.effective_memory().is_none_or(|m| m.available_commit >= VMAF_MIN_FREE_COMMIT)
     }
 
     // ---- CPU job admission ----
@@ -504,6 +551,69 @@ impl ResourceBudget {
             extra = s.borrow_idle(items.saturating_sub(1).min(affordable));
         }
         SlotGuard { slots: slots.map(Arc::as_ref), extra }
+    }
+
+    /// Runs `items` across this job's own slot plus any borrowed idle CPU slots, stepping
+    /// `progress` after each item and guaranteeing slot release even on panic.
+    /// Returns `(collected_results, stopped_early)`.
+    pub fn parallel_on_slots<T: Send, R: Send>(
+        &self,
+        slots: Option<&Arc<Slots>>,
+        items: Vec<T>,
+        per_item_commit: u64,
+        gate: &Gate,
+        progress: Option<&Progress>,
+        work: impl Fn(T, bool) -> Result<SlotStep<R>, RunError> + Sync,
+    ) -> Result<(Vec<R>, bool), RunError> {
+        let borrowed = self.borrow_slots(slots, items.len(), per_item_commit);
+        let single_slot = borrowed.extra() == 0;
+        let next = AtomicUsize::new(0);
+        let queue: Vec<Mutex<Option<T>>> = items.into_iter().map(|t| Mutex::new(Some(t))).collect();
+        let stop = AtomicBool::new(false);
+        let err: Mutex<Option<RunError>> = Mutex::new(None);
+        let results: Mutex<Vec<R>> = Mutex::new(Vec::with_capacity(queue.len()));
+        std::thread::scope(|scope| {
+            for _ in 0..=borrowed.extra() {
+                scope.spawn(|| loop {
+                    if stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(slot) = queue.get(i) else { break };
+                    let Some(item) = slot.lock().unwrap_or_else(PoisonError::into_inner).take() else { continue };
+                    if !gate.wait_while_paused() {
+                        stop.store(true, Ordering::Release);
+                        err.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(RunError::Cancelled);
+                        break;
+                    }
+                    if stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let r = work(item, single_slot);
+                    if let Some(p) = progress {
+                        p.step();
+                    }
+                    match r {
+                        Ok(SlotStep::Item(v)) => results.lock().unwrap_or_else(PoisonError::into_inner).push(v),
+                        Ok(SlotStep::Skip) => {}
+                        Ok(SlotStep::Stop) => {
+                            stop.store(true, Ordering::Release);
+                            break;
+                        }
+                        Err(e) => {
+                            stop.store(true, Ordering::Release);
+                            err.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(e);
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        drop(borrowed);
+        if let Some(e) = err.into_inner().unwrap_or_else(PoisonError::into_inner) {
+            return Err(e);
+        }
+        Ok((results.into_inner().unwrap_or_else(PoisonError::into_inner), stop.load(Ordering::Acquire)))
     }
 
     // ---- picture threads & lossy search memory ----
@@ -623,6 +733,7 @@ mod tests {
     struct FakeProbe {
         mem: Mutex<Option<MemoryStatus>>,
         space: Mutex<HashMap<PathBuf, u64>>,
+        vram_mb: Mutex<Option<u64>>,
     }
 
     impl FakeProbe {
@@ -633,11 +744,17 @@ mod tests {
                     available_physical: phys_gb * GB,
                 })),
                 space: Mutex::new(HashMap::new()),
+                vram_mb: Mutex::new(None),
             })
         }
 
         fn with_disk(self: Arc<Self>, root: &str, bytes: u64) -> Arc<Self> {
             self.space.lock().unwrap().insert(PathBuf::from(root), bytes);
+            self
+        }
+
+        fn with_vram(self: Arc<Self>, mb: Option<u64>) -> Arc<Self> {
+            *self.vram_mb.lock().unwrap() = mb;
             self
         }
 
@@ -654,6 +771,10 @@ mod tests {
         fn free_space(&self, path: &Path) -> Option<u64> {
             let root = volume_root(path)?;
             self.space.lock().unwrap().get(&root).copied()
+        }
+
+        fn free_vram_mb(&self) -> Option<u64> {
+            *self.vram_mb.lock().unwrap()
         }
     }
 
@@ -815,5 +936,89 @@ mod tests {
         s.release(2);
         assert_eq!(s.borrow_idle(1), 1);
         s.release(2);
+    }
+
+    #[test]
+    fn parallel_on_slots_steals_work_and_returns_slots_on_panic() {
+        let probe = FakeProbe::new(16, 16);
+        let budget = ResourceBudget::with_probe(probe);
+        let slots = Slots::new(4);
+        let g = Gate::default();
+        assert!(slots.acquire(&g));
+
+        let progress = Progress::default();
+        progress.set_total(6);
+        let (mut out, stopped) = budget
+            .parallel_on_slots(Some(&slots), (0..6).collect(), PAGE_COMMIT, &g, Some(&progress), |item, single_slot| {
+                assert!(!single_slot);
+                Ok(SlotStep::Item(item * 2))
+            })
+            .unwrap();
+        assert!(!stopped);
+        out.sort_unstable();
+        assert_eq!(out, vec![0, 2, 4, 6, 8, 10]);
+        assert_eq!(progress.get(), Some((6, 6)));
+        assert_eq!(slots.borrow_idle(usize::MAX), 3);
+        slots.release(3);
+
+        // Early stop skips remaining items cleanly.
+        let (_items, stopped_early) = budget
+            .parallel_on_slots(Some(&slots), (0..20).collect(), PAGE_COMMIT, &g, None, |item, _| {
+                Ok(if item == 0 { SlotStep::Stop } else { SlotStep::Item(item) })
+            })
+            .unwrap();
+        assert!(stopped_early);
+        assert_eq!(slots.borrow_idle(usize::MAX), 3);
+        slots.release(3);
+
+        // Cancellation returns Err(RunError::Cancelled) and frees borrowed slots.
+        let g_cancel = Gate::new(tokio_util::sync::CancellationToken::new(), None);
+        g_cancel.cancel.cancel();
+        let res: Result<(Vec<i32>, bool), RunError> =
+            budget.parallel_on_slots(Some(&slots), vec![1, 2, 3], PAGE_COMMIT, &g_cancel, None, |i, _| Ok(SlotStep::Item(i)));
+        assert!(matches!(res, Err(RunError::Cancelled)));
+        assert_eq!(slots.borrow_idle(usize::MAX), 3);
+        slots.release(3);
+
+        // Panic during work returns all borrowed slots.
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = budget.parallel_on_slots(Some(&slots), (0..6).collect(), PAGE_COMMIT, &g, None, |item, _| -> Result<SlotStep<i32>, RunError> {
+                if item == 0 {
+                    panic!("synthetic worker panic");
+                }
+                Ok(SlotStep::Item(item))
+            });
+        }))
+        .is_err();
+        assert!(panicked);
+        assert_eq!(slots.borrow_idle(usize::MAX), 3, "every borrowed slot is back (the job still holds its own)");
+    }
+
+    #[test]
+    fn vram_and_vmaf_budget_respect_probe_limits() {
+        let probe = FakeProbe::new(10, 8).with_vram(Some(2048));
+        let budget = ResourceBudget::with_probe(Arc::clone(&probe) as Arc<dyn SystemProbe>);
+
+        // Alone (running == 0), starts even with low VRAM; with a GPU user, VRAM is checked.
+        assert!(!budget.may_start_encoder(VideoEncoder::Av1Nvenc, 1, 1).0);
+        assert!(budget.may_start_encoder(VideoEncoder::Libx264, 1, 1).0, "CPU encoder ignores VRAM");
+        assert!(budget.may_start_encoder(VideoEncoder::Av1Nvenc, 1, 0).0, "no GPU users -> VRAM not polled");
+        assert!(!budget.encoder_has_plenty(VideoEncoder::Av1Nvenc, 2));
+
+        // Enough VRAM + commit for 2 jobs.
+        *probe.vram_mb.lock().unwrap() = Some(8192);
+        probe.set_commit(Some(14 * GB));
+        assert!(budget.may_start_encoder(VideoEncoder::Av1Nvenc, 1, 1).0);
+        assert!(budget.encoder_has_plenty(VideoEncoder::Av1Nvenc, 2));
+
+        // VMAF start & retry checks honor promised memory as well as free commit.
+        probe.set_commit(Some(5 * GB));
+        assert!(budget.may_start_vmaf(1));
+        assert!(budget.has_vmaf_retry_memory());
+        let turn = budget.acquire_lossy_turn(2 * GB, &Gate::default(), || {}).unwrap().unwrap();
+        assert!(!budget.may_start_vmaf(1), "effective commit dropped below 4 GB");
+        assert!(budget.may_start_vmaf(0), "alone, VMAF always starts");
+        assert!(!budget.has_vmaf_retry_memory());
+        drop(turn);
     }
 }

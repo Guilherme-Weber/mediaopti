@@ -5,9 +5,10 @@
 //! checksum: once a week the app downloads them into a staging folder, reads the version
 //! their banner prints and offers the newer ones. Nothing is replaced without the user.
 
-use crate::image::tools::{Tools, DOWNLOADED, NAMES};
+use crate::tools::{self, Capture, Gate, Tools, DOWNLOADED, NAMES};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// How often css-ig.net is asked for new pingo and beeim versions.
@@ -44,8 +45,8 @@ fn version_args(name: &str) -> Option<&'static [&'static str]> {
 
 /// The version in a tool's output: the first "1.2" or "1.2.3", with pingo's "[rc3]" kept.
 pub fn parse_version(text: &str) -> Option<String> {
-    let re = regex::Regex::new(r"\bv?(\d+\.\d+(?:\.\d+)?)(?:\s*\[(\w+)\])?").ok()?;
-    let c = re.captures(text)?;
+    static RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\bv?(\d+\.\d+(?:\.\d+)?)(?:\s*\[(\w+)\])?").unwrap());
+    let c = RE.captures(text)?;
     Some(match c.get(2) {
         Some(tag) => format!("{} {}", &c[1], tag.as_str()),
         None => c[1].to_string(),
@@ -69,9 +70,9 @@ pub fn is_newer(candidate: &str, installed: &str) -> bool {
 /// a tool writing a long usage text to stderr until the time limit).
 fn output_of(program: &Path, args: &[&str], limit: Duration) -> Option<String> {
     let args = args.iter().map(std::ffi::OsString::from).collect();
-    let gate = crate::image::tools::Gate::default();
+    let gate = Gate::default();
     // Many tools print their banner with a non-zero exit code: what they printed counts.
-    let ran = crate::image::tools::run(program, args, None, crate::image::tools::Capture::BytesUpTo(1 << 20), limit, &gate).ok()?;
+    let ran = tools::run(program, args, None, Capture::BytesUpTo(1 << 20), limit, &gate).ok()?;
     let mut text = String::from_utf8_lossy(&ran.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&ran.stderr));
     Some(text)
@@ -104,31 +105,19 @@ fn scoop_version(program: &Path) -> Option<String> {
 
 /// Every tool found, with its version and where it comes from. Blocking (runs the tools,
 /// all at once; about a second).
-pub fn list(tools: &Tools, data_dir: &Path) -> Vec<ToolVersion> {
-    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
-    let included_dir = exe_dir.as_ref().map(|d| d.join("tools"));
-    let downloaded_dir = data_dir.join("tools");
+pub fn list(tools: &Tools, _data_dir: &Path) -> Vec<ToolVersion> {
     let mut found: Vec<(&'static str, PathBuf)> = vec![("ffmpeg", tools.ffmpeg.clone())];
     found.extend(NAMES.iter().filter_map(|n| tools.get(n).map(|p| (*n, p.to_path_buf()))));
     std::thread::scope(|s| {
         let handles: Vec<_> = found
             .iter()
             .map(|(name, path)| {
-                let (included_dir, downloaded_dir, exe_dir) = (&included_dir, &downloaded_dir, &exe_dir);
                 s.spawn(move || {
                     let version = version_of(name, path)
                         .or_else(|| recorded_version(name, path))
                         .or_else(|| scoop_version(path))
                         .unwrap_or_else(|| "unknown".into());
-                    let source = if included_dir.as_ref().is_some_and(|d| path.starts_with(d))
-                        || (*name == "ffmpeg" && exe_dir.as_ref().is_some_and(|d| path.parent() == Some(d.as_path())))
-                    {
-                        "included"
-                    } else if path.starts_with(downloaded_dir) {
-                        "downloaded"
-                    } else {
-                        "on this PC"
-                    };
+                    let source = tools.source_of(name).label();
                     ToolVersion { name, version, source }
                 })
             })
@@ -156,7 +145,7 @@ pub fn check_downloaded(tools: &Tools, data_dir: &Path, force: bool) -> Result<V
     if force || now_secs().saturating_sub(last) >= CHECK_EVERY.as_secs() {
         std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
         for (name, url) in DOWNLOADED {
-            if let Err(why) = crate::image::tools::download_tool(name, url, &stage) {
+            if let Err(why) = tools::download_tool(name, url, &stage) {
                 errors.push(format!("{name}: {why}"));
             }
         }

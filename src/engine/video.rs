@@ -1,6 +1,16 @@
 //! One video job: claim, encode with fallbacks, check, commit, and finish through one funnel.
 
-use super::*;
+use super::ffmpeg::{Attempt, AttemptStatus};
+use super::scan::file_state;
+use super::vmaf::{self, round1, Retry, Stopped};
+use super::{Engine, Inner, Outcome};
+use crate::args::{self, ImageMode};
+use crate::progress::Diagnostics;
+use crate::video_spec::{self, Mode};
+use crate::{history, system};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// Every exit path of a claimed video job funnels through [`Engine::finish_video`].
 enum VideoResult {
@@ -31,11 +41,11 @@ impl Engine {
     /// whose own checks decide. Only then: a GIF the video path failed on (encode error,
     /// damaged, not animated, no free name) is left as it is (`remember_without_gif_pass`).
     /// `None`: not a GIF, or images are off.
-    async fn gif_fallback(self: &Arc<Self>, worker_id: u32, input: &Path, display: &str) -> Option<Outcome> {
+    async fn gif_fallback(self: &Arc<Self>, worker_id: u32, input: &Path, display: &str, cancel: &CancellationToken) -> Option<Outcome> {
         if !args::is_gif(input) || self.lock().options.images == ImageMode::Off {
             return None;
         }
-        let outcome = self.gif_as_image(worker_id, input, display).await;
+        let outcome = self.gif_as_image(worker_id, input, display, cancel.clone()).await;
         // Done as a video, even when the GIF pass was stopped: later runs only retry the GIF
         // optimizer if it didn't finish (see `WorkQueue::place`), never the encode.
         self.add_processed(input);
@@ -83,11 +93,11 @@ impl Engine {
         // foresaw) fails this file only, instead of ending the worker with its bookkeeping
         // half done.
         // It keeps the release token it started with: a Pause swaps `Inner::release` for a
-        // new one, and the job must still see that it was released (`job_released`).
+        // new one, and the job must still see that it was released (`is_job_released`).
         let job = {
             let (engine, input, display) = (Arc::clone(self), input.clone(), display.clone());
-            let token = self.lock().release.clone();
-            tokio::spawn(super::ffmpeg::JOB_TOKEN.scope(token, async move { engine.process_claimed(worker_id, input, display).await }))
+            let cancel = self.lock().release.clone();
+            tokio::spawn(async move { engine.process_claimed(worker_id, input, display, cancel).await })
         };
         let result = match job.await {
             Ok(res) => res,
@@ -276,9 +286,7 @@ impl Engine {
     }
 
     /// One claimed video, from its checks to its replacement.
-    async fn process_claimed(self: &Arc<Self>, worker_id: u32, input: PathBuf, display: String) -> VideoResult {
-        system::panic_here_in_tests(&input);
-
+    async fn process_claimed(self: &Arc<Self>, worker_id: u32, input: PathBuf, display: String, cancel: CancellationToken) -> VideoResult {
         // Size and date now, to notice if the file changes while it is being encoded
         // (still downloading, edited, synced). Also leave hard-linked files alone:
         // replacing one would split it from its other names.
@@ -324,18 +332,7 @@ impl Engine {
         if args::is_animated_picture(&input) {
             let path = input.clone();
             let webp = args::is_webp(&input);
-            let valid = self
-                .blocking(move || {
-                    std::fs::File::open(&path).is_ok_and(|f| {
-                        let r = std::io::BufReader::new(f);
-                        if webp {
-                            system::is_animated_and_valid_webp(r)
-                        } else {
-                            system::is_animated_and_valid_gif(r)
-                        }
-                    })
-                })
-                .await;
+            let valid = self.blocking(move || crate::format::is_valid_animated_picture(&path)).await;
             if !valid {
                 let kind_name = if webp { "WebP" } else { "GIF" };
                 return VideoResult::Skipped {
@@ -349,9 +346,13 @@ impl Engine {
 
         // What it holds besides the picture decides the container (MKV when MP4 can't
         // hold it) and is carried over by every attempt, then checked in the result.
-        let streams = if args::is_animated_picture(&input) { Ok(args::Streams::default()) } else { self.probe_streams(&input).await };
+        let streams = if args::is_animated_picture(&input) {
+            Ok(video_spec::Streams::default())
+        } else {
+            self.probe_streams(&input, &cancel).await
+        };
         let Ok(streams) = streams else {
-            if self.job_released() {
+            if self.is_job_released(&cancel) {
                 return VideoResult::EndedEarly { memo: None };
             }
             return Self::unchecked_result(worker_id, &display, None);
@@ -371,8 +372,8 @@ impl Engine {
         if !dropped.is_empty() {
             self.log(format!("[Worker {worker_id}] {display}: its data tracks ({}) are left out (Advanced option)", dropped.join(", ")));
         }
-        let ext = args::output_ext(&input, &streams);
-        let tmp = super::replace::unclaimed_temp(|n| args::temp_name_with(&input, n, &ext), worker_id);
+        let ext = video_spec::output_ext(&input, &streams);
+        let tmp = self.journal.unclaimed_temp(|n| video_spec::temp_name_with(&input, n, &ext), worker_id);
         self.reset_worker(worker_id, &display, "encoding");
         self.log_remove(&tmp);
         self.send_state(true);
@@ -380,9 +381,9 @@ impl Engine {
 
         // Audio is copied (MKV takes what MP4 can't); re-encoding it is only the retry when
         // the muxer refuses it. A picture smaller than NVENC takes goes straight to x264.
-        let encoder = self.lock().options.encoder.clone();
-        let encoder_is_nvenc = encoder.ends_with("_nvenc");
-        let too_small_for_nvenc = encoder_is_nvenc && streams.size.is_some_and(|size| !args::nvenc_fits(&encoder, size));
+        let encoder = self.lock().options.video_encoder();
+        let encoder_is_nvenc = encoder.is_nvenc();
+        let too_small_for_nvenc = encoder_is_nvenc && streams.size.is_some_and(|size| !video_spec::nvenc_fits(encoder, size));
         let initial_mode = if too_small_for_nvenc { Mode::CpuFallback } else { Mode::Primary };
         // Paused before: what it had finished (dropped if the settings changed meanwhile).
         let mut memo = {
@@ -404,7 +405,7 @@ impl Engine {
             None if too_small_for_nvenc => None,
             None => self.gpu_decode_for(&streams, &input),
         };
-        let plan_for = |mode: Mode, gpu_decode: Option<(u32, u32)>| args::EncodePlan {
+        let plan_for = |mode: Mode, gpu_decode: Option<(u32, u32)>| video_spec::EncodePlan {
             mode,
             cq_boost: 0,
             gpu_decode,
@@ -417,7 +418,7 @@ impl Engine {
                 diag.duration_sec = duration;
                 Attempt { status: AttemptStatus::Exited(0), diag }
             }
-            None => self.encode(worker_id, &input, &tmp, &display, plan_for(initial_mode, gpu)).await,
+            None => self.encode(worker_id, &input, &tmp, &display, plan_for(initial_mode, gpu), &cancel).await,
         };
         // The settings the final output was made with; the quality retry reuses them.
         let mut used_mode = primary_done.map_or(initial_mode, |p| p.2);
@@ -449,6 +450,7 @@ impl Engine {
                 && !a.diag.corrupt_input
                 && !a.diag.no_video_stream
                 && !a.diag.out_of_memory
+                && !cancel.is_cancelled()
                 && !inner.stop_requested
                 && inner.working
         };
@@ -462,7 +464,7 @@ impl Engine {
                 "[Worker {worker_id}] NVENC hardware limit on {display}; falling back to CPU software encoder..."
             ));
             self.reset_worker(worker_id, &display, "encoding on the CPU");
-            attempt = self.encode(worker_id, &input, &tmp, &display, plan_for(Mode::CpuFallback, None)).await;
+            attempt = self.encode(worker_id, &input, &tmp, &display, plan_for(Mode::CpuFallback, None), &cancel).await;
             used_mode = Mode::CpuFallback;
         }
 
@@ -485,7 +487,7 @@ impl Engine {
                 "[Worker {worker_id}] Stream copy failed on {display}; retrying with AAC audio transcode..."
             ));
             self.reset_worker(worker_id, &display, "encoding, audio as AAC");
-            attempt = self.encode(worker_id, &input, &tmp, &display, plan_for(Mode::TranscodeAudio, gpu)).await;
+            attempt = self.encode(worker_id, &input, &tmp, &display, plan_for(Mode::TranscodeAudio, gpu), &cancel).await;
             used_mode = Mode::TranscodeAudio;
         }
 
@@ -496,7 +498,7 @@ impl Engine {
                 "[Worker {worker_id}] Hardware pipeline failed on {display}; attempting final CPU software fallback..."
             ));
             self.reset_worker(worker_id, &display, "encoding on the CPU");
-            attempt = self.encode(worker_id, &input, &tmp, &display, plan_for(Mode::CpuFallback, None)).await;
+            attempt = self.encode(worker_id, &input, &tmp, &display, plan_for(Mode::CpuFallback, None), &cancel).await;
             used_mode = Mode::CpuFallback;
         }
 
@@ -574,7 +576,7 @@ impl Engine {
                     memo.primary = Some((out_size, attempt.diag.duration_sec, used_mode, gpu));
                     let retry_plan = plan_for(used_mode, gpu);
                     let r = self
-                        .quality_retry(worker_id, &input, &tmp, &display, &retry_plan, in_size, out_size, attempt.diag.duration_sec, floor, &mut memo)
+                        .quality_retry(worker_id, &input, &tmp, &display, &retry_plan, in_size, out_size, attempt.diag.duration_sec, floor, &mut memo, &cancel)
                         .await;
                     self.lock().workers.remove(&worker_id);
                     r
@@ -601,7 +603,7 @@ impl Engine {
                     ));
                     // A GIF that doesn't make a smaller video stays a GIF, but is still
                     // optimized as an image (e.g. slideshow-like "process" GIFs).
-                    if let Some(outcome) = self.gif_fallback(worker_id, &input, &display).await {
+                    if let Some(outcome) = self.gif_fallback(worker_id, &input, &display, &cancel).await {
                         return VideoResult::HandedToGif(outcome);
                     }
                     return VideoResult::Kept {
@@ -616,28 +618,28 @@ impl Engine {
         // chapters) and its length.
         let lost: Result<Option<String>, super::ffmpeg::Unfinished> = async {
             if args::is_animated_picture(&input) {
-                let (anim_timing, video_timing) = (self.video_timing(&input).await?, self.video_timing(&tmp).await?);
+                let (anim_timing, video_timing) = (self.video_timing(&input, &cancel).await?, self.video_timing(&tmp, &cancel).await?);
                 let label = if args::is_webp(&input) { "WebP" } else { "GIF" };
-                return Ok(super::ffmpeg::timing_mismatch(label, anim_timing, video_timing).map(|why| format!("doesn't match the {label} ({why})")));
+                return Ok(video_spec::timing_mismatch(label, anim_timing, video_timing).map(|why| format!("doesn't match the {label} ({why})")));
             }
             let mut before = streams.clone();
-            let mut after = self.probe_streams(&tmp).await?;
+            let mut after = self.probe_streams(&tmp, &cancel).await?;
             // Some legacy containers (e.g. Xbox XMV) declare an inaccurate Duration in the
             // header while the actual packets are shorter. When the header check flags a
             // shorter output, verify against the real packet span across video and audio
             // before rejecting the encode.
-            if super::ffmpeg::length_short(&before, &after) {
-                if let (Some((_, orig_sec)), Some((_, new_sec))) = (self.video_timing(&input).await?, self.video_timing(&tmp).await?) {
+            if video_spec::length_short(&before, &after) {
+                if let (Some((_, orig_sec)), Some((_, new_sec))) = (self.video_timing(&input, &cancel).await?, self.video_timing(&tmp, &cancel).await?) {
                     if orig_sec > 0.0 && new_sec > 0.0 {
                         before.duration = Some(orig_sec);
                         after.duration = Some(new_sec);
                     }
                 }
             }
-            let mut why = super::ffmpeg::streams_lost(&before, &after);
+            let mut why = video_spec::streams_lost(&before, &after);
             // PCM made FLAC must decode to exactly the original samples.
             for (i, codec) in streams.audio_codecs.iter().enumerate() {
-                if why.is_none() && args::is_integer_pcm(codec) && !self.same_audio_track(&input, &tmp, i).await? {
+                if why.is_none() && video_spec::is_integer_pcm(codec) && !self.same_audio_track(&input, &tmp, i, &cancel).await? {
                     why = Some(format!("audio track {} (its FLAC doesn't decode to the original PCM)", i + 1));
                 }
             }
@@ -645,7 +647,7 @@ impl Engine {
         }
         .await;
         // Stop or Pause cut the checks short: that says nothing about the new version.
-        if self.job_released() {
+        if self.is_job_released(&cancel) {
             self.log_remove(&tmp);
             return VideoResult::EndedEarly { memo: None };
         }
@@ -659,13 +661,13 @@ impl Engine {
                 log: format!("[Worker {worker_id}] Failed on {display}: the new version {why}; kept the original (remembered in history)"),
             };
         }
-        self.place_new_version(worker_id, input, display, tmp, attempt.diag.duration_sec, (in_size as u64, out_size as u64), source_state)
+        self.place_new_version(worker_id, input, display, tmp, attempt.diag.duration_sec, (in_size as u64, out_size as u64), source_state, &cancel)
             .await
     }
 
-    /// The last step of a video job whose new version passed its checks: delegates name claiming,
-    /// same-content resolution (Option A for hard links), freshness verification, replacement,
-    /// and attribute restoration to `replace.rs`.
+    /// The last step of a video job whose new version passed its checks: verifies source
+    /// freshness before claiming a target name, delegates same-content resolution, atomic
+    /// replacement, and attribute restoration to [`CommitJournal`].
     #[allow(clippy::too_many_arguments)]
     async fn place_new_version(
         self: &Arc<Self>,
@@ -676,6 +678,7 @@ impl Engine {
         duration_sec: f64,
         (in_size, out_size): (u64, u64),
         source_state: Option<(u64, Option<std::time::SystemTime>)>,
+        cancel: &CancellationToken,
     ) -> VideoResult {
         let in_ext = args::ext_lower(&input);
         let tmp_ext = args::ext_lower(&tmp);
@@ -687,27 +690,46 @@ impl Engine {
             input.with_file_name(format!("{stem}{ext}"))
         };
 
+        // Check source freshness before claiming a new target name so a modified original
+        // cannot orphan a zero-byte claim placeholder.
+        let (in_c, st) = (input.clone(), source_state);
+        if self.blocking(move || file_state(&in_c) != st).await {
+            self.log_remove(&tmp);
+            return VideoResult::Skipped {
+                log: format!(
+                    "[Worker {worker_id}] {display} changed while it was being encoded; left unchanged (it will be processed next time)"
+                ),
+                gone: false,
+            };
+        }
+
         let disposal = self.lock().disposal_for(&input);
-        let (in_c, dt_c) = (input.clone(), desired_target.clone());
-        let first_step = self.blocking(move || super::replace::try_claim_first(&in_c, &dt_c)).await;
-        let outcome = match first_step {
-            super::replace::ClaimStep::Ready { target, claimed } => {
-                let (engine, in_c, tmp_c) = (Arc::clone(self), input.clone(), tmp.clone());
-                self.blocking(move || {
-                    super::replace::commit_claimed(
-                        &in_c,
-                        &target,
-                        claimed,
-                        source_state,
-                        Some(super::replace::Candidate::SiblingTemp { path: &tmp_c, size: out_size }),
-                        &disposal,
-                        &|p| engine.note_content_now(p, history::Pass::Video).map(|_| ()),
-                        &|msg| engine.log(msg),
-                    )
-                })
-                .await
+        let commit_target = |target: PathBuf, claimed: bool| {
+            let (engine, in_c, tmp_c, disp) = (Arc::clone(self), input.clone(), tmp.clone(), disposal.clone());
+            async move {
+                let e2 = Arc::clone(&engine);
+                engine
+                    .blocking(move || {
+                        e2.journal.commit_claimed(
+                            &in_c,
+                            &target,
+                            claimed,
+                            source_state,
+                            Some(super::replace::Candidate::SiblingTemp { path: &tmp_c, size: out_size }),
+                            &disp,
+                            &|p| e2.note_content_now(p, history::Pass::Video).map(|_| ()),
+                            &|msg| e2.log(msg),
+                        )
+                    })
+                    .await
             }
-            super::replace::ClaimStep::Collision(existing) => match self.same_video(&input, &existing, duration_sec).await {
+        };
+
+        let (journal, in_c, dt_c) = (Arc::clone(&self.journal), input.clone(), desired_target.clone());
+        let first_step = self.blocking(move || journal.try_claim_first(&in_c, &dt_c)).await;
+        let outcome = match first_step {
+            super::replace::ClaimStep::Ready { target, claimed } => commit_target(target, claimed).await,
+            super::replace::ClaimStep::Collision(existing) => match self.same_video(&input, &existing, duration_sec, cancel).await {
                 Err(Stopped) => {
                     self.log_remove(&tmp);
                     return VideoResult::EndedEarly { memo: None };
@@ -715,7 +737,7 @@ impl Engine {
                 Ok(true) => {
                     let (engine, in_c, tmp_c) = (Arc::clone(self), input.clone(), tmp.clone());
                     self.blocking(move || {
-                        super::replace::commit_same_content(
+                        engine.journal.commit_same_content(
                             &in_c,
                             &existing,
                             source_state,
@@ -730,22 +752,9 @@ impl Engine {
                     .await
                 }
                 Ok(false) => {
-                    let existing_c = existing.clone();
-                    if let Some(target) = self.blocking(move || super::replace::claim_numbered(&existing_c)).await {
-                        let (engine, in_c, tmp_c) = (Arc::clone(self), input.clone(), tmp.clone());
-                        self.blocking(move || {
-                            super::replace::commit_claimed(
-                                &in_c,
-                                &target,
-                                true,
-                                source_state,
-                                Some(super::replace::Candidate::SiblingTemp { path: &tmp_c, size: out_size }),
-                                &disposal,
-                                &|p| engine.note_content_now(p, history::Pass::Video).map(|_| ()),
-                                &|msg| engine.log(msg),
-                            )
-                        })
-                        .await
+                    let (journal, existing_c) = (Arc::clone(&self.journal), existing.clone());
+                    if let Some(target) = self.blocking(move || journal.claim_numbered(&existing_c)).await {
+                        commit_target(target, true).await
                     } else {
                         self.log_remove(&tmp);
                         super::replace::CommitOutcome::NoFreeName
@@ -803,9 +812,9 @@ impl Engine {
     /// tracks, chapters and tags either way (whichever copy stays must not lose anything the
     /// other has), and VMAF at or above the quality floor (worst 5%: floor - 5). `Err` if
     /// Stop was pressed.
-    pub(super) async fn same_video(&self, original: &Path, existing: &Path, duration_sec: f64) -> Result<bool, Stopped> {
-        let theirs = self.probe_streams(existing).await;
-        if self.job_released() {
+    pub(super) async fn same_video(&self, original: &Path, existing: &Path, duration_sec: f64, cancel: &CancellationToken) -> Result<bool, Stopped> {
+        let theirs = self.probe_streams(existing, cancel).await;
+        if self.is_job_released(cancel) {
             return Err(Stopped);
         }
         let Ok(theirs) = theirs else {
@@ -815,69 +824,35 @@ impl Engine {
         if !theirs.duration.is_some_and(close) {
             return Ok(false);
         }
-        let ours = self.probe_streams(original).await;
-        if self.job_released() {
+        let ours = self.probe_streams(original, cancel).await;
+        if self.is_job_released(cancel) {
             return Err(Stopped);
         }
         let Ok(ours) = ours else {
             return Ok(false);
         };
-        if super::ffmpeg::streams_lost(&ours, &theirs).is_some() || super::ffmpeg::streams_lost(&theirs, &ours).is_some() {
+        if video_spec::streams_lost(&ours, &theirs).is_some() || video_spec::streams_lost(&theirs, &ours).is_some() {
             return Ok(false);
         }
         let floor = self.lock().options.vmaf_floor.unwrap_or(93.0);
-        Ok(match self.measure_vmaf(original, existing, duration_sec, None).await? {
+        Ok(match self.measure_vmaf(original, existing, duration_sec, None, cancel).await? {
             Ok((vmaf, worst)) => vmaf >= floor && worst >= floor - 5.0,
             Err(_) => false,
         })
-    }
-
-    /// Waits until another encoder fits in memory (RAM and, beside other encoders, GPU
-    /// memory). CPU jobs and VMAF measurements count as running work. False on Stop.
-    pub(super) async fn wait_for_memory(self: &Arc<Self>, worker_id: u32, display: &str, cancel: &CancellationToken) -> bool {
-        let mut announced = false;
-        let step = self.worker_step(worker_id);
-        loop {
-            let (running, gpu_users, nvenc) = {
-                let inner = self.lock();
-                let encoders = inner.running_processes;
-                (encoders + inner.queue.active_cpu_total(), encoders, inner.options.encoder.ends_with("_nvenc"))
-            };
-            let vram = if nvenc && gpu_users > 0 { batch::free_vram_mb().await } else { None };
-            let (ok, memory) = self.budget.may_start_encoder(running, vram);
-            if ok {
-                if announced {
-                    self.reset_worker(worker_id, display, &step);
-                    self.log(format!("[Worker {worker_id}] Memory available again; starting {display}"));
-                }
-                return true;
-            }
-            if !announced {
-                announced = true;
-                self.reset_worker(worker_id, display, "waiting for memory");
-                let ram_gb = |b: u64| b as f64 / (1024.0 * 1024.0 * 1024.0);
-                let detail = match (memory, vram) {
-                    (Some(m), Some(v)) => format!(" ({:.1} GB commit, {:.1} GB RAM, {:.1} GB GPU free)", ram_gb(m.available_commit), ram_gb(m.available_physical), v as f64 / 1024.0),
-                    (Some(m), None) => format!(" ({:.1} GB commit, {:.1} GB RAM free)", ram_gb(m.available_commit), ram_gb(m.available_physical)),
-                    (None, Some(v)) => format!(" ({:.1} GB GPU free)", v as f64 / 1024.0),
-                    (None, None) => String::new(),
-                };
-                self.log(format!("[Worker {worker_id}] Waiting for free memory before starting {display}{detail}"));
-                self.send_state(false);
-            }
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
-                _ = cancel.cancelled() => return false,
-            }
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::ffmpeg::{Attempt, AttemptStatus, BoxFuture, Unfinished, VideoRunner};
-    use crate::args::{Conversions, EncodePlan, ImageMode, Mode, Options, Originals, Streams};
+    use super::super::ffmpeg::{self, Attempt, AttemptStatus, BoxFuture, Unfinished, VideoRunner};
+    use super::super::{Engine, StateDto, Ui};
+    use crate::args::{Conversions, ImageMode, Options, Originals};
+    use crate::video_spec::{EncodePlan, Mode, Streams};
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    use tokio_util::sync::CancellationToken;
 
     #[derive(Default)]
     struct LogUi {
@@ -904,18 +879,18 @@ mod tests {
     }
 
     impl VideoRunner for ScriptedRunner {
-        fn probe_streams<'a>(&'a self, _engine: &'a Engine, path: &'a Path) -> BoxFuture<'a, Result<Streams, Unfinished>> {
+        fn probe_streams<'a>(&'a self, _engine: &'a Engine, path: &'a Path, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Streams, Unfinished>> {
             let is_tmp = path.to_string_lossy().contains(".mediaopti.");
             let s = if is_tmp { self.after_streams.clone().unwrap_or_else(|| self.streams.clone()) } else { self.streams.clone() };
             Box::pin(async move { Ok(s) })
         }
 
-        fn video_timing<'a>(&'a self, _engine: &'a Engine, path: &'a Path) -> BoxFuture<'a, Result<Option<(u64, f64)>, Unfinished>> {
+        fn video_timing<'a>(&'a self, _engine: &'a Engine, path: &'a Path, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Option<(u64, f64)>, Unfinished>> {
             let res = self.timing_fn.as_ref().map_or(Some((30, 1.0)), |f| f(path));
             Box::pin(async move { Ok(res) })
         }
 
-        fn same_audio_track<'a>(&'a self, _engine: &'a Engine, _a: &'a Path, _b: &'a Path, _index: usize) -> BoxFuture<'a, Result<bool, Unfinished>> {
+        fn same_audio_track<'a>(&'a self, _engine: &'a Engine, _a: &'a Path, _b: &'a Path, _index: usize, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<bool, Unfinished>> {
             Box::pin(async { Ok(true) })
         }
 
@@ -927,6 +902,7 @@ mod tests {
             tmp: &'a Path,
             _display: &'a str,
             plan: &'a EncodePlan,
+            _cancel: &'a CancellationToken,
         ) -> BoxFuture<'a, Attempt> {
             self.calls.lock().unwrap().push((plan.mode, plan.cq_boost));
             let res = (self.encode_fn)(input, tmp, plan);
@@ -940,7 +916,8 @@ mod tests {
             encoded: &'a Path,
             _duration_sec: f64,
             _threads: Option<usize>,
-        ) -> BoxFuture<'a, super::ffmpeg::VmafOutcome> {
+            _cancel: &'a CancellationToken,
+        ) -> BoxFuture<'a, ffmpeg::VmafOutcome> {
             let res = (self.vmaf_fn)(original, encoded);
             Box::pin(async move { Ok(res) })
         }
@@ -1175,5 +1152,310 @@ mod tests {
         assert_eq!((snap.compressed_this_run, snap.failed_this_run), (0, 1), "{logs}");
         assert!(logs.contains("lost its length (600.0 s -> 300.0 s)"), "{logs}");
         assert_eq!(bytes.len(), 1000, "original untouched");
+    }
+
+    #[test]
+    fn unfinished_probes_fail_cleanly_and_remove_temps() {
+        struct UnfinishedProbeRunner {
+            fail_output: bool,
+        }
+        impl VideoRunner for UnfinishedProbeRunner {
+            fn probe_streams<'a>(&'a self, _engine: &'a Engine, path: &'a Path, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Streams, Unfinished>> {
+                let is_tmp = path.to_string_lossy().contains(".mediaopti.");
+                Box::pin(async move {
+                    if !self.fail_output || is_tmp {
+                        Err(Unfinished)
+                    } else {
+                        Ok(Streams { duration: Some(10.0), ..Streams::default() })
+                    }
+                })
+            }
+            fn video_timing<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a CancellationToken) -> BoxFuture<'a, Result<Option<(u64, f64)>, Unfinished>> {
+                Box::pin(async { Ok(Some((30, 10.0))) })
+            }
+            fn same_audio_track<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a Path, _: usize, _: &'a CancellationToken) -> BoxFuture<'a, Result<bool, Unfinished>> {
+                Box::pin(async { Ok(true) })
+            }
+            fn encode<'a>(&'a self, _: &'a Arc<Engine>, _: u32, _: &'a Path, tmp: &'a Path, _: &'a str, _: &'a EncodePlan, _: &'a CancellationToken) -> BoxFuture<'a, Attempt> {
+                std::fs::write(tmp, vec![b'U'; 300]).unwrap();
+                Box::pin(async { Attempt { status: AttemptStatus::Exited(0), diag: diag_10s() } })
+            }
+            fn measure_vmaf<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a Path, _: f64, _: Option<usize>, _: &'a CancellationToken) -> BoxFuture<'a, ffmpeg::VmafOutcome> {
+                Box::pin(async { Ok(Ok((98.0, 96.0))) })
+            }
+        }
+        for (tag, fail_output) in [("probe-in", false), ("probe-out", true)] {
+            let dir = std::env::temp_dir().join(format!("mo-scripted-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let media = dir.join("media");
+            std::fs::create_dir_all(&media).unwrap();
+            let clip = media.join("clip.mp4");
+            std::fs::write(&clip, vec![b'X'; 1000]).unwrap();
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            let ui = Arc::new(LogUi::default());
+            struct Fwd(Arc<LogUi>);
+            impl Ui for Fwd {
+                fn log(&self, m: String) {
+                    self.0.log(m);
+                }
+                fn state(&self, s: &StateDto) {
+                    self.0.state(s);
+                }
+            }
+            let engine = Engine::new_with_runner(Box::new(Fwd(ui)), &dir.join("data"), PathBuf::from("ffmpeg.exe"), rt.handle().clone(), Arc::new(UnfinishedProbeRunner { fail_output }));
+            rt.block_on(async {
+                engine.apply_options(video_opts());
+                engine.load_dir(media.clone()).await;
+                engine.clone().run_batch(video_opts()).await;
+            });
+            let s = engine.snapshot();
+            assert_eq!((s.failed_this_run, s.history_count), (1, 0), "{tag}");
+            assert_eq!(std::fs::read(&clip).unwrap().len(), 1000);
+            let leftovers: Vec<_> = std::fs::read_dir(&media).unwrap().filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().contains(".mediaopti.")).collect();
+            assert!(leftovers.is_empty(), "{tag}: temp left behind: {leftovers:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn gpu_decode_reconfigure_and_failure_fall_back_to_cpu_decode() {
+        for (name, reconfigured) in [("reconf", true), ("gpu-err", false)] {
+            let gpus = Arc::new(Mutex::new(Vec::<Option<(u32, u32)>>::new()));
+            let gpus_c = Arc::clone(&gpus);
+            let (snap, _, bytes, logs) = run_scripted(
+                name,
+                Options { gpu_decoding: true, ..video_opts() },
+                Streams { duration: Some(10.0), gpu_size: Some((1920, 1080)), ..Streams::default() },
+                Box::new(move |_, tmp, plan| {
+                    gpus_c.lock().unwrap().push(plan.gpu_decode);
+                    if plan.gpu_decode.is_some() {
+                        let mut diag = diag_10s();
+                        diag.reconfigured = reconfigured;
+                        Attempt { status: AttemptStatus::Exited(if reconfigured { 0 } else { 1 }), diag }
+                    } else {
+                        std::fs::write(tmp, vec![b'C'; 400]).unwrap();
+                        Attempt { status: AttemptStatus::Exited(0), diag: diag_10s() }
+                    }
+                }),
+                Box::new(|_, _| Ok((98.0, 96.0))),
+            );
+            assert_eq!(*gpus.lock().unwrap(), vec![Some((1920, 1080)), None], "{logs}");
+            assert_eq!((snap.compressed_this_run, snap.failed_this_run), (1, 0), "{logs}");
+            assert_eq!(bytes, vec![b'C'; 400]);
+        }
+    }
+
+    #[test]
+    fn oom_exiting_zero_is_discarded_and_retried() {
+        let count = Arc::new(Mutex::new(0u32));
+        let count_c = Arc::clone(&count);
+        let (snap, calls, _, logs) = run_scripted(
+            "oom-exit0",
+            video_opts(),
+            Streams { duration: Some(10.0), ..Streams::default() },
+            Box::new(move |_, tmp, _| {
+                let mut n = count_c.lock().unwrap();
+                *n += 1;
+                std::fs::write(tmp, vec![b'O'; 400]).unwrap();
+                let mut diag = diag_10s();
+                diag.out_of_memory = *n == 1;
+                Attempt { status: AttemptStatus::Exited(0), diag }
+            }),
+            Box::new(|_, _| Ok((98.0, 96.0))),
+        );
+        assert_eq!(calls, vec![(Mode::Primary, 0)], "discarded exit-0 OOM does not fall back to AAC/CPU: {logs}");
+        assert_eq!(snap.failed_this_run, 1);
+        assert!(logs.contains("ran out of memory mid-encode; discarding its output"), "{logs}");
+    }
+
+    #[test]
+    fn vmaf_quality_retry_steps_back_and_handles_libvmaf_alloc_oom() {
+        let vmaf_calls = Arc::new(Mutex::new(Vec::<Option<usize>>::new()));
+        let vc = Arc::clone(&vmaf_calls);
+        let (snap, calls, bytes, logs) = run_scripted_with_vmaf_threads(
+            "vmaf-stepback",
+            video_opts(),
+            Streams { duration: Some(10.0), ..Streams::default() },
+            Box::new(|_, tmp, plan| {
+                // Primary is 2000 B (ratio 2.0): 2.0 * 0.72^2 = 1.036 > 0.95, so it starts at k=2 (+12).
+                // +12 (500 B) hits libvmaf alloc OOM once, retries on 2 threads, fails VMAF -> steps back to +8 (500 B).
+                let (byte, sz) = match plan.cq_boost {
+                    0 => (b'0', 2000),
+                    12 => (b'T', 500),
+                    8 => (b'E', 500),
+                    _ => (b'X', 500),
+                };
+                std::fs::write(tmp, vec![byte; sz]).unwrap();
+                Attempt { status: AttemptStatus::Exited(0), diag: diag_10s() }
+            }),
+            Box::new(move |_, encoded, threads| {
+                vc.lock().unwrap().push(threads);
+                let tag = std::fs::read(encoded).unwrap()[0];
+                if tag == b'T' && threads.is_none() {
+                    return Err("libvmaf alloc failed".into());
+                }
+                if tag == b'T' {
+                    Ok((88.0, 82.0)) // +12 below 93 floor -> triggers step back to +8
+                } else {
+                    Ok((95.0, 92.0))
+                }
+            }),
+        );
+        assert_eq!(calls, vec![(Mode::Primary, 0), (Mode::Primary, 12), (Mode::Primary, 8)], "{logs}");
+        assert_eq!(*vmaf_calls.lock().unwrap(), vec![None, Some(2), None], "{logs}");
+        assert_eq!((snap.compressed_this_run, snap.failed_this_run), (1, 0), "{logs}");
+        assert_eq!(bytes, vec![b'E'; 500]);
+    }
+
+    #[test]
+    fn pause_mid_vmaf_parks_and_resumes_cleanly() {
+        struct PauseOnceVmafRunner {
+            paused_once: std::sync::atomic::AtomicBool,
+            vmaf_attempts: Arc<Mutex<u32>>,
+            engine_arc: std::sync::OnceLock<Arc<Engine>>,
+        }
+        impl VideoRunner for PauseOnceVmafRunner {
+            fn probe_streams<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a CancellationToken) -> BoxFuture<'a, Result<Streams, Unfinished>> {
+                Box::pin(async { Ok(Streams { duration: Some(10.0), ..Streams::default() }) })
+            }
+            fn video_timing<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a CancellationToken) -> BoxFuture<'a, Result<Option<(u64, f64)>, Unfinished>> {
+                Box::pin(async { Ok(Some((30, 10.0))) })
+            }
+            fn same_audio_track<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a Path, _: usize, _: &'a CancellationToken) -> BoxFuture<'a, Result<bool, Unfinished>> {
+                Box::pin(async { Ok(true) })
+            }
+            fn encode<'a>(&'a self, engine: &'a Arc<Engine>, _: u32, _: &'a Path, tmp: &'a Path, _: &'a str, plan: &'a EncodePlan, _: &'a CancellationToken) -> BoxFuture<'a, Attempt> {
+                let _ = self.engine_arc.set(Arc::clone(engine));
+                let sz = if plan.cq_boost == 0 { 1100 } else { 500 };
+                std::fs::write(tmp, vec![b'P'; sz]).unwrap();
+                Box::pin(async { Attempt { status: AttemptStatus::Exited(0), diag: diag_10s() } })
+            }
+            fn measure_vmaf<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a Path, _: f64, _: Option<usize>, _: &'a CancellationToken) -> BoxFuture<'a, ffmpeg::VmafOutcome> {
+                let mut n = self.vmaf_attempts.lock().unwrap();
+                *n += 1;
+                if !self.paused_once.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    if let Some(e) = self.engine_arc.get() {
+                        e.set_paused(true);
+                    }
+                    return Box::pin(async { Err(super::vmaf::Stopped) });
+                }
+                Box::pin(async { Ok(Ok((93.5, 92.0))) })
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("mo-scripted-resume-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let media = dir.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let clip = media.join("clip.mp4");
+        std::fs::write(&clip, vec![b'X'; 1000]).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ui = Arc::new(LogUi::default());
+        struct Fwd(Arc<LogUi>);
+        impl Ui for Fwd {
+            fn log(&self, m: String) {
+                self.0.log(m);
+            }
+            fn state(&self, s: &StateDto) {
+                self.0.state(s);
+            }
+        }
+        let vmaf_attempts = Arc::new(Mutex::new(0));
+        let runner = Arc::new(PauseOnceVmafRunner {
+            paused_once: std::sync::atomic::AtomicBool::new(false),
+            vmaf_attempts: Arc::clone(&vmaf_attempts),
+            engine_arc: std::sync::OnceLock::new(),
+        });
+        let engine = Engine::new_with_runner(Box::new(Fwd(ui.clone())), &dir.join("data"), PathBuf::from("ffmpeg.exe"), rt.handle().clone(), runner);
+        rt.block_on(async {
+            engine.apply_options(video_opts());
+            engine.load_dir(media.clone()).await;
+            let e2 = Arc::clone(&engine);
+            let h = tokio::spawn(async move { e2.run_batch(video_opts()).await });
+            // Wait until paused_once fires set_paused(true), then Resume.
+            for _ in 0..100 {
+                if engine.is_paused() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            assert!(engine.is_paused());
+            engine.set_paused(false);
+            h.await.unwrap();
+        });
+        let logs = ui.logs.lock().unwrap().join("\n");
+        let s = engine.snapshot();
+        assert_eq!((s.compressed_this_run, s.failed_this_run), (1, 0), "{logs}");
+        assert!(logs.contains("was done before the pause; measuring it"), "{logs}");
+        assert_eq!(*vmaf_attempts.lock().unwrap(), 2, "{logs}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    type VmafWithThreadsFn = Box<dyn Fn(&Path, &Path, Option<usize>) -> Result<(f64, f64), String> + Send + Sync>;
+
+    fn run_scripted_with_vmaf_threads(
+        name: &str,
+        options: Options,
+        streams: Streams,
+        encode_fn: EncodeFn,
+        vmaf_fn: VmafWithThreadsFn,
+    ) -> (StateDto, Vec<(Mode, u32)>, Vec<u8>, String) {
+        struct ThRunner {
+            streams: Streams,
+            calls: Arc<Mutex<Vec<(Mode, u32)>>>,
+            encode_fn: EncodeFn,
+            vmaf_fn: VmafWithThreadsFn,
+        }
+        impl VideoRunner for ThRunner {
+            fn probe_streams<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a CancellationToken) -> BoxFuture<'a, Result<Streams, Unfinished>> {
+                let s = self.streams.clone();
+                Box::pin(async move { Ok(s) })
+            }
+            fn video_timing<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a CancellationToken) -> BoxFuture<'a, Result<Option<(u64, f64)>, Unfinished>> {
+                Box::pin(async { Ok(Some((30, 1.0))) })
+            }
+            fn same_audio_track<'a>(&'a self, _: &'a Engine, _: &'a Path, _: &'a Path, _: usize, _: &'a CancellationToken) -> BoxFuture<'a, Result<bool, Unfinished>> {
+                Box::pin(async { Ok(true) })
+            }
+            fn encode<'a>(&'a self, _: &'a Arc<Engine>, _: u32, input: &'a Path, tmp: &'a Path, _: &'a str, plan: &'a EncodePlan, _: &'a CancellationToken) -> BoxFuture<'a, Attempt> {
+                self.calls.lock().unwrap().push((plan.mode, plan.cq_boost));
+                let res = (self.encode_fn)(input, tmp, plan);
+                Box::pin(async move { res })
+            }
+            fn measure_vmaf<'a>(&'a self, _: &'a Engine, original: &'a Path, encoded: &'a Path, _: f64, threads: Option<usize>, _: &'a CancellationToken) -> BoxFuture<'a, ffmpeg::VmafOutcome> {
+                let res = (self.vmaf_fn)(original, encoded, threads);
+                Box::pin(async move { Ok(res) })
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("mo-scripted-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let media = dir.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let clip = media.join("clip.mp4");
+        std::fs::write(&clip, vec![b'X'; 1000]).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ui = Arc::new(LogUi::default());
+        struct L(Arc<LogUi>);
+        impl Ui for L {
+            fn log(&self, m: String) {
+                self.0.log(m);
+            }
+            fn state(&self, s: &StateDto) {
+                self.0.state(s);
+            }
+        }
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let runner = Arc::new(ThRunner { streams, calls: Arc::clone(&calls), encode_fn, vmaf_fn });
+        let engine = Engine::new_with_runner(Box::new(L(Arc::clone(&ui))), &dir.join("data"), PathBuf::from("ffmpeg.exe"), rt.handle().clone(), runner);
+        rt.block_on(async {
+            engine.apply_options(options.clone());
+            engine.load_dir(media.clone()).await;
+            engine.clone().run_batch(options).await;
+        });
+        let final_bytes = std::fs::read(&clip).unwrap();
+        let snap = engine.snapshot();
+        let out_logs = ui.logs.lock().unwrap().join("\n");
+        let recorded = calls.lock().unwrap().clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        (snap, recorded, final_bytes, out_logs)
     }
 }

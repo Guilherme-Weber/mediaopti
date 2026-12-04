@@ -8,8 +8,8 @@
 //!   unless strict alpha is asked for, such differences are accepted.
 
 use super::png::{self, PngInfo};
-use super::tools::{self, Capture, RunError};
 use super::{jpeg, Ctx, Kind};
+use crate::tools::{self, Capture, RunError};
 use sha2::{Digest, Sha256};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};

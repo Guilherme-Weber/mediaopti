@@ -6,9 +6,12 @@
 //! Recycle Bin, dates and attributes work exactly as for videos.
 
 use super::queue::CpuClaim;
-use super::{file_state, Engine, Inner};
+use super::scan::file_state;
+use super::{Engine, Inner};
+use crate::format::Kind;
 use crate::history::{self, ContentHash};
-use crate::image::{self, tools::RunError};
+use crate::image;
+use crate::tools::{Gate, Progress, RunError};
 use crate::{args, system};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,7 +37,7 @@ pub(super) enum ImageResult {
         after: u64,
         /// A lossy encoder won (quality search labels look like `beeim-quantizer=81~87.4`).
         lossy: bool,
-        /// SSIMULACRA2 of its most changed picture (`image::lowest_score`), when lossy.
+        /// SSIMULACRA2 of its most changed picture (`Optimized::lossy_score`), when lossy.
         score: Option<f64>,
         content: Option<(ContentHash, u64)>,
         /// Converted: the new file's path (the original's name is gone).
@@ -83,26 +86,73 @@ impl CpuCtx {
     }
 
     fn for_file(&self, path: &Path) -> &image::Ctx {
-        if image::kind_of(path).is_some_and(image::Kind::is_audio) { &self.audio } else { &self.image }
+        if Kind::of(path).is_some_and(Kind::is_audio) { &self.audio } else { &self.image }
     }
 }
 
 impl Inner {
-    /// The CPU jobs' settings under the current options (a chosen temp folder that is gone
-    /// falls back to the system one).
-    pub(super) fn job_opts(&self) -> JobOpts {
+    /// Base CPU job settings without engine callbacks (see [`Engine::job_opts_for`]).
+    fn base_job_opts(&self) -> JobOpts {
         JobOpts {
             temp: self.options.temp_dir.clone().filter(|d| d.is_dir()).unwrap_or_else(std::env::temp_dir),
             fix_ext: self.options.fix_ext,
             busy: None,
             note: None,
             warn: None,
-            lossless_only: Arc::default(),
         }
     }
 }
 
+/// Coarse seam isolating CPU tool execution (images, audio, PDFs, archives) from
+/// queueing, memory admission, and commit-journal orchestration.
+pub(crate) trait CpuRunner: Send + Sync {
+    fn optimize(
+        &self,
+        ctx: &image::Ctx,
+        kind: Kind,
+        original: &Path,
+        src: &Path,
+        work: &Path,
+    ) -> Result<image::Optimized, RunError>;
+}
+
+/// Production [`CpuRunner`] dispatching directly to image/audio/pdf/archive pipelines.
+pub(crate) struct RealCpuRunner;
+
+impl CpuRunner for RealCpuRunner {
+    fn optimize(
+        &self,
+        ctx: &image::Ctx,
+        kind: Kind,
+        _original: &Path,
+        src: &Path,
+        work: &Path,
+    ) -> Result<image::Optimized, RunError> {
+        dispatch_optimize(ctx, kind, src, work)
+    }
+}
+
+struct CpuRunOutcome {
+    result: ImageResult,
+    lossless_only: bool,
+}
+
 impl Engine {
+    /// Builds [`JobOpts`] wired to this engine's in-progress tracker, content history, and log.
+    fn job_opts_for(self: &Arc<Self>, base: JobOpts, strip: bool) -> JobOpts {
+        let e_busy = Arc::clone(self);
+        let e_note = Arc::clone(self);
+        let e_warn = Arc::clone(self);
+        JobOpts {
+            busy: Some(Arc::new(move |p: &Path| e_busy.lock().queue.is_in_progress(p))),
+            note: Some(Arc::new(move |p: &Path, actual_lossy: bool| {
+                let target = e_note.lock().target_for(p);
+                e_note.note_content_now(p, history::Pass::image(actual_lossy, strip, target))
+            })),
+            warn: Some(Arc::new(move |line: String| e_warn.log(line))),
+            ..base
+        }
+    }
     /// Settings for the image pipeline under the current options.
     /// `slots`: how many tools may run at once (one per worker; idle ones are borrowed).
     pub(super) fn image_ctx(&self, options: &crate::args::Options, slots: usize, cancel: tokio_util::sync::CancellationToken) -> image::Ctx {
@@ -116,9 +166,9 @@ impl Engine {
             lossy_docs: options.lossy_docs,
             threads: if slots > 1 { 1 } else { 0 },
             timeout: std::time::Duration::from_secs(900),
-            gate: image::tools::Gate::new(cancel, Some(self.paused.subscribe())),
+            gate: Gate::new(cancel, Some(self.paused.subscribe())),
             max: max_parts(options),
-            slots: (slots > 1).then(|| image::tools::Slots::new(slots)),
+            slots: (slots > 1).then(|| crate::budget::Slots::new(slots)),
             budget: Arc::clone(&self.budget),
             progress: None,
         }
@@ -126,40 +176,35 @@ impl Engine {
 
     /// A big GIF whose video wasn't smaller: optimize it as a GIF instead (from a video
     /// worker, so it counts as that worker's file).
-    pub(super) async fn gif_as_image(self: &Arc<Self>, worker_id: u32, input: &Path, display: &str) -> super::Outcome {
+    pub(super) async fn gif_as_image(
+        self: &Arc<Self>,
+        worker_id: u32,
+        input: &Path,
+        display: &str,
+        release: tokio_util::sync::CancellationToken,
+    ) -> super::Outcome {
         // The job's release token: a Pause ends the optimizer (and frees its memory) like any
         // CPU job, instead of leaving it suspended.
-        let release = self.release_token();
-        let (ctx, disposal, lossy, strip, mut opts) = {
+        let (ctx, disposal, lossy, strip, base_opts) = {
             let inner = self.lock();
             (
                 Arc::new(self.image_ctx(&inner.options, 2, release)),
                 inner.disposal_for(input),
                 inner.images_lossy(),
                 inner.options.strip,
-                inner.job_opts(),
+                inner.base_job_opts(),
             )
         };
-        // As in `run_image_worker`: the new version's content is noted durably before the
-        // original is set aside, and a file another job holds is left alone.
-        let engine = Arc::clone(self);
-        opts.busy = Some(Arc::new(move |p: &Path| engine.lock().queue.is_in_progress(p)));
-        let (engine, refused) = (Arc::clone(self), Arc::clone(&opts.lossless_only));
-        opts.note = Some(Arc::new(move |p: &Path| {
-            // The floor of the file written (a WAV made into FLAC takes FLAC's).
-            let target = engine.lock().target_for(p);
-            engine.note_content_now(p, history::Pass::image(lossy && !refused.load(Ordering::Relaxed), strip, target))
-        }));
-        let engine = Arc::clone(self);
-        opts.warn = Some(Arc::new(move |line: String| engine.log(line)));
+        let opts = self.job_opts_for(base_opts, strip);
         self.reset_worker(worker_id, display, "optimizing as GIF");
         self.send_state(false);
-        let p = input.to_path_buf();
-        let lossless_only = Arc::clone(&opts.lossless_only);
+        let (p, journal, runner) = (input.to_path_buf(), Arc::clone(&self.journal), Arc::clone(&self.cpu_runner));
         // Video worker ids are 1-4; image-temp names use a separate range.
-        let result = self.blocking(move || process_image(&ctx, &p, worker_id + 100, &disposal, &opts)).await;
+        let run = self
+            .blocking(move || process_image(&ctx, &*runner, &p, worker_id + 100, &disposal, &opts, &journal))
+            .await;
         self.lock().workers.remove(&worker_id);
-        let outcome = match &result {
+        let outcome = match &run.result {
             ImageResult::Stopped => super::Outcome::Stopped,
             ImageResult::Failed(_) | ImageResult::ToolUnavailable(_) => super::Outcome::Failed,
             ImageResult::Smaller { before, after, .. } => {
@@ -180,13 +225,13 @@ impl Engine {
         }
         // Its new content (or the kept GIF's) went through the video attempt as well: moved
         // or renamed later, it is recognised as done for video too, not encoded again.
-        let tried_as_video = match &result {
+        let tried_as_video = match &run.result {
             ImageResult::Smaller { content, .. } | ImageResult::Kept { content, .. } => *content,
             _ => None,
         };
         // Stopped by a Pause: `finish_image` puts it back in the CPU queue, so the GIF pass
         // runs again on Resume (the video attempt is not redone: see `gif_fallback`).
-        self.finish_image(input, lossy && !lossless_only.load(Ordering::Relaxed), None, result);
+        self.finish_image(input, lossy && !run.lossless_only, None, run.result);
         if let Some((hash, size)) = tried_as_video {
             self.lock().history.add_content(hash, size, history::Pass::Video);
             self.schedule_history_save();
@@ -250,7 +295,7 @@ impl Engine {
                         inner.cpu_started.insert(path.clone(), std::time::Instant::now());
                         self.budget.record_cpu_admission();
                         let disposal = inner.disposal_for(&path);
-                        Some((path.clone(), stage, heavy, announce, inner.lossy_for(&path), disposal, inner.job_opts()))
+                        Some((path.clone(), stage, heavy, announce, inner.lossy_for(&path), inner.options.strip, disposal, inner.base_job_opts()))
                     }
                     CpuClaim::Wait => None,
                     // Leaving in the same lock as the empty check: files added later start
@@ -261,39 +306,26 @@ impl Engine {
                     }
                 }
             };
-            let Some((path, stage, heavy, announce, lossy, disposal, mut opts)) = claimed else {
+            let Some((path, stage, heavy, announce, lossy, strip, disposal, base_opts)) = claimed else {
                 tokio::select! {
                     () = tokio::time::sleep(Duration::from_millis(300)) => {}
                     () = cancel.cancelled() => {}
                 }
                 continue;
             };
-            let engine = Arc::clone(&self);
-            opts.busy = Some(Arc::new(move |p: &Path| engine.lock().queue.is_in_progress(p)));
-            let engine = Arc::clone(&self);
-            // The mode as the file was really done: a big picture may get the lossless pass
-            // only (decided inside process_image), and must then be noted as lossless.
-            // Its floor is the written file's (a WAV made into FLAC takes FLAC's).
-            let (strip, refused) = (self.lock().options.strip, Arc::clone(&opts.lossless_only));
-            opts.note = Some(Arc::new(move |p: &Path| {
-                let target = engine.lock().target_for(p);
-                engine.note_content_now(p, history::Pass::image(lossy && !refused.load(Ordering::Relaxed), strip, target))
-            }));
-            let engine = Arc::clone(&self);
-            opts.warn = Some(Arc::new(move |line: String| engine.log(line)));
+            let opts = self.job_opts_for(base_opts, strip);
             if let Some(line) = announce {
                 self.log(line);
             }
             self.send_state(false);
-            let progress = Arc::new(image::tools::Progress::default());
+            let progress = Arc::new(Progress::default());
             self.lock().cpu_progress.insert(path.clone(), Arc::clone(&progress));
-            let (cpu2, p2) = (Arc::clone(&cpu), path.clone());
-            let lossless_only = Arc::clone(&opts.lossless_only);
+            let (cpu2, p2, journal, runner) = (Arc::clone(&cpu), path.clone(), Arc::clone(&self.journal), Arc::clone(&self.cpu_runner));
             let job_cancel = self.lock().release.clone();
-            let result = self
+            let run = self
                 .blocking(move || {
                     let base = cpu2.for_file(&p2);
-                    let gate = image::tools::Gate {
+                    let gate = Gate {
                         cancel: job_cancel,
                         progress: Some(Arc::clone(&progress)),
                         short_of_memory: Arc::default(),
@@ -302,16 +334,16 @@ impl Engine {
                     let ctx2 = &image::Ctx { progress: Some(progress), gate, ..base.clone() };
                     // A slot is free unless a big job borrowed it: then wait for it back.
                     if ctx2.slots.as_ref().is_some_and(|s| !s.acquire(&ctx2.gate)) {
-                        return ImageResult::Stopped;
+                        return CpuRunOutcome { result: ImageResult::Stopped, lossless_only: false };
                     }
-                    let mut r = isolated(|| process_image(ctx2, &p2, worker_id, &disposal, &opts));
+                    let mut r = isolated(|| process_image(ctx2, &*runner, &p2, worker_id, &disposal, &opts, &journal));
                     // Out of memory: wait for memory and try the file again (twice at most).
                     for _ in 0..2 {
-                        if !matches!(r, ImageResult::OutOfMemory) || !ctx2.budget.wait_for_job_memory(&ctx2.gate) {
+                        if !matches!(r.result, ImageResult::OutOfMemory) || !ctx2.budget.wait_for_job_memory(&ctx2.gate) {
                             break;
                         }
                         ctx2.gate.short_of_memory.store(false, std::sync::atomic::Ordering::Relaxed);
-                        r = isolated(|| process_image(ctx2, &p2, worker_id, &disposal, &opts));
+                        r = isolated(|| process_image(ctx2, &*runner, &p2, worker_id, &disposal, &opts, &journal));
                     }
                     if let Some(s) = &ctx2.slots {
                         s.release(1);
@@ -319,7 +351,7 @@ impl Engine {
                     r
                 })
                 .await;
-            self.finish_image(&path, lossy && !lossless_only.load(Ordering::Relaxed), Some((stage, heavy)), result);
+            self.finish_image(&path, lossy && !run.lossless_only, Some((stage, heavy)), run.result);
         }
     }
 
@@ -338,7 +370,7 @@ impl Engine {
         };
         let mut remembered = false;
         let (mut log, mut extra) = (None, None);
-        let tag = match image::kind_of(path).map(image::Kind::stage) {
+        let tag = match Kind::of(path).map(Kind::stage) {
             Some(0) => "[Audio]",
             Some(1) => "[Documents]",
             _ => "[Images]",
@@ -348,14 +380,14 @@ impl Engine {
             inner.queue.finish_cpu(path, claimed);
             inner.cpu_started.remove(path);
             let display = inner.queue.display_name(path);
-            let kind = image::kind_of(path).unwrap_or(image::Kind::Png);
+            let kind = Kind::of(path).unwrap_or(Kind::Png);
             if !matches!(result, ImageResult::Stopped | ImageResult::ToolUnavailable(_)) {
                 inner.run.tools_failing[kind.index()] = 0;
             }
             if !matches!(result, ImageResult::Stopped) {
                 inner.run.completed += 1;
                 inner.run.images_done += 1;
-                let stage = image::kind_of(path).map_or(2, image::Kind::stage);
+                let stage = Kind::of(path).map_or(2, Kind::stage);
                 inner.run.stage_done[stage] += 1;
             }
             inner.cpu_progress.remove(path);
@@ -493,9 +525,11 @@ use crate::budget::LOSSY_BYTES_PER_PIXEL;
 /// Runs one CPU job so that a panic in it (a bug, a malformed file nobody foresaw) fails that
 /// file only, not remembered: the worker, its CPU slot and the counters carry on as for any
 /// failure.
-fn isolated(job: impl FnOnce() -> ImageResult) -> ImageResult {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
-        .unwrap_or_else(|payload| ImageResult::Failed(format!("internal error: {}", panic_text(payload.as_ref()))))
+fn isolated(job: impl FnOnce() -> CpuRunOutcome) -> CpuRunOutcome {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|payload| CpuRunOutcome {
+        result: ImageResult::Failed(format!("internal error: {}", panic_text(payload.as_ref()))),
+        lossless_only: false,
+    })
 }
 
 /// A panic's message.
@@ -553,16 +587,65 @@ pub(super) struct JobOpts {
     /// Whether another worker is processing a file now (a duplicate must not be replaced or
     /// removed under it).
     pub busy: Option<BusyCheck>,
-    /// Records a new version's content in the history before it replaces an original.
+    /// Records a new version's content in the history before it replaces an original
+    /// (`(written_path, actual_lossy)`).
     pub note: Option<NoteContent>,
     /// Logs a problem that doesn't change the result (dates that could not be restored).
     pub warn: Option<Arc<dyn Fn(String) + Send + Sync>>,
-    /// Set when the file got the lossless pass only (a lossy search too big for the free
-    /// memory): it is remembered as done losslessly, so a later run can try the lossy pass.
-    pub lossless_only: Arc<std::sync::atomic::AtomicBool>,
 }
 
-pub(super) type NoteContent = Arc<dyn Fn(&Path) -> std::io::Result<(ContentHash, u64)> + Send + Sync>;
+pub(super) type NoteContent = Arc<dyn Fn(&Path, bool) -> std::io::Result<(ContentHash, u64)> + Send + Sync>;
+
+/// Pure plan for one CPU job (format identity, rename target, lossy-tool availability,
+/// in-place eligibility, and temp work factor).
+#[derive(Debug, PartialEq, Eq)]
+struct CpuPlan {
+    named: Kind,
+    kind: Kind,
+    fix_to: Option<&'static str>,
+    no_lossy_tools: bool,
+    in_place: bool,
+    work_factor: u64,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_cpu_plan(
+    named: Kind,
+    sniffed: Option<Kind>,
+    ext: &str,
+    fix_ext: bool,
+    real_ext: Option<&'static str>,
+    path_len: usize,
+    is_ascii: bool,
+    has_lossy_part: bool,
+    supports_lossy: bool,
+) -> CpuPlan {
+    let pictures = [Kind::Png, Kind::Jpg, Kind::Gif];
+    let kind = if pictures.contains(&named) {
+        sniffed.filter(|k| pictures.contains(k)).unwrap_or(named)
+    } else {
+        named
+    };
+    let spec = kind.spec();
+    let fix_to = if fix_ext && named.spec().fix_ext_eligible {
+        real_ext.filter(|real| !image::ext_is(real, ext))
+    } else {
+        None
+    };
+    let no_lossy_tools = has_lossy_part && !supports_lossy;
+    let ascii_short = path_len < 248 && is_ascii;
+    let in_place = match spec.in_place {
+        crate::format::InPlace::ShortPath => path_len < 248,
+        crate::format::InPlace::MatchingAsciiShort => kind == named && ascii_short,
+        crate::format::InPlace::Never => false,
+    };
+    let work_factor = if spec.in_place == crate::format::InPlace::ShortPath && in_place {
+        2
+    } else {
+        spec.work_factor
+    };
+    CpuPlan { named, kind, fix_to, no_lossy_tools, in_place, work_factor }
+}
 
 /// Whether `existing` holds the same content as the original (`src`, its private copy):
 /// the same picture with the same metadata, the same decoded audio with the same tags and
@@ -578,7 +661,7 @@ fn same_content(ctx: &image::Ctx, kind: image::Kind, src: &Path, existing: &Path
             let want = crate::audio::audio_hash(ctx, src)?;
             Ok(want.is_some() && crate::audio::audio_hash(ctx, &copy)? == want && crate::audio::same_tags_and_art(ctx, src, &copy)?)
         }
-        "cbz" if kind == image::Kind::Cbr => crate::archive::same_as_folder(ctx, &work.join("x"), &copy, work),
+        "cbz" if kind == image::Kind::Cbr => crate::archive::same_as_cbr_work(ctx, work, &copy),
         _ if image::real_picture_ext(&copy).is_some() && image::real_picture_ext(src).is_some() => {
             Ok(image::same_metadata(ctx, src, &copy) && image::same_picture(ctx, src, &copy)?)
         }
@@ -590,40 +673,57 @@ fn same_content(ctx: &image::Ctx, kind: image::Kind, src: &Path, existing: &Path
 /// Conversions and extension fixes save under the new name; if that name is taken by a file
 /// with the same content, the smaller of the two is kept (the other and the original go
 /// as `disposal` says), else the new file gets a number ("a (2).png"). Blocking.
-pub(super) fn process_image(ctx: &image::Ctx, path: &Path, worker_id: u32, disposal: &system::Disposal, opts: &JobOpts) -> ImageResult {
-    system::panic_here_in_tests(path);
-    // Decided anew by each attempt (an attempt retried after waiting for memory may fit).
-    opts.lossless_only.store(false, Ordering::Relaxed);
+fn process_image(
+    ctx: &image::Ctx,
+    runner: &dyn CpuRunner,
+    path: &Path,
+    worker_id: u32,
+    disposal: &system::Disposal,
+    opts: &JobOpts,
+    journal: &super::replace::CommitJournal,
+) -> CpuRunOutcome {
+    let plain = |result| CpuRunOutcome { result, lossless_only: false };
     static NEXT_JOB: AtomicU64 = AtomicU64::new(0);
-    let Some(named) = image::kind_of(path) else {
-        return ImageResult::Skipped("not an image".into());
+    let Some(named) = Kind::of(path) else {
+        return plain(ImageResult::Skipped("not an image".into()));
     };
     let ext = args::ext_lower(path);
-    // A misnamed picture (a JPEG called .png) is optimized as what it is.
-    let pictures = [image::Kind::Png, image::Kind::Jpg, image::Kind::Gif];
-    let kind = if pictures.contains(&named) { image::sniff_picture(path).filter(|k| pictures.contains(k)).unwrap_or(named) } else { named };
-    let spec = kind.spec();
-    // ...and renamed to its real format if asked (also WebP and BMP: renamed, not optimized).
-    let fix_to = if opts.fix_ext && named.spec().fix_ext_eligible {
-        image::real_picture_ext(path).filter(|real| !image::ext_is(real, &ext))
+    let sniffed = matches!(named, Kind::Png | Kind::Jpg | Kind::Gif).then(|| image::sniff_picture(path)).flatten();
+    let probe_kind = if matches!(named, Kind::Png | Kind::Jpg | Kind::Gif) {
+        sniffed.filter(|k| matches!(k, Kind::Png | Kind::Jpg | Kind::Gif)).unwrap_or(named)
+    } else {
+        named
+    };
+    let real_ext = if opts.fix_ext && named.spec().fix_ext_eligible {
+        image::real_picture_ext(path)
     } else {
         None
     };
+    let plan = resolve_cpu_plan(
+        named,
+        sniffed,
+        &ext,
+        opts.fix_ext,
+        real_ext,
+        path.as_os_str().len(),
+        path.to_str().is_some_and(str::is_ascii),
+        image::has_lossy_part(ctx, probe_kind),
+        ctx.tools.supports_lossy(probe_kind),
+    );
+    let kind = plan.kind;
+    let spec = kind.spec();
     let Some(state) = file_state(path) else {
-        return ImageResult::Failed("could not read the file".into());
+        return plain(ImageResult::Failed("could not read the file".into()));
     };
     if system::hard_link_count(path).unwrap_or(1) > 1 {
-        return ImageResult::Skipped("it is a hard link (several names for one file)".into());
+        return plain(ImageResult::Skipped("it is a hard link (several names for one file)".into()));
     }
-    if let Some(tool) = image::missing_tool(ctx, kind) {
-        return ImageResult::ToolUnavailable(format!("{tool} is missing"));
+    if let Some(tool) = ctx.tools.missing_for(kind) {
+        return plain(ImageResult::ToolUnavailable(format!("{tool} is missing")));
     }
     // Most music has nothing to try: don't copy (to C:) or decode it.
     if kind.is_audio() && !crate::audio::worth_trying(ctx, kind, path) {
-        if ctx.gate.short_of_memory.load(std::sync::atomic::Ordering::Relaxed) {
-            return ImageResult::OutOfMemory;
-        }
-        return ImageResult::Kept { content: content_of(path), note: None };
+        return plain(ImageResult::Kept { content: content_of(path), note: None });
     }
     // PDF pictures keep the default floor: the picture setting's lower ones are for pictures
     // (a page must stay readable).
@@ -635,25 +735,17 @@ pub(super) fn process_image(ctx: &image::Ctx, path: &Path, worker_id: u32, dispo
         ctx
     };
     let pictured = spec.is_standalone_picture;
-    // Without its tools the lossy part can't run: lossless only, noted as lossless (said once
-    // at the start of the batch, in the tools line).
-    let no_lossy_tools = image::has_lossy_part(ctx, kind) && !image::lossy_tools_present(ctx, kind);
-    let lossy_need = if ctx.lossy && pictured && !no_lossy_tools {
+    let lossy_need = if ctx.lossy && pictured && !plan.no_lossy_tools {
         image::pixel_count(path).map_or(0, |px| px.saturating_mul(LOSSY_BYTES_PER_PIXEL))
     } else {
         0
     };
+    // Without its tools the lossy part can't run: lossless only, noted as lossless (said once
+    // at the start of the batch, in the tools line).
     let lossless_ctx;
-    let forced_lossless = system::lossless_only_in_tests(path);
-    let ctx = if ctx.lossy && (forced_lossless || no_lossy_tools) {
-        opts.lossless_only.store(true, Ordering::Relaxed);
-        if let Some(warn) = opts.warn.as_ref().filter(|_| forced_lossless) {
-            warn(format!(
-                "{}: its visually lossless pass needs about {:.0} GB of free memory; lossless only this time",
-                path.display(),
-                lossy_need as f64 / 1_073_741_824.0
-            ));
-        }
+    let mut forced_lossless = false;
+    let ctx = if ctx.lossy && plan.no_lossy_tools {
+        forced_lossless = true;
         lossless_ctx = image::Ctx { lossy: false, ..ctx.clone() };
         &lossless_ctx
     } else {
@@ -672,56 +764,47 @@ pub(super) fn process_image(ctx: &image::Ctx, path: &Path, worker_id: u32, dispo
     // Pictures carrying trailing data (motion photo, Ultra HDR, MPO, appended archive) are
     // skipped before creating a temp folder or copying the file to C:.
     if spec.has_trailing_guard && image::has_data_after_end(kind, path) {
-        return ImageResult::Kept {
+        return plain(ImageResult::Kept {
             content: content_of(path),
             note: Some("it has data after the end of the picture (a motion photo, second picture or gain map): kept as it is".into()),
-        };
+        });
     }
     let job = NEXT_JOB.fetch_add(1, Ordering::Relaxed);
-    // FLAC, MP3, Ogg, Opus, and short ASCII pictures with matching extension are read directly
-    // where they are (nothing writes to `src`), saving millions of redundant temp copies on C:.
-    let ascii_short = path.as_os_str().len() < 248 && path.to_str().is_some_and(str::is_ascii);
-    let in_place = match spec.in_place {
-        crate::format::InPlace::ShortPath => path.as_os_str().len() < 248,
-        crate::format::InPlace::MatchingAsciiShort => kind == named && ascii_short,
-        crate::format::InPlace::Never => false,
-    };
-    let factor = if spec.in_place == crate::format::InPlace::ShortPath && in_place { 2 } else { spec.work_factor };
-    let workdir = match ctx.budget.create_work_dir(path, state.0, factor, &opts.temp, &format!("mediaopti-img-{}-{job}", std::process::id())) {
+    let workdir = match ctx.budget.create_work_dir(path, state.0, plan.work_factor, &opts.temp, &format!("mediaopti-img-{}-{job}", std::process::id())) {
         Ok(w) => w,
-        Err(why) => return ImageResult::Skipped(why),
+        Err(why) => return plain(ImageResult::Skipped(why)),
     };
     let work = workdir.path.clone();
     // Otherwise a copy with an ASCII name: some tools can't open Unicode paths. A misnamed
     // picture's copy gets its real extension (tools pick the format from it).
-    let src = if in_place {
+    let src = if plan.in_place {
         path.to_path_buf()
     } else {
-        let copy = work.join(format!("orig.{}", if kind == named { ext.as_str() } else { image::ext_of(kind) }));
+        let copy = work.join(format!("orig.{}", if kind == plan.named { ext.as_str() } else { kind.spec().canonical_ext }));
         if let Err(err) = std::fs::copy(path, &copy) {
-            return ImageResult::Failed(format!("could not copy it to the temp folder: {err}"));
+            return plain(ImageResult::Failed(format!("could not copy it to the temp folder: {err}")));
         }
         copy
     };
     let before = state.0;
 
-    let optimized = image::optimize(ctx, kind, &src, &work);
+    let optimized = runner.optimize(ctx, kind, path, &src, &work);
     if matches!(optimized, Err(RunError::Cancelled)) {
-        return ImageResult::Stopped;
+        return plain(ImageResult::Stopped);
     }
     if ctx.gate.short_of_memory.load(std::sync::atomic::Ordering::Relaxed) {
-        return ImageResult::OutOfMemory;
+        return plain(ImageResult::OutOfMemory);
     }
     let result = match optimized {
         Ok(r) => r,
-        Err(RunError::Cancelled) => return ImageResult::Stopped,
+        Err(RunError::Cancelled) => return plain(ImageResult::Stopped),
         // The file itself couldn't be processed (a tool failed on it): remembered, like a
         // video whose encode failed, so it isn't retried on every run.
-        Err(RunError::Failed(err)) => return ImageResult::Broken(err),
-        Err(RunError::Unavailable(err)) => return ImageResult::ToolUnavailable(err),
+        Err(RunError::Failed(err)) => return plain(ImageResult::Broken(err)),
+        Err(RunError::Unavailable(err)) => return plain(ImageResult::ToolUnavailable(err)),
     };
+    let lossless_only = forced_lossless || result.lossless_only;
     if result.lossless_only {
-        opts.lossless_only.store(true, Ordering::Relaxed);
         if let Some(warn) = &opts.warn {
             warn(format!(
                 "{}: its visually lossless pass needs about {:.0} GB of free memory; lossless only this time",
@@ -730,22 +813,29 @@ pub(super) fn process_image(ctx: &image::Ctx, path: &Path, worker_id: u32, dispo
             ));
         }
     }
-    // At least 0.5% smaller. Audio also counts 64 KiB: cover art is a small part of a
-    // song, but its saving is lossless and verified, and adds up over a music library.
-    let min_gain = if kind.is_audio() { (before / 200).min(crate::audio::MIN_GAIN) } else { before / 200 };
-    let smaller = result.best.as_ref().map(|b| (b.clone(), std::fs::metadata(b).map_or(before, |m| m.len()))).filter(|(_, after)| before.saturating_sub(*after) >= min_gain.max(1));
+    let smaller = result
+        .best
+        .as_ref()
+        .map(|b| (b.clone(), std::fs::metadata(b).map_or(before, |m| m.len())))
+        .filter(|(_, after)| {
+            if kind.is_audio() {
+                crate::audio::worth_keeping(before, *after)
+            } else {
+                before.saturating_sub(*after) >= (before / 200).max(1)
+            }
+        });
     // The new name: a conversion's (only when it is smaller), or the real format's.
     let new_ext = match (&smaller, result.new_ext) {
         (Some(_), Some(e)) => Some(e),
         (_, Some(_)) => None, // a conversion that isn't smaller isn't made
-        (_, None) => fix_to,
+        (_, None) => plan.fix_to,
     };
     if smaller.is_none() && new_ext.is_none() {
         // A cut-off picture is "kept" too, but not because it is already optimal.
         let note = result.note.or_else(|| {
             image::looks_cut_off(kind, path).then(|| "it looks cut off (damaged: its data ends early); left as it is".to_string())
         });
-        return ImageResult::Kept { content: content_of(path), note };
+        return CpuRunOutcome { result: ImageResult::Kept { content: content_of(path), note }, lossless_only };
     }
     let desired_target = new_ext.map_or_else(|| path.to_path_buf(), |e| path.with_extension(e));
     let noted = std::sync::Mutex::new(None::<(ContentHash, u64)>);
@@ -755,12 +845,13 @@ pub(super) fn process_image(ctx: &image::Ctx, path: &Path, worker_id: u32, dispo
             w(line);
         }
     };
+    let actual_lossy = ctx.lossy && !lossless_only;
     let candidate = smaller.as_ref().map(|(best, after)| super::replace::Candidate::WorkFile {
         path: best.as_path(),
         size: *after,
         worker_id,
     });
-    let outcome = match super::replace::commit_candidate(
+    let outcome = match journal.commit_candidate(
         path,
         &desired_target,
         Some(state),
@@ -769,19 +860,19 @@ pub(super) fn process_image(ctx: &image::Ctx, path: &Path, worker_id: u32, dispo
         disposal,
         &busy_check,
         |existing| same_content(ctx, kind, &src, existing, &work),
-        &|p| note(opts, p, &noted),
+        &|p| note(opts, p, actual_lossy, &noted),
         &warn_fn,
     ) {
         Ok(o) => o,
-        Err(RunError::Cancelled) => return ImageResult::Stopped,
-        Err(RunError::Failed(e)) => return ImageResult::Failed(e),
-        Err(RunError::Unavailable(e)) => return ImageResult::ToolUnavailable(e),
+        Err(RunError::Cancelled) => return CpuRunOutcome { result: ImageResult::Stopped, lossless_only },
+        Err(RunError::Failed(e)) => return CpuRunOutcome { result: ImageResult::Failed(e), lossless_only },
+        Err(RunError::Unavailable(e)) => return CpuRunOutcome { result: ImageResult::ToolUnavailable(e), lossless_only },
     };
     let noted_content = noted.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
-    match outcome {
+    let img_res = match outcome {
         super::replace::CommitOutcome::Replaced { target, renamed, size } => {
-            let lossy = result.steps.iter().any(|s| s.contains('='));
-            let score = image::lowest_score(&result.steps).filter(|_| lossy);
+            let score = result.lossy_score;
+            let lossy = score.is_some();
             let content = noted_content.or_else(|| content_of(&target));
             ImageResult::Smaller { before, after: size, lossy, score, content, renamed: renamed.then_some(target) }
         }
@@ -817,12 +908,25 @@ pub(super) fn process_image(ctx: &image::Ctx, path: &Path, worker_id: u32, dispo
             ImageResult::Kept { content: content_of(path), note: Some("no free name for the converted file".into()) }
         }
         super::replace::CommitOutcome::Failed(err) => ImageResult::Failed(err),
+    };
+    CpuRunOutcome { result: img_res, lossless_only }
+}
+
+fn dispatch_optimize(ctx: &image::Ctx, kind: Kind, src: &Path, work: &Path) -> Result<image::Optimized, RunError> {
+    if kind.is_audio() {
+        crate::audio::optimize(ctx, kind, src, work)
+    } else if kind == Kind::Pdf {
+        crate::pdf::optimize(ctx, src, work)
+    } else if kind.is_archive() {
+        crate::archive::optimize(ctx, kind, src, work)
+    } else {
+        image::optimize(ctx, kind, src, work)
     }
 }
 
-fn note(opts: &JobOpts, file: &Path, out: &std::sync::Mutex<Option<(ContentHash, u64)>>) -> std::io::Result<()> {
+fn note(opts: &JobOpts, file: &Path, actual_lossy: bool, out: &std::sync::Mutex<Option<(ContentHash, u64)>>) -> std::io::Result<()> {
     if let Some(n) = &opts.note {
-        *out.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(n(file)?);
+        *out.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(n(file, actual_lossy)?);
     }
     Ok(())
 }
@@ -830,6 +934,10 @@ fn note(opts: &JobOpts, file: &Path, out: &std::sync::Mutex<Option<(ContentHash,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::args::{Conversions, ImageMode, Options, Originals};
+    use crate::engine::ffmpeg::{FfmpegAdapter};
+    use crate::engine::{StateDto, Ui};
+    use std::sync::Mutex;
 
     #[test]
     fn format_size_scales_down_to_bytes() {
@@ -841,5 +949,159 @@ mod tests {
         assert_eq!(format_size(1024 * 1024 - 1), "1023 KB");
         assert_eq!(format_size(1024 * 1024), "1.0 MB");
         assert_eq!(format_size(1024 * 1024 * 1024), "1.0 GB");
+    }
+
+    #[test]
+    fn resolve_cpu_plan_covers_sniff_fix_ext_in_place_and_lossy_tools() {
+        // Misnamed PNG -> JPEG: not eligible for short-path in-place, fix_to jpeg.
+        let p = resolve_cpu_plan(Kind::Png, Some(Kind::Jpg), "png", true, Some("jpeg"), 40, true, true, true);
+        assert_eq!(p.kind, Kind::Jpg);
+        assert_eq!(p.fix_to, Some("jpeg"));
+        assert!(!p.in_place);
+        assert!(!p.no_lossy_tools);
+
+        // Matching short ASCII PNG: runs in-place, factor unchanged.
+        let p2 = resolve_cpu_plan(Kind::Png, Some(Kind::Png), "png", true, Some("png"), 50, true, true, false);
+        assert!(p2.in_place);
+        assert_eq!(p2.fix_to, None);
+        assert!(p2.no_lossy_tools);
+
+        // FLAC short path runs in-place with reduced work_factor = 2.
+        let flac = resolve_cpu_plan(Kind::Flac, None, "flac", false, None, 100, true, false, true);
+        assert!(flac.in_place);
+        assert_eq!(flac.work_factor, 2);
+        let flac_long = resolve_cpu_plan(Kind::Flac, None, "flac", false, None, 260, true, false, true);
+        assert!(!flac_long.in_place);
+        assert_eq!(flac_long.work_factor, Kind::Flac.spec().work_factor);
+    }
+
+    type CpuHandler = Box<dyn Fn(&image::Ctx, Kind, &Path, &Path, &Path) -> Result<image::Optimized, RunError> + Send + Sync>;
+
+    struct ScriptedCpuRunner {
+        handler: CpuHandler,
+    }
+
+    impl CpuRunner for ScriptedCpuRunner {
+        fn optimize(&self, ctx: &image::Ctx, kind: Kind, original: &Path, src: &Path, work: &Path) -> Result<image::Optimized, RunError> {
+            (self.handler)(ctx, kind, original, src, work)
+        }
+    }
+
+    #[derive(Default)]
+    struct RecUi(Mutex<Vec<String>>);
+    impl Ui for RecUi {
+        fn log(&self, m: String) {
+            self.0.lock().unwrap().push(m);
+        }
+        fn state(&self, _: &StateDto) {}
+    }
+
+    fn run_cpu_scripted(
+        rt: &tokio::runtime::Runtime,
+        name: &str,
+        files: &[(&str, &[u8])],
+        options: Options,
+        runner: Arc<dyn CpuRunner>,
+    ) -> (Arc<Engine>, Vec<String>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("mo-cpu-scripted-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let media = dir.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        for (fname, data) in files {
+            std::fs::write(media.join(fname), data).unwrap();
+        }
+        let rec = Arc::new(RecUi::default());
+        struct Fwd(Arc<RecUi>);
+        impl Ui for Fwd {
+            fn log(&self, m: String) {
+                self.0.log(m);
+            }
+            fn state(&self, s: &StateDto) {
+                self.0.state(s);
+            }
+        }
+        let engine = Engine::new_with_runners(
+            Box::new(Fwd(Arc::clone(&rec))),
+            &dir.join("data"),
+            PathBuf::from("ffmpeg.exe"),
+            rt.handle().clone(),
+            Arc::new(FfmpegAdapter),
+            runner,
+        );
+        rt.block_on(async {
+            engine.apply_options(options.clone());
+            engine.load_dir(media.clone()).await;
+            engine.clone().run_batch(options).await;
+        });
+        let logs = rec.0.lock().unwrap().clone();
+        (engine, logs, dir)
+    }
+
+    #[test]
+    fn lossless_only_and_panic_and_outcomes_work_via_cpu_runner() {
+        let opts = Options {
+            encoder: "libx264".into(),
+            concurrency: 2,
+            originals: Originals::Delete,
+            images: ImageMode::Lossy,
+            videos: false,
+            docs: false,
+            audio: ImageMode::Off,
+            convert: Conversions::ALL,
+            ..Options::default()
+        };
+        let runner = Arc::new(ScriptedCpuRunner {
+            handler: Box::new(|_ctx, _kind, orig, _src, work| {
+                let name = orig.file_name().unwrap().to_string_lossy();
+                if name == "panic.png" {
+                    panic!("boom");
+                }
+                if name == "broken.png" {
+                    return Err(RunError::Failed("bad stream".into()));
+                }
+                let out = work.join("out.png");
+                if name == "lossless.png" {
+                    std::fs::write(&out, vec![b'L'; 1000]).unwrap();
+                    let mut r = image::Optimized::found(Some(out), vec!["oxipng".into()]);
+                    r.lossless_only = true;
+                    return Ok(r);
+                }
+                if name == "convert.bmp" {
+                    std::fs::write(&out, vec![b'C'; 500]).unwrap();
+                    let mut r = image::Optimized::found(Some(out), vec!["oxipng".into()]);
+                    r.new_ext = Some("png");
+                    return Ok(r);
+                }
+                Ok(image::Optimized::nothing())
+            }),
+        });
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (p_lossless, p_panic, p_broken, p_kept, p_conv) =
+            (vec![b'L'; 4000], vec![b'P'; 4000], vec![b'B'; 4000], vec![b'K'; 4000], vec![b'M'; 4000]);
+        let (engine, logs, dir) = run_cpu_scripted(
+            &rt,
+            "outcomes",
+            &[
+                ("lossless.png", &p_lossless),
+                ("panic.png", &p_panic),
+                ("broken.png", &p_broken),
+                ("kept.png", &p_kept),
+                ("convert.bmp", &p_conv),
+            ],
+            opts,
+            runner,
+        );
+        let text = logs.join("\n");
+        let s = engine.snapshot();
+        assert_eq!((s.compressed_this_run, s.kept_this_run, s.failed_this_run), (2, 1, 2), "{text}");
+        assert!(text.contains("lossless only this time"), "{text}");
+        assert!(text.contains("internal error: boom"), "{text}");
+        assert!(dir.join("media").join("convert.png").exists() && !dir.join("media").join("convert.bmp").exists());
+
+        // Re-scanning under lossy mode still queues panic.png (not remembered) AND lossless.png (remembered lossless only),
+        // while broken.png, kept.png, and convert.png are skipped from history.
+        rt.block_on(engine.load_dir(dir.join("media")));
+        assert_eq!(engine.snapshot().pending_files, 2, "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
