@@ -106,6 +106,14 @@ impl Inner {
 /// Coarse seam isolating CPU tool execution (images, audio, PDFs, archives) from
 /// queueing, memory admission, and commit-journal orchestration.
 pub(crate) trait CpuRunner: Send + Sync {
+    fn missing_for(&self, tools: &crate::tools::Tools, kind: Kind) -> Option<&'static str> {
+        tools.missing_for(kind)
+    }
+
+    fn supports_lossy(&self, tools: &crate::tools::Tools, kind: Kind) -> bool {
+        tools.supports_lossy(kind)
+    }
+
     fn optimize(
         &self,
         ctx: &image::Ctx,
@@ -708,7 +716,7 @@ fn process_image(
         path.as_os_str().len(),
         path.to_str().is_some_and(str::is_ascii),
         image::has_lossy_part(ctx, probe_kind),
-        ctx.tools.supports_lossy(probe_kind),
+        runner.supports_lossy(&ctx.tools, probe_kind),
     );
     let kind = plan.kind;
     let spec = kind.spec();
@@ -718,7 +726,7 @@ fn process_image(
     if system::hard_link_count(path).unwrap_or(1) > 1 {
         return plain(ImageResult::Skipped("it is a hard link (several names for one file)".into()));
     }
-    if let Some(tool) = ctx.tools.missing_for(kind) {
+    if let Some(tool) = runner.missing_for(&ctx.tools, kind) {
         return plain(ImageResult::ToolUnavailable(format!("{tool} is missing")));
     }
     // Most music has nothing to try: don't copy (to C:) or decode it.
@@ -982,6 +990,14 @@ mod tests {
     }
 
     impl CpuRunner for ScriptedCpuRunner {
+        fn missing_for(&self, _tools: &crate::tools::Tools, _kind: Kind) -> Option<&'static str> {
+            None
+        }
+
+        fn supports_lossy(&self, _tools: &crate::tools::Tools, _kind: Kind) -> bool {
+            true
+        }
+
         fn optimize(&self, ctx: &image::Ctx, kind: Kind, original: &Path, src: &Path, work: &Path) -> Result<image::Optimized, RunError> {
             (self.handler)(ctx, kind, original, src, work)
         }
