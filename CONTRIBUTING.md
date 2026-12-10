@@ -37,6 +37,16 @@ set `MEDIAOPTI_REQUIRE_TOOLS=1` to make any skip fail (as `scripts/release.ps1` 
 Clippy, `cargo audit`, and the non-GPU tests on every push, and rejects text files containing
 control characters.
 
+`clippy.toml` disallows calls that can lose a user's file or upset the GPU when made from the
+wrong place: bare process spawns (tools go through `tools::run`, ffmpeg through
+`engine::ffmpeg`), `Child::kill` (an NVENC encode is asked to quit, never killed),
+`fs::remove_file`, `remove_dir_all`, `rename` and `copy` (user files change only through
+`engine::replace` and fresh temp names), and system message boxes. A site that needs one says
+why with `#[expect(clippy::disallowed_methods, reason = "...")]` at the narrowest scope; tests
+are exempt. `src/architecture.rs` checks the rest: temp names follow the
+`<stem>.mediaopti.w<n>` / `.i<n>` format the cleanup recognises, and every exception carries a
+reason.
+
 The end-to-end tests live in `src/engine_tests/`, grouped by area:
 
 | File | Covers |

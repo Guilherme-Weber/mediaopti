@@ -258,6 +258,7 @@ struct ZipEntryExpect {
 /// Plain `.zip` archive: recompressed losslessly at maximum Deflate effort (`ect -9 -zip`).
 /// Every entry's raw name, order, uncompressed size and CRC-32 are verified by decompressing
 /// the whole result before it can replace the original.
+#[expect(clippy::disallowed_methods, reason = "copies the source into the job's own work folder")]
 fn recompress_zip(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
     let Some(ect) = ctx.tools.get("ect") else {
         return Ok(Optimized::skipped("ect is missing"));

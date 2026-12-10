@@ -424,6 +424,7 @@ pub(crate) struct EmbeddedOptimized {
 
 /// Optimizes an embedded picture (`data` of `kind`) inside `work`, returning the result only
 /// if it verified strictly smaller than `data.len()`. Cleans `work` when done.
+#[expect(clippy::disallowed_methods, reason = "removes or copies only inside the job's own work folder")]
 pub(crate) fn optimize_embedded(ctx: &Ctx, kind: Kind, data: &[u8], work: &Path) -> Result<Option<EmbeddedOptimized>, RunError> {
     let file = work.join(format!("in.{}", kind.spec().canonical_ext));
     if std::fs::create_dir_all(work).and_then(|()| std::fs::write(&file, data)).is_err() {
@@ -538,6 +539,7 @@ impl<'a> Chain<'a> {
     }
 
     /// Runs a tool that edits its file in place on a copy of the current best.
+    #[expect(clippy::disallowed_methods, reason = "removes or copies only inside the job's own work folder")]
     fn inplace(
         &mut self,
         label: &str,
@@ -574,6 +576,7 @@ impl<'a> Chain<'a> {
         self.offer(label, &out, ok, check, repair)
     }
 
+    #[expect(clippy::disallowed_methods, reason = "removes or copies only inside the job's own work folder")]
     fn offer(
         &mut self,
         label: &str,
@@ -924,6 +927,7 @@ pub(crate) fn ssim_score(ctx: &Ctx, a: &Path, b: &Path) -> Result<Option<f64>, R
 
 /// [`ssim_score`] that caches the normalized RGBA reference PNG across a binary search when
 /// `ref_cache` is given, and always removes temporary comparison copies.
+#[expect(clippy::disallowed_methods, reason = "removes or copies only inside the job's own work folder")]
 fn ssim_score_cached(
     ctx: &Ctx,
     a: &Path,
@@ -984,6 +988,7 @@ pub(crate) type Encoder<'e> = Box<dyn FnMut(u32) -> Result<Option<PathBuf>, RunE
 /// parallel methods, biases the next split slightly lower when the probe has large quality
 /// headroom (`>= +10`), and deletes every losing candidate file immediately to keep temp disk
 /// usage minimal.
+#[expect(clippy::disallowed_methods, reason = "removes or copies only inside the job's own work folder")]
 fn quality_search(
     ctx: &Ctx,
     reference: &Path,
@@ -1054,6 +1059,7 @@ fn quality_search(
     Ok(best.map(|(p, _, q)| (p, q)))
 }
 
+#[expect(clippy::disallowed_methods, reason = "removes or copies only inside the job's own work folder")]
 fn keep_smaller<T>(best: &mut Option<T>, cand: T, size_of: impl Fn(&T) -> u64, path_of: impl FnOnce(T) -> PathBuf) {
     if best.as_ref().is_none_or(|b| size_of(&cand) < size_of(b)) {
         if let Some(old) = best.replace(cand) {
@@ -1073,6 +1079,7 @@ pub(crate) fn scored_label(label: &str, score: f64) -> String {
 /// Tries each method, each limited by the best result so far. `base_promised` is true when
 /// the caller already promised this picture's single-search memory (e.g. a [`LossyTurn`]),
 /// so extra parallel methods don't double-count it.
+#[expect(clippy::disallowed_methods, reason = "removes or copies only inside the job's own work folder")]
 pub(crate) fn search_methods(
     ctx: &Ctx,
     reference: &Path,
@@ -1149,6 +1156,7 @@ fn methods_at_once(ctx: &Ctx, reference: &Path, n: usize, base_promised: bool) -
     ctx.budget.parallel_methods(pixels, max_k, base_promised)
 }
 
+#[expect(clippy::disallowed_methods, reason = "removes or copies only inside the job's own work folder")]
 fn lossy_png(
     ctx: &Ctx,
     work: &Path,
@@ -1227,6 +1235,7 @@ fn jpeg_lossy_eligible(ctx: &Ctx, src: &Path, ver: &Verifier) -> bool {
     ctx.max.jpg_low_q || low_floor || !jpeg::quality(src).is_some_and(|q| q < 90.0)
 }
 
+#[expect(clippy::disallowed_methods, reason = "removes or copies only inside the job's own work folder")]
 fn lossy_jpeg(
     ctx: &Ctx,
     work: &Path,

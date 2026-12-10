@@ -165,6 +165,7 @@ pub fn optimize(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, RunErro
 /// identical or score >= target against `a`: the document must read and look the same,
 /// not just its images. `Some(lowest page score)` (100 when every page is identical) when
 /// they do.
+#[expect(clippy::disallowed_methods, reason = "removes the page renders in the job's own work folder")]
 fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<f64>, RunError> {
     let Some(mutool) = ctx.tools.get("mutool") else { return Ok(None) };
     let mut rendered = Vec::new();
@@ -380,6 +381,7 @@ fn parse_raw_image_spec(dict: &Map<String, Value>, file_size: u64, deref: &impl 
 
 /// Optimizes a single `/Image` stream object from a qpdf JSON export.
 #[allow(clippy::too_many_arguments)]
+#[expect(clippy::disallowed_methods, reason = "copies a picture into the job's own work folder")]
 fn optimize_pdf_image(
     ctx: &Ctx,
     n: usize,

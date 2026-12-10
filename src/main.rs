@@ -1,5 +1,7 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// clippy.toml's disallowed methods guard the app's own code; tests set up files freely.
+#![cfg_attr(test, allow(clippy::disallowed_methods, clippy::disallowed_types))]
 
 // NVENC through ffmpeg.exe, the Recycle Bin, job objects, %APPDATA%: Windows only.
 #[cfg(not(windows))]
@@ -19,6 +21,8 @@ macro_rules! skip_test {
 
 mod app;
 mod archive;
+#[cfg(test)]
+mod architecture;
 mod args;
 mod audio;
 mod budget;
@@ -64,6 +68,7 @@ fn main() -> Result<(), slint::PlatformError> {
         // Its window comes to the front instead of a message (the system box ignores the
         // app's theme); the message only when that window can't be found.
         if !system::show_running_instance() {
+            #[expect(clippy::disallowed_types, reason = "a second instance whose window can't be found: there is no app window to ask in")]
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Info)
                 .set_title("mediaopti")

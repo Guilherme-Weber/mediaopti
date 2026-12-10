@@ -260,6 +260,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
     }
     window.on_open_release_page(|| {
         if let Some(page) = with_controller(|c| c.presenter.about.found_release().map(|r| r.page.clone())).flatten() {
+            #[expect(clippy::disallowed_methods, reason = "Explorer opens a page for the user, detached; not a tool run")]
             let _ = system::spawn_detached(std::process::Command::new("explorer").arg(&page));
         }
     });
@@ -358,6 +359,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
     {
         let dir = data_dir.to_path_buf();
         window.on_open_data_folder(move || {
+            #[expect(clippy::disallowed_methods, reason = "Explorer opens a folder for the user, detached; not a tool run")]
             let _ = system::spawn_detached(std::process::Command::new("explorer").arg(&dir));
         });
     }
@@ -399,6 +401,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         let logs_dir = data_dir.join("logs");
         window.on_open_logs(move || {
             let _ = std::fs::create_dir_all(&logs_dir);
+            #[expect(clippy::disallowed_methods, reason = "Explorer opens the logs folder for the user, detached; not a tool run")]
             let _ = system::spawn_detached(std::process::Command::new("explorer").arg(&logs_dir));
         });
     }

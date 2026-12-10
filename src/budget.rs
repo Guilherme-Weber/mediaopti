@@ -78,6 +78,7 @@ impl SystemProbe for OsProbe {
         system::free_space(path)
     }
 
+    #[expect(clippy::disallowed_methods, reason = "one-shot nvidia-smi query with its own deadline, killed if it hangs; not an encoder")]
     fn free_vram_mb(&self) -> Option<u64> {
         use std::io::Read;
         let mut cmd = std::process::Command::new("nvidia-smi");
@@ -389,6 +390,7 @@ pub struct WorkDir {
 }
 
 impl Drop for WorkDir {
+    #[expect(clippy::disallowed_methods, reason = "removes the work folder this guard created")]
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
         if let Some(parent) = self.path.parent().filter(|p| p.ends_with(DRIVE_WORK_DIR)) {

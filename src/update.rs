@@ -46,6 +46,7 @@ pub fn check(scratch: &Path) -> Result<Option<Release>, String> {
     check_against(scratch, env!("CARGO_PKG_VERSION"))
 }
 
+#[expect(clippy::disallowed_methods, reason = "removes the release JSON the check downloaded")]
 fn check_against(scratch: &Path, current: &str) -> Result<Option<Release>, String> {
     std::fs::create_dir_all(scratch).map_err(|e| e.to_string())?;
     let json_path = scratch.join(format!("latest-release.{}.json", std::process::id()));
@@ -101,6 +102,7 @@ pub fn install(release: &Release) -> Result<(), String> {
 
 /// `exe_name`: the running program's file name. A portable copy may have been renamed; the
 /// new program takes that name, so the restart opens the new version.
+#[expect(clippy::disallowed_methods, reason = "the updater swaps the app's own files all-or-nothing (`*.mediaopti-old`), never a user's file")]
 fn install_into(release: &Release, app_dir: &Path, exe_name: &Path) -> Result<(), String> {
     let stage = app_dir.join(STAGE);
     let _ = std::fs::remove_dir_all(&stage);
@@ -184,6 +186,7 @@ fn unpack(zip: &Path, to: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 /// Gives the release's program the running program's name when they differ.
+#[expect(clippy::disallowed_methods, reason = "the updater swaps the app's own files all-or-nothing (`*.mediaopti-old`), never a user's file")]
 fn rename_program(files: &Path, mut list: Vec<PathBuf>, exe_name: &Path) -> Result<Vec<PathBuf>, String> {
     if exe_name.as_os_str().eq_ignore_ascii_case(EXE) {
         return Ok(list);
@@ -208,6 +211,7 @@ fn old_name(path: &Path) -> PathBuf {
 
 /// Moves each unpacked file into the app's folder, setting the one it replaces aside. All or
 /// nothing: a failure puts back every file already moved.
+#[expect(clippy::disallowed_methods, reason = "the updater swaps the app's own files all-or-nothing (`*.mediaopti-old`), never a user's file")]
 fn swap(from: &Path, to: &Path, list: &[PathBuf]) -> Result<(), String> {
     // (target, whether an old copy was set aside) for each finished step.
     let mut done: Vec<(PathBuf, bool)> = Vec::new();
@@ -249,6 +253,7 @@ pub fn remove_leftovers() {
     remove_leftovers_in(&app_dir);
 }
 
+#[expect(clippy::disallowed_methods, reason = "the updater swaps the app's own files all-or-nothing (`*.mediaopti-old`), never a user's file")]
 fn remove_leftovers_in(app_dir: &Path) {
     let _ = std::fs::remove_dir_all(app_dir.join(STAGE));
     for entry in walkdir::WalkDir::new(app_dir).max_depth(4).into_iter().filter_map(Result::ok) {
@@ -266,6 +271,7 @@ pub fn request_restart() {
 /// Called by `main` after the window closed: waits for a swap in progress (closing the window
 /// mid-swap must not leave half the files replaced), then starts the updated app if asked. It
 /// is started outside the app's kill-on-exit job, or it would be ended with this process.
+#[expect(clippy::disallowed_methods, reason = "relaunches the updated app (or opens its folder when that fails)")]
 pub fn restart_if_requested() {
     drop(SWAPPING.lock().unwrap_or_else(PoisonError::into_inner));
     if !RESTART.load(Ordering::SeqCst) {

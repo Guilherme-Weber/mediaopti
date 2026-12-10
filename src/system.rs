@@ -219,6 +219,7 @@ pub fn process_alive(pid: u32) -> bool {
 /// Removes work folders and files (`mediaopti-img-<pid>-<n>`, `mediaopti-vmaf-<pid>-<n>.json`)
 /// left in `dir` by runs that were killed or crashed. Only names of that exact shape whose
 /// process is gone are touched. Returns how many were removed.
+#[expect(clippy::disallowed_methods, reason = "removes work folders of dead runs, matched by their exact names")]
 pub fn clean_stale_work(dir: &Path) -> usize {
     let Ok(entries) = fs::read_dir(dir) else { return 0 };
     let me = std::process::id();
@@ -395,6 +396,7 @@ fn clear_readonly(path: &Path) {
 }
 
 /// Deletes a file if present, clearing the read-only attribute first.
+#[expect(clippy::disallowed_methods, reason = "the shared helper: callers pass temps, work files or the app's own files")]
 pub fn remove_file_if_exists(path: &Path) -> std::io::Result<()> {
     if !path.exists() {
         return Ok(());
@@ -490,6 +492,7 @@ pub fn claim_new_name(path: &Path) -> std::io::Result<()> {
 }
 
 /// Removes a placeholder made by [`claim_new_name`] if it is still empty.
+#[expect(clippy::disallowed_methods, reason = "removes the empty placeholder this run claimed")]
 pub fn release_claim(path: &Path) {
     if fs::metadata(path).is_ok_and(|m| m.len() == 0) {
         let _ = fs::remove_file(path);
@@ -690,6 +693,7 @@ fn copy_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "a cross-volume move: the source goes only after the copy is flushed and its attributes restored")]
 pub fn move_file(from: &Path, wanted: &Path) -> std::io::Result<std::path::PathBuf> {
     if let Some(parent) = wanted.parent() {
         fs::create_dir_all(parent)?;
@@ -737,6 +741,7 @@ pub fn move_file(from: &Path, wanted: &Path) -> std::io::Result<std::path::PathB
 /// antivirus briefly holding a handle. The original is recycled, moved or deleted as
 /// `disposal` says; recycling and moving happen first, and if they fail nothing is changed.
 /// Blocking: sleeps between retries.
+#[expect(clippy::disallowed_methods, reason = "only ever renames, and refuses to set an original aside when the new version is missing")]
 pub fn replace_file_with_retry(
     tmp: &Path,
     final_target: &Path,

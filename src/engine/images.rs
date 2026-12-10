@@ -659,6 +659,7 @@ fn resolve_cpu_plan(
 /// the same picture with the same metadata, the same decoded audio with the same tags and
 /// cover art, a CBZ with the CBR's files, else the same bytes. Only then may one of the two
 /// go: whichever stays must hold everything the other has.
+#[expect(clippy::disallowed_methods, reason = "copies the existing file into the job's own work folder")]
 fn same_content(ctx: &image::Ctx, kind: image::Kind, src: &Path, existing: &Path, work: &Path) -> Result<bool, RunError> {
     let copy = work.join(format!("existing.{}", args::ext_lower(existing)));
     if std::fs::copy(existing, &copy).is_err() {
@@ -681,6 +682,7 @@ fn same_content(ctx: &image::Ctx, kind: image::Kind, src: &Path, existing: &Path
 /// Conversions and extension fixes save under the new name; if that name is taken by a file
 /// with the same content, the smaller of the two is kept (the other and the original go
 /// as `disposal` says), else the new file gets a number ("a (2).png"). Blocking.
+#[expect(clippy::disallowed_methods, reason = "copies the original into the job's own work folder")]
 fn process_image(
     ctx: &image::Ctx,
     runner: &dyn CpuRunner,

@@ -137,6 +137,7 @@ fn now_secs() -> u64 {
 /// Looks for newer pingo and beeim versions: downloads them into the staging folder when
 /// `force` or a week has passed since the last look, then compares the staged ones with
 /// the installed ones (older or equal staged copies are removed). Blocking.
+#[expect(clippy::disallowed_methods, reason = "removes downloads in the app's `tools/new` folder")]
 pub fn check_downloaded(tools: &Tools, data_dir: &Path, force: bool) -> Result<Vec<Newer>, String> {
     let stage = staging(data_dir);
     let stamp = stage.join("checked.txt");
@@ -178,6 +179,7 @@ pub fn check_downloaded(tools: &Tools, data_dir: &Path, force: bool) -> Result<V
 
 /// Puts the staged newer versions in place (the app's own tools folder, which is searched
 /// before the project and PATH folders). Returns what was installed.
+#[expect(clippy::disallowed_methods, reason = "installs a download over the app's own copy of the tool")]
 pub fn install_newer(data_dir: &Path) -> Result<Vec<&'static str>, String> {
     let (stage, dir) = (staging(data_dir), data_dir.join("tools"));
     let mut done = Vec::new();

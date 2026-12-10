@@ -96,6 +96,7 @@ impl CommitJournal {
     /// `complete` accepts (ffmpeg can read it) is given the stem's name; an unreadable video,
     /// audio or picture temp is half-made and goes; a document's temp is left alone, and so is
     /// any temp `complete` couldn't check (`None`: ffmpeg didn't run).
+    #[expect(clippy::disallowed_methods, reason = "a temp the journal or `could_be_source` vouches for is renamed to a free name (`free_target`), never over a file")]
     pub(super) fn settle_orphan_temp(&self, temp: &Path, complete: &dyn Fn(&Path) -> Option<bool>) -> std::io::Result<Settled> {
         let size = std::fs::metadata(temp)?.len();
         if let Some(p) = self.pending_for(temp).filter(|p| p.size == size) {
@@ -351,6 +352,7 @@ impl CommitJournal {
 
     /// Phase 2a: commits a candidate to a claimed (or in-place) target after re-checking `file_state`.
     #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::disallowed_methods, reason = "the commit itself: the new version goes to an unclaimed temp name next to the original, journal first")]
     pub(super) fn commit_claimed(
         &self,
         original: &Path,
@@ -420,6 +422,7 @@ impl CommitJournal {
 
     /// Phase 2b: resolves a collision where `existing` holds the same content as `original`.
     #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::disallowed_methods, reason = "copies the new version to an unclaimed temp name next to the existing file")]
     pub(super) fn commit_same_content(
         &self,
         original: &Path,
@@ -553,6 +556,7 @@ impl CommitJournal {
     }
 }
 
+#[expect(clippy::disallowed_methods, reason = "removes only empty placeholders this app claimed (listed in its claims journal)")]
 fn clean_claims(journal: &Path) -> usize {
     let Ok(text) = std::fs::read_to_string(journal) else { return 0 };
     let removed = text

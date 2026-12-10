@@ -124,6 +124,7 @@ impl Engine {
     /// step is the one predicted to get under the original size. If its quality fails, one
     /// gentler step is tried once.
     #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::disallowed_methods, reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file")]
     pub(super) async fn quality_retry(
         self: &Arc<Self>,
         worker_id: u32,
@@ -318,6 +319,7 @@ impl Engine {
     }
 
     /// Pause ended a measurement: the step's output is parked, to be measured on Resume.
+    #[expect(clippy::disallowed_methods, reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file")]
     async fn park_measuring(&self, tmp: &Path, parked: &Path, boost: u32, size: f64, memo: &mut VideoResume) {
         let (from, to) = (tmp.to_path_buf(), parked.to_path_buf());
         if self.blocking(move || std::fs::rename(from, to)).await.is_ok() {
@@ -326,6 +328,7 @@ impl Engine {
     }
 
     /// Pause ended the retry: the best output so far is parked for Resume.
+    #[expect(clippy::disallowed_methods, reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file")]
     async fn park(&self, keep: &Path, park_keep: &Path, best_boost: Option<u32>, memo: &mut VideoResume) {
         match best_boost {
             Some(b) => {
@@ -342,6 +345,7 @@ impl Engine {
     /// three 8-second windows (20%, 50%, 80% of the video), or of the whole video when it
     /// is short. The original gets the same even-size scaling the encode used, so frames
     /// line up. `Ok(Err(reason))` if it could not be measured; `Err` if Stop was pressed.
+    #[expect(clippy::disallowed_methods, reason = "the VMAF runner: decode only (no NVENC), killed and waited for on Pause/Stop")]
     pub(super) async fn ffmpeg_measure_vmaf(
         &self,
         original: &Path,

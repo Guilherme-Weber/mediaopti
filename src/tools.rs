@@ -217,6 +217,7 @@ pub fn download_missing(found: &Tools, data_dir: &Path) -> Vec<String> {
     lines
 }
 
+#[expect(clippy::disallowed_methods, reason = "downloads into the app's tools folder and swaps its own files")]
 pub(crate) fn download_tool(name: &str, url: &str, dir: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let zip_path = dir.join(format!("{name}.download.zip"));
@@ -257,6 +258,7 @@ pub(crate) fn url_download(url: &str, to: &Path) -> Result<(), String> {
 }
 
 /// [`url_download`] with a time limit in seconds (curl only).
+#[expect(clippy::disallowed_methods, reason = "curl with its own time limit, outside any job")]
 pub(crate) fn url_download_within(url: &str, to: &Path, max_secs: u32) -> Result<(), String> {
     let curl = std::env::var_os("SystemRoot").map(|r| Path::new(&r).join("System32").join("curl.exe")).filter(|p| p.is_file());
     if let Some(curl) = curl {
@@ -431,6 +433,7 @@ pub enum RunError {
 
 /// Runs a tool to completion, killing it on Stop or after `timeout`, suspending it while
 /// paused.
+#[expect(clippy::disallowed_methods, reason = "the tool runner itself (Gate: Stop kills, Pause suspends)")]
 pub fn run(
     program: &Path,
     args: Vec<OsString>,

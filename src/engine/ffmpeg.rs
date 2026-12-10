@@ -157,6 +157,7 @@ impl VideoRunner for FfmpegAdapter {
 impl Engine {
     /// Runs ffmpeg once, streaming its stderr into the worker's progress, with a stall
     /// watchdog and cancellation on Stop.
+    #[expect(clippy::disallowed_methods, reason = "the encoder runner itself: kills only after `ask_to_quit`'s grace period")]
     pub(super) async fn ffmpeg_run_attempt(
         self: &Arc<Self>,
         worker_id: u32,
@@ -506,6 +507,7 @@ impl Engine {
     /// What `path` holds besides its picture (audio, subtitles, attachments, covers,
     /// chapters) and its length, from `ffmpeg -i`. `Unfinished` when a probe didn't finish:
     /// never read as "nothing there" (an encode would drop the tracks it didn't know about).
+    #[expect(clippy::disallowed_methods, reason = "the probe runner: output read through `probe_output` with the release token and time limits")]
     async fn ffmpeg_probe_streams(&self, path: &Path, cancel: &CancellationToken) -> Result<video_spec::Streams, Unfinished> {
         let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
         cmd.args(["-hide_banner", "-i"]).arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -543,6 +545,7 @@ impl Engine {
     /// Whether audio track `index` of `a` and `b` decodes to the same samples (compared as
     /// 32-bit PCM, so 16- and 24-bit sources and their FLAC compare alike). `Unfinished` when
     /// a decode didn't finish; a failed decode is "not the same".
+    #[expect(clippy::disallowed_methods, reason = "the probe runner: output read through `probe_output` with the release token and time limits")]
     async fn ffmpeg_same_audio_track(&self, a: &Path, b: &Path, index: usize, cancel: &CancellationToken) -> Result<bool, Unfinished> {
         let md5 = |p: &Path| {
             let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
@@ -569,6 +572,7 @@ impl Engine {
     /// (GIF/WebP) are counted by decoding: GIF's demuxer hands trailing extension blocks
     /// (Photoshop's XMP) over as an extra packet. `Ok(None)` when unreadable, `Unfinished`
     /// when the read didn't finish.
+    #[expect(clippy::disallowed_methods, reason = "the probe runner: output read through `probe_output` with the release token and time limits")]
     async fn ffmpeg_video_timing(&self, path: &Path, cancel: &CancellationToken) -> Result<Option<(u64, f64)>, Unfinished> {
         let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
         cmd.args(["-hide_banner", "-v", "error", "-i"]).arg(path).args(["-map", "0:v:0"]);

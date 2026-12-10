@@ -532,6 +532,7 @@ pub fn append_lines(path: &Path, lines: &str, durable: bool) -> std::io::Result<
 }
 
 /// Replaces a file's content so that a crash leaves either the old or the new one whole.
+#[expect(clippy::disallowed_methods, reason = "atomic rewrite of the app's own history file")]
 pub fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("saving");
     {
@@ -544,6 +545,7 @@ pub fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 /// One-time migration from batchviproc: copies its processed-files list and UI settings
 /// into this app's data folder if this app has none yet. The path-hash format is the same.
+#[expect(clippy::disallowed_methods, reason = "one-time copy into the app's data folder, only when the target does not exist")]
 pub fn import_batchviproc(old_dir: &Path, data_dir: &Path) {
     for name in ["processedFiles.txt", "ui-settings.json"] {
         let (from, to) = (old_dir.join(name), data_dir.join(name));

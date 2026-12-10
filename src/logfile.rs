@@ -57,6 +57,7 @@ impl FileLog {
     /// Appends one line, prefixed with the local date and time. Never fails loudly:
     /// logging must not break processing. Failure lines are also persisted to `failures.log`
     /// without rotation.
+    #[expect(clippy::disallowed_methods, reason = "rotates the app's own log file")]
     pub fn write_line(&self, message: &str) {
         let line = format!("{} {message}\r\n", system::local_datetime());
         {

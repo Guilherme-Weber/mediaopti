@@ -442,6 +442,7 @@ impl Engine {
 
     /// Reads NVENC load and VRAM from one long-running `nvidia-smi -lms` process
     /// (spawning nvidia-smi for every sample cost ~50 ms of CPU each time).
+    #[expect(clippy::disallowed_methods, reason = "the long-running nvidia-smi monitor, killed when polling stops; not an encoder")]
     pub(super) fn start_gpu_polling_with(self: &Arc<Self>, cancel: CancellationToken) {
         let engine = Arc::clone(self);
         self.rt.spawn(async move {

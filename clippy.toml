@@ -1,0 +1,19 @@
+# Rules from CLAUDE.md that new code can break silently, enforced here. Each sanctioned site
+# carries `#[allow(clippy::disallowed_methods)]` (or `_types`) with a one-line reason; tests
+# are exempt (`main.rs`). A new allow needs the same care as the rule it bypasses.
+
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "external tools run through `tools::run` (Stop kills, Pause suspends, paused time does not count toward the timeout) and ffmpeg through `engine::ffmpeg`; a bare spawn ignores Stop/Pause and the memory admission" },
+    { path = "tokio::process::Command::new", reason = "ffmpeg runs through `engine::ffmpeg` (release token, quit with \"q\", progress); a bare spawn ignores Stop/Pause and the encoder admission" },
+    { path = "std::process::Child::kill", reason = "never kill an NVENC ffmpeg outright (TerminateProcess mid-encode resets the GPU driver): use `ffmpeg::ask_to_quit`; other tools are ended by `tools::run`'s gate" },
+    { path = "tokio::process::Child::kill", reason = "never kill an NVENC ffmpeg outright (TerminateProcess mid-encode resets the GPU driver): use `ffmpeg::ask_to_quit`" },
+    { path = "tokio::process::Child::start_kill", reason = "never kill an NVENC ffmpeg outright (TerminateProcess mid-encode resets the GPU driver): use `ffmpeg::ask_to_quit`" },
+    { path = "std::fs::remove_file", reason = "a user's file is only ever removed by `engine::replace` (journal, Recycle Bin or backup) or as a temp whose name `replace::is_orphan_temp` accepts; anything else can delete a user's file" },
+    { path = "std::fs::remove_dir_all", reason = "only work folders the app created (`system::clean_stale_work` exact names, `WorkDir`) may be removed recursively" },
+    { path = "std::fs::rename", reason = "a taken name is never overwritten: claim new names with `system::claim_new_name` / `move_no_replace`, replace originals through `engine::replace`" },
+    { path = "std::fs::copy", reason = "fs::copy overwrites its target: copy into a work folder or a fresh temp name, or use `system::copy_no_replace`" },
+]
+
+disallowed-types = [
+    { path = "rfd::MessageDialog", reason = "no system message boxes for questions: use the window's confirm dialog (`confirm-open`, `ConfirmAction`); only the second-instance fallback may use one" },
+]
