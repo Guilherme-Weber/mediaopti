@@ -1,0 +1,1430 @@
+set	config	file	orig_bytes	out_bytes	score	note
+camera-jpeg	fileoptimizer	Android Depth Map.jpg	605282	79082	100.0	
+camera-jpeg	fileoptimizer	Apple iPhone 4.jpg	338025	309803	100.0	
+camera-jpeg	fileoptimizer	Bushnell Trophy HD Aggressor 119775C firmware BS685BWYx08237.jpg	1980734	1803344	100.0	
+camera-jpeg	fileoptimizer	Canon EOS 100D.jpg	14023358	11864278	100.0	
+camera-jpeg	fileoptimizer	Casio EX-S1.jpg	126300	78991	100.0	
+camera-jpeg	fileoptimizer	Casio EX-Z3.jpg	571363	495650	100.0	
+camera-jpeg	fileoptimizer	DJI Phantom 4 (1).jpg	5040733	4284274	100.0	
+camera-jpeg	fileoptimizer	DJI Phantom 4 (2).jpg	5440295	4613460	100.0	
+camera-jpeg	fileoptimizer	Epson PhotoPC 3000Z.jpg	744723	683331	100.0	
+camera-jpeg	fileoptimizer	FLIR Vue Pro 640.jpg	701803	37165	100.0	
+camera-jpeg	fileoptimizer	FLIR iPhone device.jpg	494393	166385	100.0	
+camera-jpeg	fileoptimizer	FLIR.jpg	192496	181762	100.0	
+camera-jpeg	fileoptimizer	FujiFilm DX-10.jpg	133074	116586	100.0	
+camera-jpeg	fileoptimizer	FujiFilm FinePix A303.jpg	1744896	64031	100.0	
+camera-jpeg	fileoptimizer	Google Cardboard.jpg	4596985	1648269	100.0	
+camera-jpeg	fileoptimizer	Google Pixel 2.jpg	4360452	3969204	100.0	
+camera-jpeg	fileoptimizer	HP PhotoSmart 735.jpg	110010	80469	100.0	
+camera-jpeg	fileoptimizer	HP PhotoSmart C812.jpg	1152878	957526	100.0	
+camera-jpeg	fileoptimizer	HTC Desire.jpg	166987	155004	100.0	
+camera-jpeg	fileoptimizer	HTC One M8.jpg	2978932	1291063	100.0	
+camera-jpeg	fileoptimizer	Issue 116.jpg	130669	123160	100.0	
+camera-jpeg	fileoptimizer	Issue 131.jpg	487334	427519	100.0	
+camera-jpeg	fileoptimizer	JVC GR-DC2000.jpg	296428	266028	100.0	
+camera-jpeg	fileoptimizer	Kodak CLAS Digital Film Scanner HR200 (1).jpg	204388	176798	100.0	
+camera-jpeg	fileoptimizer	Kodak CLAS Digital Film Scanner HR200 (2).jpg	204388	176798	100.0	
+camera-jpeg	fileoptimizer	Konica Q-M100 (2).jpg	169396	155382	100.0	
+camera-jpeg	fileoptimizer	Kyocera FC-S3.jpg	743064	632793	100.0	
+camera-jpeg	fileoptimizer	LG G3.jpg	5618721	4773954	100.0	
+camera-jpeg	fileoptimizer	Leica D-LUX (Typ 109).jpg	6492672	5018423	100.0	
+camera-jpeg	fileoptimizer	Minolta DiMAGE 5.jpg	1418664	1292757	100.0	
+camera-jpeg	fileoptimizer	Minolta DiMAGE 7.jpg	2628013	2331555	100.0	
+camera-jpeg	fileoptimizer	Motorola XT1068 (Moto G).jpg	1914675	1608943	100.0	
+camera-jpeg	fileoptimizer	Nexus 4.jpg	2822493	2517953	100.0	
+camera-jpeg	fileoptimizer	Nikon 1 V3.jpg	8761514	7707580	100.0	
+camera-jpeg	fileoptimizer	Nikon Coolpix 775.jpg	744933	680499	100.0	
+camera-jpeg	fileoptimizer	Nokia 3110c (Mobile Phone).jpg	298183	275579	100.0	
+camera-jpeg	fileoptimizer	Nokia Lumia 1520.jpg	4837421	4478306	100.0	
+camera-jpeg	fileoptimizer	Noritsu Koki QSS.jpg	3568344	3313378	100.0	
+camera-jpeg	fileoptimizer	Olympus C3030Z.jpg	405504	3039	100.0	
+camera-jpeg	fileoptimizer	Olympus C40Z.jpg	917675	858323	100.0	
+camera-jpeg	fileoptimizer	OnePlus8.jpg	5528597	4501236	100.0	
+camera-jpeg	fileoptimizer	Oppo R7 Plus.jpg	1914693	1788794	100.0	
+camera-jpeg	fileoptimizer	Pentax 645D.jpg	16090679	14053098	100.0	
+camera-jpeg	fileoptimizer	Pentax K-1 Mark II.jpg	16073030	14548935	100.0	
+camera-jpeg	fileoptimizer	Photoshop (1).jpg	567767	539915	100.0	
+camera-jpeg	fileoptimizer	Photoshop (2).jpg	339023	329244	100.0	
+camera-jpeg	fileoptimizer	Reconyx HC500 firmware 3.3.0.jpg	603780	573207	100.0	
+camera-jpeg	fileoptimizer	Reconyx HF2 Pro Covert.jpg	322727	290672	100.0	
+camera-jpeg	fileoptimizer	Ricoh WG20.jpg	4312554	3988898	100.0	
+camera-jpeg	fileoptimizer	Ricoh WG4 GPS.jpg	4573193	4329712	100.0	
+camera-jpeg	fileoptimizer	Samsung EK-GN120 (Galaxy NX).jpg	13572880	12470165	100.0	
+camera-jpeg	fileoptimizer	Sanyo S1.JPG	738611	669198	100.0	
+camera-jpeg	fileoptimizer	Sanyo VPCSX550.jpg	102448	82923	100.0	
+camera-jpeg	fileoptimizer	Seiko Epson PhotoPC 3000Z.jpg	744723	683331	100.0	
+camera-jpeg	fileoptimizer	Sigma DP1.jpg	3102563	2718835	100.0	
+camera-jpeg	fileoptimizer	Sony Cybershot (1).jpg	360776	326373	100.0	
+camera-jpeg	fileoptimizer	Sony Cybershot (4).jpg	109641	82059	100.0	
+camera-jpeg	fileoptimizer	Traveler SX330Z.jpg	217088	191337	100.0	
+camera-jpeg	fileoptimizer	Trust PowerCam Zoom LCD 710.JPG	236837	217191	100.0	
+camera-jpeg	fileoptimizer	VTech Kidizoom camera.jpg	1624286	1481373	100.0	
+camera-jpeg	fileoptimizer	metadata-extractor-dotnet issue 51.jpg	132596	105578	100.0	
+camera-jpeg	mediaopti-85	Android Depth Map.jpg	605282	601685	100.0	
+camera-jpeg	mediaopti-85	Apple iPhone 4.jpg	338025	237093	85.12657506	
+camera-jpeg	mediaopti-85	Apple iPhone 4S.jpg	4030142	2300427	85.17020393	
+camera-jpeg	mediaopti-85	Blackberry Z10.jpg	1477436	1477436	100.0	unchanged
+camera-jpeg	mediaopti-85	Bushnell Trophy HD Aggressor 119775C firmware BS685BWYx08237.jpg	1980734	806464	85.65125259	
+camera-jpeg	mediaopti-85	Canon EOS 1000D.jpg	2534495	828546	85.14946859	
+camera-jpeg	mediaopti-85	Canon EOS 100D.jpg	14023358	5021019	85.11082324	
+camera-jpeg	mediaopti-85	Casio EX-S1.jpg	126300	74439	85.61275351	
+camera-jpeg	mediaopti-85	Casio EX-Z3.jpg	571363	478207	85.17074834	
+camera-jpeg	mediaopti-85	DJI Phantom 4 (1).jpg	5040733	5040733	100.0	unchanged
+camera-jpeg	mediaopti-85	DJI Phantom 4 (2).jpg	5440295	5440295	100.0	unchanged
+camera-jpeg	mediaopti-85	Epson PhotoPC 3000Z.jpg	744723	469041	85.26231181	
+camera-jpeg	mediaopti-85	FLIR Vue Pro 640.jpg	701803	670436	85.22209404	
+camera-jpeg	mediaopti-85	FLIR iPhone device.jpg	494393	349771	85.05291977	
+camera-jpeg	mediaopti-85	FLIR.jpg	192496	186296	100.0	
+camera-jpeg	mediaopti-85	FujiFilm DX-10.jpg	133074	121944	85.72257448	
+camera-jpeg	mediaopti-85	FujiFilm FinePix A303.jpg	1744896	1744896	100.0	unchanged
+camera-jpeg	mediaopti-85	Google Cardboard.jpg	4596985	4537816	100.0	
+camera-jpeg	mediaopti-85	Google Pixel 2.jpg	4360452	2746450	85.35260103	
+camera-jpeg	mediaopti-85	HP PhotoSmart 735.jpg	110010	110010	100.0	unchanged
+camera-jpeg	mediaopti-85	HP PhotoSmart C812.jpg	1152878	810716	85.07512141	
+camera-jpeg	mediaopti-85	HTC Desire.jpg	166987	109809	85.08055235	
+camera-jpeg	mediaopti-85	HTC One M8.jpg	2978932	2978932	100.0	unchanged
+camera-jpeg	mediaopti-85	Issue 116.jpg	130669	52252	85.07379806	
+camera-jpeg	mediaopti-85	Issue 131.jpg	487334	166289	86.59457266	
+camera-jpeg	mediaopti-85	JVC GR-DC2000.jpg	296428	71886	85.1511855	
+camera-jpeg	mediaopti-85	Kodak CLAS Digital Film Scanner HR200 (1).jpg	204388	144668	85.29278201	
+camera-jpeg	mediaopti-85	Kodak CLAS Digital Film Scanner HR200 (2).jpg	204388	144668	85.29278201	
+camera-jpeg	mediaopti-85	Konica Q-M100 (2).jpg	169396	92115	85.43862402	
+camera-jpeg	mediaopti-85	Kyocera FC-S3.jpg	743064	544331	85.81539337	
+camera-jpeg	mediaopti-85	LG G3.jpg	5618721	2707737	85.23182372	
+camera-jpeg	mediaopti-85	Leica C (Typ 112).jpg	5070848	5070848	100.0	unchanged
+camera-jpeg	mediaopti-85	Leica D-LUX (Typ 109).jpg	6492672	6492672	100.0	unchanged
+camera-jpeg	mediaopti-85	Minolta DiMAGE 5.jpg	1418664	652233	86.47236966	
+camera-jpeg	mediaopti-85	Minolta DiMAGE 7.jpg	2628013	964635	86.08186681	
+camera-jpeg	mediaopti-85	Motorola XT1068 (Moto G).jpg	1914675	1060845	85.72008742	
+camera-jpeg	mediaopti-85	Multiple ICC segments.jpg	580171	580171	100.0	unchanged
+camera-jpeg	mediaopti-85	Nexus 4.jpg	2822493	1435995	85.00237174	
+camera-jpeg	mediaopti-85	Nikon 1 V3.jpg	8761514	8761514	100.0	unchanged
+camera-jpeg	mediaopti-85	Nikon Coolpix 775.jpg	744933	230466	85.56559788	
+camera-jpeg	mediaopti-85	Nokia 3110c (Mobile Phone).jpg	298183	222733	85.81308987	
+camera-jpeg	mediaopti-85	Nokia Lumia 1520.jpg	4837421	2868423	85.3224061	
+camera-jpeg	mediaopti-85	Noritsu Koki QSS.jpg	3568344	1224982	85.02493902	
+camera-jpeg	mediaopti-85	Olympus C3030Z.jpg	405504	405504	100.0	unchanged
+camera-jpeg	mediaopti-85	Olympus C40Z.jpg	917675	833333	85.39529821	
+camera-jpeg	mediaopti-85	OnePlus8.jpg	5528597	5528597	100.0	unchanged
+camera-jpeg	mediaopti-85	Oppo R7 Plus.jpg	1914693	1486162	85.06681326	
+camera-jpeg	mediaopti-85	Panasonic DMC-FZ18.jpg	3741541	1056869	85.36963722	
+camera-jpeg	mediaopti-85	Panasonic DMC-GF7.jpg	9348608	9348608	100.0	unchanged
+camera-jpeg	mediaopti-85	Pentax 645D.jpg	16090679	5482115	85.9191347	
+camera-jpeg	mediaopti-85	Pentax K-1 Mark II.jpg	16073030	4452740	85.51171779	
+camera-jpeg	mediaopti-85	Photoshop (1).jpg	567767	450854	85.34438192	
+camera-jpeg	mediaopti-85	Photoshop (2).jpg	339023	105187	85.22409551	
+camera-jpeg	mediaopti-85	Reconyx HC500 firmware 3.3.0.jpg	603780	556016	85.18713418	
+camera-jpeg	mediaopti-85	Reconyx HF2 Pro Covert.jpg	322727	292065	100.0	
+camera-jpeg	mediaopti-85	Ricoh WG20.jpg	4312554	2207686	85.4346175	
+camera-jpeg	mediaopti-85	Ricoh WG4 GPS.jpg	4573193	1899395	85.55419207	
+camera-jpeg	mediaopti-85	Samsung EK-GN120 (Galaxy NX).jpg	13572880	5342389	85.33627682	
+camera-jpeg	mediaopti-85	Samsung GT-I9100 (Galaxy SII).jpg	3308686	1070992	85.21277073	
+camera-jpeg	mediaopti-85	Sanyo S1.JPG	738611	629219	85.62766041	
+camera-jpeg	mediaopti-85	Sanyo VPCSX550.jpg	102448	73167	85.59170097	
+camera-jpeg	mediaopti-85	Seiko Epson PhotoPC 3000Z.jpg	744723	469041	85.26231181	
+camera-jpeg	mediaopti-85	Sigma DP1 Quattro.jpg	12642011	7395602	85.24973661	
+camera-jpeg	mediaopti-85	Sigma DP1.jpg	3102563	924790	85.41644818	
+camera-jpeg	mediaopti-85	Sony Cybershot (1).jpg	360776	277607	85.6072687	
+camera-jpeg	mediaopti-85	Sony Cybershot (4).jpg	109641	97662	100.0	
+camera-jpeg	mediaopti-85	Traveler SX330Z.jpg	217088	217088	100.0	unchanged
+camera-jpeg	mediaopti-85	Trust PowerCam Zoom LCD 710.JPG	236837	194754	86.5099709	
+camera-jpeg	mediaopti-85	User Comment Encoding.jpg	2006177	2006177	100.0	unchanged
+camera-jpeg	mediaopti-85	VTech Kidizoom camera.jpg	1624286	848915	85.47513462	
+camera-jpeg	mediaopti-85	metadata-extractor-dotnet issue 51.jpg	132596	119413	85.62214757	
+camera-jpeg	mediaopti	Android Depth Map.jpg	605282	601685	100.0	
+camera-jpeg	mediaopti	Apple iPhone 4.jpg	338025	313689	100.0	
+camera-jpeg	mediaopti	Apple iPhone 4S.jpg	4030142	3532028	100.0	
+camera-jpeg	mediaopti	Blackberry Z10.jpg	1477436	1477436	100.0	unchanged
+camera-jpeg	mediaopti	Bushnell Trophy HD Aggressor 119775C firmware BS685BWYx08237.jpg	1980734	1810319	100.0	
+camera-jpeg	mediaopti	Canon EOS 1000D.jpg	2534495	2416567	100.0	
+camera-jpeg	mediaopti	Canon EOS 100D.jpg	14023358	11896786	100.0	
+camera-jpeg	mediaopti	Casio EX-S1.jpg	126300	117747	100.0	
+camera-jpeg	mediaopti	Casio EX-Z3.jpg	571363	533334	100.0	
+camera-jpeg	mediaopti	DJI Phantom 4 (1).jpg	5040733	5040733	100.0	unchanged
+camera-jpeg	mediaopti	DJI Phantom 4 (2).jpg	5440295	5440295	100.0	unchanged
+camera-jpeg	mediaopti	Epson PhotoPC 3000Z.jpg	744723	692618	100.0	
+camera-jpeg	mediaopti	FLIR Vue Pro 640.jpg	701803	696335	100.0	
+camera-jpeg	mediaopti	FLIR iPhone device.jpg	494393	456226	93.24172332	
+camera-jpeg	mediaopti	FLIR.jpg	192496	186296	100.0	
+camera-jpeg	mediaopti	FujiFilm DX-10.jpg	133074	127708	100.0	
+camera-jpeg	mediaopti	FujiFilm FinePix A303.jpg	1744896	1744896	100.0	unchanged
+camera-jpeg	mediaopti	Google Cardboard.jpg	4596985	4537816	100.0	
+camera-jpeg	mediaopti	Google Pixel 2.jpg	4360452	4009084	100.0	
+camera-jpeg	mediaopti	HP PhotoSmart 735.jpg	110010	110010	100.0	unchanged
+camera-jpeg	mediaopti	HP PhotoSmart C812.jpg	1152878	1096495	100.0	
+camera-jpeg	mediaopti	HTC Desire.jpg	166987	158690	100.0	
+camera-jpeg	mediaopti	HTC One M8.jpg	2978932	2978932	100.0	unchanged
+camera-jpeg	mediaopti	Issue 116.jpg	130669	109201	93.40495271	
+camera-jpeg	mediaopti	Issue 131.jpg	487334	428609	100.0	
+camera-jpeg	mediaopti	JVC GR-DC2000.jpg	296428	228481	93.6300529	
+camera-jpeg	mediaopti	Kodak CLAS Digital Film Scanner HR200 (1).jpg	204388	189321	100.0	
+camera-jpeg	mediaopti	Kodak CLAS Digital Film Scanner HR200 (2).jpg	204388	189321	100.0	
+camera-jpeg	mediaopti	Konica Q-M100 (2).jpg	169396	157775	100.0	
+camera-jpeg	mediaopti	Kyocera FC-S3.jpg	743064	697277	100.0	
+camera-jpeg	mediaopti	LG G3.jpg	5618721	4838498	100.0	
+camera-jpeg	mediaopti	Leica C (Typ 112).jpg	5070848	5070848	100.0	unchanged
+camera-jpeg	mediaopti	Leica D-LUX (Typ 109).jpg	6492672	6492672	100.0	unchanged
+camera-jpeg	mediaopti	Minolta DiMAGE 5.jpg	1418664	1319132	100.0	
+camera-jpeg	mediaopti	Minolta DiMAGE 7.jpg	2628013	2358381	100.0	
+camera-jpeg	mediaopti	Motorola XT1068 (Moto G).jpg	1914675	1760204	100.0	
+camera-jpeg	mediaopti	Multiple ICC segments.jpg	580171	580171	100.0	unchanged
+camera-jpeg	mediaopti	Nexus 4.jpg	2822493	2571873	100.0	
+camera-jpeg	mediaopti	Nikon 1 V3.jpg	8761514	8761514	100.0	unchanged
+camera-jpeg	mediaopti	Nikon Coolpix 775.jpg	744933	687738	100.0	
+camera-jpeg	mediaopti	Nokia 3110c (Mobile Phone).jpg	298183	283060	100.0	
+camera-jpeg	mediaopti	Nokia Lumia 1520.jpg	4837421	4505525	100.0	
+camera-jpeg	mediaopti	Noritsu Koki QSS.jpg	3568344	3328619	100.0	
+camera-jpeg	mediaopti	Olympus C3030Z.jpg	405504	405504	100.0	unchanged
+camera-jpeg	mediaopti	Olympus C40Z.jpg	917675	872712	100.0	
+camera-jpeg	mediaopti	OnePlus8.jpg	5528597	5528597	100.0	unchanged
+camera-jpeg	mediaopti	Oppo R7 Plus.jpg	1914693	1806569	100.0	
+camera-jpeg	mediaopti	Panasonic DMC-FZ18.jpg	3741541	3387121	100.0	
+camera-jpeg	mediaopti	Panasonic DMC-GF7.jpg	9348608	9348608	100.0	unchanged
+camera-jpeg	mediaopti	Pentax 645D.jpg	16090679	14114090	100.0	
+camera-jpeg	mediaopti	Pentax K-1 Mark II.jpg	16073030	14650887	100.0	
+camera-jpeg	mediaopti	Photoshop (1).jpg	567767	545897	100.0	
+camera-jpeg	mediaopti	Photoshop (2).jpg	339023	246330	93.68248129	
+camera-jpeg	mediaopti	Reconyx HC500 firmware 3.3.0.jpg	603780	574142	100.0	
+camera-jpeg	mediaopti	Reconyx HF2 Pro Covert.jpg	322727	292065	100.0	
+camera-jpeg	mediaopti	Ricoh WG20.jpg	4312554	4050673	100.0	
+camera-jpeg	mediaopti	Ricoh WG4 GPS.jpg	4573193	4393511	100.0	
+camera-jpeg	mediaopti	Samsung EK-GN120 (Galaxy NX).jpg	13572880	12494008	100.0	
+camera-jpeg	mediaopti	Samsung GT-I9100 (Galaxy SII).jpg	3308686	2998782	100.0	
+camera-jpeg	mediaopti	Sanyo S1.JPG	738611	683605	100.0	
+camera-jpeg	mediaopti	Sanyo VPCSX550.jpg	102448	97312	100.0	
+camera-jpeg	mediaopti	Seiko Epson PhotoPC 3000Z.jpg	744723	692618	100.0	
+camera-jpeg	mediaopti	Sigma DP1 Quattro.jpg	12642011	11335446	100.0	
+camera-jpeg	mediaopti	Sigma DP1.jpg	3102563	2775009	100.0	
+camera-jpeg	mediaopti	Sony Cybershot (1).jpg	360776	331842	100.0	
+camera-jpeg	mediaopti	Sony Cybershot (4).jpg	109641	97662	100.0	
+camera-jpeg	mediaopti	Traveler SX330Z.jpg	217088	217088	100.0	unchanged
+camera-jpeg	mediaopti	Trust PowerCam Zoom LCD 710.JPG	236837	224281	100.0	
+camera-jpeg	mediaopti	User Comment Encoding.jpg	2006177	2006177	100.0	unchanged
+camera-jpeg	mediaopti	VTech Kidizoom camera.jpg	1624286	1481530	100.0	
+camera-jpeg	mediaopti	metadata-extractor-dotnet issue 51.jpg	132596	131411	100.0	
+camera-jpeg	mediaopti-lossless	Android Depth Map.jpg	605282	601685	100.0	
+camera-jpeg	mediaopti-lossless	Apple iPhone 4.jpg	338025	313689	100.0	
+camera-jpeg	mediaopti-lossless	Apple iPhone 4S.jpg	4030142	3532028	100.0	
+camera-jpeg	mediaopti-lossless	Blackberry Z10.jpg	1477436	1477436	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Bushnell Trophy HD Aggressor 119775C firmware BS685BWYx08237.jpg	1980734	1810319	100.0	
+camera-jpeg	mediaopti-lossless	Canon EOS 1000D.jpg	2534495	2416567	100.0	
+camera-jpeg	mediaopti-lossless	Canon EOS 100D.jpg	14023358	11896786	100.0	
+camera-jpeg	mediaopti-lossless	Casio EX-S1.jpg	126300	117747	100.0	
+camera-jpeg	mediaopti-lossless	Casio EX-Z3.jpg	571363	533334	100.0	
+camera-jpeg	mediaopti-lossless	DJI Phantom 4 (1).jpg	5040733	5040733	100.0	unchanged
+camera-jpeg	mediaopti-lossless	DJI Phantom 4 (2).jpg	5440295	5440295	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Epson PhotoPC 3000Z.jpg	744723	692618	100.0	
+camera-jpeg	mediaopti-lossless	FLIR Vue Pro 640.jpg	701803	696335	100.0	
+camera-jpeg	mediaopti-lossless	FLIR iPhone device.jpg	494393	473327	100.0	
+camera-jpeg	mediaopti-lossless	FLIR.jpg	192496	186296	100.0	
+camera-jpeg	mediaopti-lossless	FujiFilm DX-10.jpg	133074	127708	100.0	
+camera-jpeg	mediaopti-lossless	FujiFilm FinePix A303.jpg	1744896	1744896	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Google Cardboard.jpg	4596985	4537816	100.0	
+camera-jpeg	mediaopti-lossless	Google Pixel 2.jpg	4360452	4009084	100.0	
+camera-jpeg	mediaopti-lossless	HP PhotoSmart 735.jpg	110010	110010	100.0	unchanged
+camera-jpeg	mediaopti-lossless	HP PhotoSmart C812.jpg	1152878	1096495	100.0	
+camera-jpeg	mediaopti-lossless	HTC Desire.jpg	166987	158690	100.0	
+camera-jpeg	mediaopti-lossless	HTC One M8.jpg	2978932	2978932	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Issue 116.jpg	130669	129967	100.0	
+camera-jpeg	mediaopti-lossless	Issue 131.jpg	487334	428609	100.0	
+camera-jpeg	mediaopti-lossless	JVC GR-DC2000.jpg	296428	270483	100.0	
+camera-jpeg	mediaopti-lossless	Kodak CLAS Digital Film Scanner HR200 (1).jpg	204388	189321	100.0	
+camera-jpeg	mediaopti-lossless	Kodak CLAS Digital Film Scanner HR200 (2).jpg	204388	189321	100.0	
+camera-jpeg	mediaopti-lossless	Konica Q-M100 (2).jpg	169396	157775	100.0	
+camera-jpeg	mediaopti-lossless	Kyocera FC-S3.jpg	743064	697277	100.0	
+camera-jpeg	mediaopti-lossless	LG G3.jpg	5618721	4838498	100.0	
+camera-jpeg	mediaopti-lossless	Leica C (Typ 112).jpg	5070848	5070848	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Leica D-LUX (Typ 109).jpg	6492672	6492672	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Minolta DiMAGE 5.jpg	1418664	1319132	100.0	
+camera-jpeg	mediaopti-lossless	Minolta DiMAGE 7.jpg	2628013	2358381	100.0	
+camera-jpeg	mediaopti-lossless	Motorola XT1068 (Moto G).jpg	1914675	1760204	100.0	
+camera-jpeg	mediaopti-lossless	Multiple ICC segments.jpg	580171	580171	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Nexus 4.jpg	2822493	2571873	100.0	
+camera-jpeg	mediaopti-lossless	Nikon 1 V3.jpg	8761514	8761514	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Nikon Coolpix 775.jpg	744933	687738	100.0	
+camera-jpeg	mediaopti-lossless	Nokia 3110c (Mobile Phone).jpg	298183	283060	100.0	
+camera-jpeg	mediaopti-lossless	Nokia Lumia 1520.jpg	4837421	4505525	100.0	
+camera-jpeg	mediaopti-lossless	Noritsu Koki QSS.jpg	3568344	3328619	100.0	
+camera-jpeg	mediaopti-lossless	Olympus C3030Z.jpg	405504	405504	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Olympus C40Z.jpg	917675	872712	100.0	
+camera-jpeg	mediaopti-lossless	OnePlus8.jpg	5528597	5528597	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Oppo R7 Plus.jpg	1914693	1806569	100.0	
+camera-jpeg	mediaopti-lossless	Panasonic DMC-FZ18.jpg	3741541	3387121	100.0	
+camera-jpeg	mediaopti-lossless	Panasonic DMC-GF7.jpg	9348608	9348608	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Pentax 645D.jpg	16090679	14114090	100.0	
+camera-jpeg	mediaopti-lossless	Pentax K-1 Mark II.jpg	16073030	14650887	100.0	
+camera-jpeg	mediaopti-lossless	Photoshop (1).jpg	567767	545897	100.0	
+camera-jpeg	mediaopti-lossless	Photoshop (2).jpg	339023	335106	100.0	
+camera-jpeg	mediaopti-lossless	Reconyx HC500 firmware 3.3.0.jpg	603780	574142	100.0	
+camera-jpeg	mediaopti-lossless	Reconyx HF2 Pro Covert.jpg	322727	292065	100.0	
+camera-jpeg	mediaopti-lossless	Ricoh WG20.jpg	4312554	4050673	100.0	
+camera-jpeg	mediaopti-lossless	Ricoh WG4 GPS.jpg	4573193	4393511	100.0	
+camera-jpeg	mediaopti-lossless	Samsung EK-GN120 (Galaxy NX).jpg	13572880	12494008	100.0	
+camera-jpeg	mediaopti-lossless	Samsung GT-I9100 (Galaxy SII).jpg	3308686	2998782	100.0	
+camera-jpeg	mediaopti-lossless	Sanyo S1.JPG	738611	683605	100.0	
+camera-jpeg	mediaopti-lossless	Sanyo VPCSX550.jpg	102448	97312	100.0	
+camera-jpeg	mediaopti-lossless	Seiko Epson PhotoPC 3000Z.jpg	744723	692618	100.0	
+camera-jpeg	mediaopti-lossless	Sigma DP1 Quattro.jpg	12642011	11335446	100.0	
+camera-jpeg	mediaopti-lossless	Sigma DP1.jpg	3102563	2775009	100.0	
+camera-jpeg	mediaopti-lossless	Sony Cybershot (1).jpg	360776	331842	100.0	
+camera-jpeg	mediaopti-lossless	Sony Cybershot (4).jpg	109641	97662	100.0	
+camera-jpeg	mediaopti-lossless	Traveler SX330Z.jpg	217088	217088	100.0	unchanged
+camera-jpeg	mediaopti-lossless	Trust PowerCam Zoom LCD 710.JPG	236837	224281	100.0	
+camera-jpeg	mediaopti-lossless	User Comment Encoding.jpg	2006177	2006177	100.0	unchanged
+camera-jpeg	mediaopti-lossless	VTech Kidizoom camera.jpg	1624286	1481530	100.0	
+camera-jpeg	mediaopti-lossless	metadata-extractor-dotnet issue 51.jpg	132596	131411	100.0	
+camera-jpeg	pingo-default	Android Depth Map.jpg	605282	90485	90.20376765	
+camera-jpeg	pingo-default	Apple iPhone 4.jpg	338025	235708	82.56324542	
+camera-jpeg	pingo-default	Apple iPhone 4S.jpg	4030142	2633283	87.10533416	
+camera-jpeg	pingo-default	Blackberry Z10.jpg	1477436	1020028	85.74494753	
+camera-jpeg	pingo-default	Bushnell Trophy HD Aggressor 119775C firmware BS685BWYx08237.jpg	1980734	928912	86.66752396	
+camera-jpeg	pingo-default	Canon EOS 1000D.jpg	2534495	794106	85.60182851	
+camera-jpeg	pingo-default	Canon EOS 100D.jpg	14023358	7004223	88.86269499	
+camera-jpeg	pingo-default	Casio EX-S1.jpg	126300	35631	84.33072077	
+camera-jpeg	pingo-default	Casio EX-Z3.jpg	571363	452307	85.29228834	
+camera-jpeg	pingo-default	DJI Phantom 4 (1).jpg	5040733	4024044	89.69162338	
+camera-jpeg	pingo-default	DJI Phantom 4 (2).jpg	5440295	3988608	88.86644475	
+camera-jpeg	pingo-default	Epson PhotoPC 3000Z.jpg	744723	572673	87.0729178	
+camera-jpeg	pingo-default	FLIR Vue Pro 640.jpg	701803	13600	89.36087661	
+camera-jpeg	pingo-default	FLIR iPhone device.jpg	494393	59082	89.44912783	
+camera-jpeg	pingo-default	FLIR.jpg	192496	192496	100.0	unchanged
+camera-jpeg	pingo-default	FujiFilm DX-10.jpg	133074	133074	100.0	unchanged
+camera-jpeg	pingo-default	FujiFilm FinePix A303.jpg	1744896	33590	86.54974486	
+camera-jpeg	pingo-default	Google Cardboard.jpg	4596985	2031314	91.12374216	
+camera-jpeg	pingo-default	Google Pixel 2.jpg	4360452	2882068	86.3337856	
+camera-jpeg	pingo-default	HP PhotoSmart 735.jpg	110010	20663	83.4807924	
+camera-jpeg	pingo-default	HP PhotoSmart C812.jpg	1152878	726739	86.10942111	
+camera-jpeg	pingo-default	HTC Desire.jpg	166987	113112	85.92165195	
+camera-jpeg	pingo-default	HTC One M8.jpg	2978932	887473	85.45368048	
+camera-jpeg	pingo-default	Issue 116.jpg	130669	69447	89.87427872	
+camera-jpeg	pingo-default	Issue 131.jpg	487334	97825	84.16472678	
+camera-jpeg	pingo-default	JVC GR-DC2000.jpg	296428	66801	85.76522061	
+camera-jpeg	pingo-default	Kodak CLAS Digital Film Scanner HR200 (1).jpg	204388	170578	87.47853674	
+camera-jpeg	pingo-default	Kodak CLAS Digital Film Scanner HR200 (2).jpg	204388	170578	87.47853674	
+camera-jpeg	pingo-default	Konica Q-M100 (2).jpg	169396	105177	87.83901361	
+camera-jpeg	pingo-default	Kyocera FC-S3.jpg	743064	594489	88.32546626	
+camera-jpeg	pingo-default	LG G3.jpg	5618721	2993047	87.32918711	
+camera-jpeg	pingo-default	Leica C (Typ 112).jpg	5070848	4218706	90.92068005	
+camera-jpeg	pingo-default	Leica D-LUX (Typ 109).jpg	6492672	1676686	83.98432101	
+camera-jpeg	pingo-default	Minolta DiMAGE 5.jpg	1418664	753677	86.97834413	
+camera-jpeg	pingo-default	Minolta DiMAGE 7.jpg	2628013	956561	85.05426629	
+camera-jpeg	pingo-default	Motorola XT1068 (Moto G).jpg	1914675	780680	83.68405929	
+camera-jpeg	pingo-default	Nexus 4.jpg	2822493	1820739	86.8843806	
+camera-jpeg	pingo-default	Nikon 1 V3.jpg	8761514	2253407	82.9816083	
+camera-jpeg	pingo-default	Nikon Coolpix 775.jpg	744933	290422	86.79721744	
+camera-jpeg	pingo-default	Nokia 3110c (Mobile Phone).jpg	298183	263340	88.35884754	
+camera-jpeg	pingo-default	Nokia Lumia 1520.jpg	4837421	2998791	86.27271483	
+camera-jpeg	pingo-default	Noritsu Koki QSS.jpg	3568344	1106432	83.87250365	
+camera-jpeg	pingo-default	Olympus C3030Z.jpg	405504	3399	93.22326169	
+camera-jpeg	pingo-default	Olympus C40Z.jpg	917675	917675	100.0	unchanged
+camera-jpeg	pingo-default	OnePlus8.jpg	5528597	3527058	87.08893325	
+camera-jpeg	pingo-default	Oppo R7 Plus.jpg	1914693	1914693	100.0	unchanged
+camera-jpeg	pingo-default	Panasonic DMC-FZ18.jpg	3741541	1129766	84.86350126	
+camera-jpeg	pingo-default	Panasonic DMC-GF7.jpg	9348608	5067428	88.25168313	
+camera-jpeg	pingo-default	Pentax 645D.jpg	16090679	2175940	81.73205718	
+camera-jpeg	pingo-default	Pentax K-1 Mark II.jpg	16073030	2302115	76.99846123	
+camera-jpeg	pingo-default	Photoshop (1).jpg	567767	567767	100.0	unchanged
+camera-jpeg	pingo-default	Photoshop (2).jpg	339023	111350	85.79597571	
+camera-jpeg	pingo-default	Reconyx HC500 firmware 3.3.0.jpg	603780	603780	100.0	unchanged
+camera-jpeg	pingo-default	Reconyx HF2 Pro Covert.jpg	322727	322727	100.0	unchanged
+camera-jpeg	pingo-default	Ricoh WG20.jpg	4312554	1878831	83.55496264	
+camera-jpeg	pingo-default	Ricoh WG4 GPS.jpg	4573193	1177911	82.4155482	
+camera-jpeg	pingo-default	Samsung EK-GN120 (Galaxy NX).jpg	13572880	4204356	83.64244363	
+camera-jpeg	pingo-default	Samsung GT-I9100 (Galaxy SII).jpg	3308686	891371	84.32390919	
+camera-jpeg	pingo-default	Sanyo S1.JPG	738611	669657	86.57840269	
+camera-jpeg	pingo-default	Sanyo VPCSX550.jpg	102448	83091	90.84163596	
+camera-jpeg	pingo-default	Seiko Epson PhotoPC 3000Z.jpg	744723	572673	87.0729178	
+camera-jpeg	pingo-default	Sigma DP1 Quattro.jpg	12642011	7299480	83.93323425	
+camera-jpeg	pingo-default	Sigma DP1.jpg	3102563	915152	85.47011613	
+camera-jpeg	pingo-default	Sony Cybershot (1).jpg	360776	323116	89.03186223	
+camera-jpeg	pingo-default	Sony Cybershot (4).jpg	109641	109641	100.0	unchanged
+camera-jpeg	pingo-default	Traveler SX330Z.jpg	217088	217088	100.0	unchanged
+camera-jpeg	pingo-default	Trust PowerCam Zoom LCD 710.JPG	236837	236837	100.0	unchanged
+camera-jpeg	pingo-default	VTech Kidizoom camera.jpg	1624286	1212672	89.38466194	
+camera-jpeg	pingo-default	metadata-extractor-dotnet issue 51.jpg	132596	105375	89.42674327	
+camera-jpeg	pingo-lossless	Android Depth Map.jpg	605282	79064	100.0	
+camera-jpeg	pingo-lossless	Apple iPhone 4.jpg	338025	312947	100.0	
+camera-jpeg	pingo-lossless	Apple iPhone 4S.jpg	4030142	3519722	100.0	
+camera-jpeg	pingo-lossless	Blackberry Z10.jpg	1477436	1327252	100.0	
+camera-jpeg	pingo-lossless	Bushnell Trophy HD Aggressor 119775C firmware BS685BWYx08237.jpg	1980734	1803383	100.0	
+camera-jpeg	pingo-lossless	Canon EOS 1000D.jpg	2534495	2400763	100.0	
+camera-jpeg	pingo-lossless	Canon EOS 100D.jpg	14023358	11864260	100.0	
+camera-jpeg	pingo-lossless	Casio EX-S1.jpg	126300	78973	100.0	
+camera-jpeg	pingo-lossless	Casio EX-Z3.jpg	571363	495632	100.0	
+camera-jpeg	pingo-lossless	DJI Phantom 4 (1).jpg	5040733	4284256	100.0	
+camera-jpeg	pingo-lossless	DJI Phantom 4 (2).jpg	5440295	4613442	100.0	
+camera-jpeg	pingo-lossless	Epson PhotoPC 3000Z.jpg	744723	683313	100.0	
+camera-jpeg	pingo-lossless	FLIR Vue Pro 640.jpg	701803	37147	100.0	
+camera-jpeg	pingo-lossless	FLIR iPhone device.jpg	494393	166367	100.0	
+camera-jpeg	pingo-lossless	FLIR.jpg	192496	181744	100.0	
+camera-jpeg	pingo-lossless	FujiFilm DX-10.jpg	133074	116582	100.0	
+camera-jpeg	pingo-lossless	FujiFilm FinePix A303.jpg	1744896	64014	100.0	
+camera-jpeg	pingo-lossless	Google Cardboard.jpg	4596985	1648251	100.0	
+camera-jpeg	pingo-lossless	Google Pixel 2.jpg	4360452	3969800	100.0	
+camera-jpeg	pingo-lossless	HP PhotoSmart 735.jpg	110010	80452	100.0	
+camera-jpeg	pingo-lossless	HP PhotoSmart C812.jpg	1152878	957508	100.0	
+camera-jpeg	pingo-lossless	HTC Desire.jpg	166987	158148	100.0	
+camera-jpeg	pingo-lossless	HTC One M8.jpg	2978932	1291045	100.0	
+camera-jpeg	pingo-lossless	Issue 116.jpg	130669	123142	100.0	
+camera-jpeg	pingo-lossless	Issue 131.jpg	487334	427501	100.0	
+camera-jpeg	pingo-lossless	JVC GR-DC2000.jpg	296428	266012	100.0	
+camera-jpeg	pingo-lossless	Kodak CLAS Digital Film Scanner HR200 (1).jpg	204388	176780	100.0	
+camera-jpeg	pingo-lossless	Kodak CLAS Digital Film Scanner HR200 (2).jpg	204388	176780	100.0	
+camera-jpeg	pingo-lossless	Konica Q-M100 (2).jpg	169396	155364	100.0	
+camera-jpeg	pingo-lossless	Kyocera FC-S3.jpg	743064	632775	100.0	
+camera-jpeg	pingo-lossless	LG G3.jpg	5618721	4773936	100.0	
+camera-jpeg	pingo-lossless	Leica C (Typ 112).jpg	5070848	3942092	100.0	
+camera-jpeg	pingo-lossless	Leica D-LUX (Typ 109).jpg	6492672	5018405	100.0	
+camera-jpeg	pingo-lossless	Minolta DiMAGE 5.jpg	1418664	1293281	100.0	
+camera-jpeg	pingo-lossless	Minolta DiMAGE 7.jpg	2628013	2332079	100.0	
+camera-jpeg	pingo-lossless	Motorola XT1068 (Moto G).jpg	1914675	1608925	100.0	
+camera-jpeg	pingo-lossless	Multiple ICC segments.jpg	580171	565700	100.0	
+camera-jpeg	pingo-lossless	Nexus 4.jpg	2822493	2517935	100.0	
+camera-jpeg	pingo-lossless	Nikon 1 V3.jpg	8761514	7707562	100.0	
+camera-jpeg	pingo-lossless	Nikon Coolpix 775.jpg	744933	680481	100.0	
+camera-jpeg	pingo-lossless	Nokia 3110c (Mobile Phone).jpg	298183	275561	100.0	
+camera-jpeg	pingo-lossless	Nokia Lumia 1520.jpg	4837421	4478288	100.0	
+camera-jpeg	pingo-lossless	Noritsu Koki QSS.jpg	3568344	3313360	100.0	
+camera-jpeg	pingo-lossless	Olympus C3030Z.jpg	405504	3052	100.0	
+camera-jpeg	pingo-lossless	Olympus C40Z.jpg	917675	858318	100.0	
+camera-jpeg	pingo-lossless	OnePlus8.jpg	5528597	4501218	100.0	
+camera-jpeg	pingo-lossless	Oppo R7 Plus.jpg	1914693	1788776	100.0	
+camera-jpeg	pingo-lossless	Panasonic DMC-FZ18.jpg	3741541	3358527	100.0	
+camera-jpeg	pingo-lossless	Panasonic DMC-GF7.jpg	9348608	7192552	100.0	
+camera-jpeg	pingo-lossless	Pentax 645D.jpg	16090679	14053080	100.0	
+camera-jpeg	pingo-lossless	Pentax K-1 Mark II.jpg	16073030	14548917	100.0	
+camera-jpeg	pingo-lossless	Photoshop (1).jpg	567767	539913	100.0	
+camera-jpeg	pingo-lossless	Photoshop (2).jpg	339023	329294	100.0	
+camera-jpeg	pingo-lossless	Reconyx HC500 firmware 3.3.0.jpg	603780	573189	100.0	
+camera-jpeg	pingo-lossless	Reconyx HF2 Pro Covert.jpg	322727	290654	100.0	
+camera-jpeg	pingo-lossless	Ricoh WG20.jpg	4312554	3988880	100.0	
+camera-jpeg	pingo-lossless	Ricoh WG4 GPS.jpg	4573193	4329694	100.0	
+camera-jpeg	pingo-lossless	Samsung EK-GN120 (Galaxy NX).jpg	13572880	12470741	100.0	
+camera-jpeg	pingo-lossless	Samsung GT-I9100 (Galaxy SII).jpg	3308686	2946293	100.0	
+camera-jpeg	pingo-lossless	Sanyo S1.JPG	738611	669180	100.0	
+camera-jpeg	pingo-lossless	Sanyo VPCSX550.jpg	102448	82906	100.0	
+camera-jpeg	pingo-lossless	Seiko Epson PhotoPC 3000Z.jpg	744723	683313	100.0	
+camera-jpeg	pingo-lossless	Sigma DP1 Quattro.jpg	12642011	11279908	100.0	
+camera-jpeg	pingo-lossless	Sigma DP1.jpg	3102563	2718951	100.0	
+camera-jpeg	pingo-lossless	Sony Cybershot (1).jpg	360776	326355	100.0	
+camera-jpeg	pingo-lossless	Sony Cybershot (4).jpg	109641	82057	100.0	
+camera-jpeg	pingo-lossless	Traveler SX330Z.jpg	217088	191319	100.0	
+camera-jpeg	pingo-lossless	Trust PowerCam Zoom LCD 710.JPG	236837	217173	100.0	
+camera-jpeg	pingo-lossless	VTech Kidizoom camera.jpg	1624286	1481355	100.0	
+camera-jpeg	pingo-lossless	metadata-extractor-dotnet issue 51.jpg	132596	105560	100.0	
+phone-jpeg	fileoptimizer	00_Honorowy_Swiadek_Koronny_Polskiej_Kultury3.jpg	1061544	959279	100.0	
+phone-jpeg	fileoptimizer	11_Myasnitskaya_Street_2023-03.jpg	2886289	2644533	100.0	
+phone-jpeg	fileoptimizer	14._Mai_2021_-_IGS_Goslar_Nordeingang.jpg	2645497	2420091	100.0	
+phone-jpeg	fileoptimizer	18._Mai_2021_-_Langenberg_Blick_vom_Finkenbrink.jpg	2327477	2098827	100.0	
+phone-jpeg	fileoptimizer	18_And_18A_The_Square_Retford_4_.jpg	1920854	1817271	100.0	
+phone-jpeg	fileoptimizer	18_And_18A_The_Square_Retford_5_.jpg	2740573	2604609	100.0	
+phone-jpeg	fileoptimizer	18_And_18A_The_Square_Retford_Notts_1_.jpg	2958016	2803437	100.0	
+phone-jpeg	fileoptimizer	18_And_18A_The_Square_Retford_Notts_2_.jpg	2934351	2782614	100.0	
+phone-jpeg	fileoptimizer	18_And_18A_The_Square_Retford_Notts_3_.jpg	3141446	2985449	100.0	
+phone-jpeg	fileoptimizer	19990616_kajsa.jpg	3346632	3063462	None	
+phone-jpeg	fileoptimizer	19_The_Square_Retford.jpg	2468695	2315730	100.0	
+phone-jpeg	fileoptimizer	1st_10_at_UCF_13_43922781235_.jpg	2746206	2519199	100.0	
+phone-jpeg	fileoptimizer	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639544.jpg	2011435	1868863	100.0	
+phone-jpeg	fileoptimizer	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639582.jpg	2179197	2013220	100.0	
+phone-jpeg	fileoptimizer	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639609.jpg	2223985	2047657	100.0	
+phone-jpeg	fileoptimizer	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639612.jpg	2230350	2051180	100.0	
+phone-jpeg	fileoptimizer	20._Mai_2021_-_Bahnstrecke_Oker-Bad_Harzburg_vom_Rupenklint.jpg	3507483	3172181	100.0	
+phone-jpeg	fileoptimizer	2018_UCF_Disney_Parade_24698996007_.jpg	2260783	2087588	100.0	
+phone-jpeg	fileoptimizer	2018_UCF_Disney_Parade_24698996787_.jpg	2421654	2231803	100.0	
+phone-jpeg	fileoptimizer	2021-08-22_Frauenflachs.jpg	4000565	3725000	100.0	
+phone-jpeg	fileoptimizer	2021-08-28_Breitblaettrigen_Platterbse.jpg	1775659	1660594	100.0	
+phone-jpeg	fileoptimizer	20210225_143252_fig_4.jpg	1845785	1622846	100.0	
+phone-jpeg	fileoptimizer	20210323_142545_schoolclass.jpg	3834448	3561402	100.0	
+phone-jpeg	fileoptimizer	20210323_142827_rosemaling.jpg	3065996	2734321	100.0	
+phone-jpeg	fileoptimizer	2026_01_.jpg	5295144	4655465	100.0	
+phone-jpeg	fileoptimizer	2026_02_.jpg	3824213	3315314	100.0	
+phone-jpeg	fileoptimizer	2026_03_.jpg	4216904	3674767	100.0	
+phone-jpeg	fileoptimizer	2026_04.jpg	2176037	1900646	100.0	
+phone-jpeg	fileoptimizer	2026_05_.jpg	4774695	4286898	100.0	
+phone-jpeg	fileoptimizer	2026_05_2.jpg	3305675	3048224	100.0	
+phone-jpeg	fileoptimizer	2026_06_.jpg	3253212	2906696	100.0	
+phone-jpeg	fileoptimizer	2026_07_.jpg	1926261	1728863	100.0	
+phone-jpeg	fileoptimizer	2026_08_.jpg	3725459	3313963	100.0	
+phone-jpeg	fileoptimizer	2026_09_.jpg	4705976	4149297	100.0	
+phone-jpeg	fileoptimizer	2026_10_.jpg	3989159	3509667	100.0	
+phone-jpeg	fileoptimizer	2026_11_.jpg	3863396	3419043	100.0	
+phone-jpeg	fileoptimizer	2026_11_08_.jpg	1802464	1596391	100.0	
+phone-jpeg	fileoptimizer	2026_12_.jpg	4498081	3936763	100.0	
+phone-jpeg	fileoptimizer	_Photograph_of_Borge_Bak_.jpg	3752878	3452726	100.0	
+phone-jpeg	fileoptimizer	_Star_Maiden_.jpg	2404146	2200642	100.0	
+phone-jpeg	mediaopti-85	00_Honorowy_Swiadek_Koronny_Polskiej_Kultury3.jpg	1061544	979469	100.0	
+phone-jpeg	mediaopti-85	11_Myasnitskaya_Street_2023-03.jpg	2886289	2708275	100.0	
+phone-jpeg	mediaopti-85	14._Mai_2021_-_IGS_Goslar_Nordeingang.jpg	2645497	2476665	100.0	
+phone-jpeg	mediaopti-85	18._Mai_2021_-_Langenberg_Blick_vom_Finkenbrink.jpg	2327477	2144028	100.0	
+phone-jpeg	mediaopti-85	18_And_18A_The_Square_Retford_4_.jpg	1920854	1474973	85.0063162	
+phone-jpeg	mediaopti-85	18_And_18A_The_Square_Retford_5_.jpg	2740573	2110318	85.10830465	
+phone-jpeg	mediaopti-85	18_And_18A_The_Square_Retford_Notts_1_.jpg	2958016	2353908	85.05357394	
+phone-jpeg	mediaopti-85	18_And_18A_The_Square_Retford_Notts_2_.jpg	2934351	2322547	85.68477587	
+phone-jpeg	mediaopti-85	18_And_18A_The_Square_Retford_Notts_3_.jpg	3141446	2589141	85.71206802	
+phone-jpeg	mediaopti-85	19990616_kajsa.jpg	3346632	3093611	100.0	
+phone-jpeg	mediaopti-85	19_The_Square_Retford.jpg	2468695	1839051	85.38394556	
+phone-jpeg	mediaopti-85	1st_10_at_UCF_13_43922781235_.jpg	2746206	1272173	85.37016183	
+phone-jpeg	mediaopti-85	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639544.jpg	2011435	1132670	85.05457188	
+phone-jpeg	mediaopti-85	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639582.jpg	2179197	1277402	85.25663921	
+phone-jpeg	mediaopti-85	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639609.jpg	2223985	1342057	85.64335131	
+phone-jpeg	mediaopti-85	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639612.jpg	2230350	1251299	85.02232749	
+phone-jpeg	mediaopti-85	20._Mai_2021_-_Bahnstrecke_Oker-Bad_Harzburg_vom_Rupenklint.jpg	3507483	3239524	100.0	
+phone-jpeg	mediaopti-85	2018_UCF_Disney_Parade_24698996007_.jpg	2260783	1369024	86.09831962	
+phone-jpeg	mediaopti-85	2018_UCF_Disney_Parade_24698996787_.jpg	2421654	1430029	85.01305333	
+phone-jpeg	mediaopti-85	2021-08-22_Frauenflachs.jpg	4000565	2039298	85.15132353	
+phone-jpeg	mediaopti-85	2021-08-28_Breitblaettrigen_Platterbse.jpg	1775659	665566	85.20306103	
+phone-jpeg	mediaopti-85	20210225_143252_fig_4.jpg	1845785	1682200	100.0	
+phone-jpeg	mediaopti-85	20210323_142545_schoolclass.jpg	3834448	3616845	100.0	
+phone-jpeg	mediaopti-85	20210323_142827_rosemaling.jpg	3065996	2800909	100.0	
+phone-jpeg	mediaopti-85	2026_01_.jpg	5295144	5295144	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_02_.jpg	3824213	3824213	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_03_.jpg	4216904	4216904	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_04.jpg	2176037	2176037	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_05_.jpg	4774695	4774695	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_05_2.jpg	3305675	3305675	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_06_.jpg	3253212	3253212	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_07_.jpg	1926261	1926261	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_08_.jpg	3725459	3725459	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_09_.jpg	4705976	4705976	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_10_.jpg	3989159	3989159	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_11_.jpg	3863396	3863396	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_11_08_.jpg	1802464	1802464	100.0	unchanged
+phone-jpeg	mediaopti-85	2026_12_.jpg	4498081	4498081	100.0	unchanged
+phone-jpeg	mediaopti-85	_Photograph_of_Borge_Bak_.jpg	3752878	2662276	85.63097337	
+phone-jpeg	mediaopti-85	_Star_Maiden_.jpg	2404146	2404146	100.0	unchanged
+phone-jpeg	mediaopti-lossless	00_Honorowy_Swiadek_Koronny_Polskiej_Kultury3.jpg	1061544	979469	100.0	
+phone-jpeg	mediaopti-lossless	11_Myasnitskaya_Street_2023-03.jpg	2886289	2708275	100.0	
+phone-jpeg	mediaopti-lossless	14._Mai_2021_-_IGS_Goslar_Nordeingang.jpg	2645497	2476665	100.0	
+phone-jpeg	mediaopti-lossless	18._Mai_2021_-_Langenberg_Blick_vom_Finkenbrink.jpg	2327477	2144028	100.0	
+phone-jpeg	mediaopti-lossless	18_And_18A_The_Square_Retford_4_.jpg	1920854	1833016	100.0	
+phone-jpeg	mediaopti-lossless	18_And_18A_The_Square_Retford_5_.jpg	2740573	2622814	100.0	
+phone-jpeg	mediaopti-lossless	18_And_18A_The_Square_Retford_Notts_1_.jpg	2958016	2819904	100.0	
+phone-jpeg	mediaopti-lossless	18_And_18A_The_Square_Retford_Notts_2_.jpg	2934351	2800890	100.0	
+phone-jpeg	mediaopti-lossless	18_And_18A_The_Square_Retford_Notts_3_.jpg	3141446	2997117	100.0	
+phone-jpeg	mediaopti-lossless	19990616_kajsa.jpg	3346632	3093611	100.0	
+phone-jpeg	mediaopti-lossless	19_The_Square_Retford.jpg	2468695	2331567	100.0	
+phone-jpeg	mediaopti-lossless	1st_10_at_UCF_13_43922781235_.jpg	2746206	2548690	100.0	
+phone-jpeg	mediaopti-lossless	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639544.jpg	2011435	1906698	100.0	
+phone-jpeg	mediaopti-lossless	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639582.jpg	2179197	2052632	100.0	
+phone-jpeg	mediaopti-lossless	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639609.jpg	2223985	2093811	100.0	
+phone-jpeg	mediaopti-lossless	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639612.jpg	2230350	2098473	100.0	
+phone-jpeg	mediaopti-lossless	20._Mai_2021_-_Bahnstrecke_Oker-Bad_Harzburg_vom_Rupenklint.jpg	3507483	3239524	100.0	
+phone-jpeg	mediaopti-lossless	2018_UCF_Disney_Parade_24698996007_.jpg	2260783	2088983	100.0	
+phone-jpeg	mediaopti-lossless	2018_UCF_Disney_Parade_24698996787_.jpg	2421654	2233198	100.0	
+phone-jpeg	mediaopti-lossless	2021-08-22_Frauenflachs.jpg	4000565	3750244	100.0	
+phone-jpeg	mediaopti-lossless	2021-08-28_Breitblaettrigen_Platterbse.jpg	1775659	1680923	100.0	
+phone-jpeg	mediaopti-lossless	20210225_143252_fig_4.jpg	1845785	1682200	100.0	
+phone-jpeg	mediaopti-lossless	20210323_142545_schoolclass.jpg	3834448	3616845	100.0	
+phone-jpeg	mediaopti-lossless	20210323_142827_rosemaling.jpg	3065996	2800909	100.0	
+phone-jpeg	mediaopti-lossless	2026_01_.jpg	5295144	5295144	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_02_.jpg	3824213	3824213	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_03_.jpg	4216904	4216904	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_04.jpg	2176037	2176037	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_05_.jpg	4774695	4774695	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_05_2.jpg	3305675	3305675	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_06_.jpg	3253212	3253212	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_07_.jpg	1926261	1926261	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_08_.jpg	3725459	3725459	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_09_.jpg	4705976	4705976	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_10_.jpg	3989159	3989159	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_11_.jpg	3863396	3863396	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_11_08_.jpg	1802464	1802464	100.0	unchanged
+phone-jpeg	mediaopti-lossless	2026_12_.jpg	4498081	4498081	100.0	unchanged
+phone-jpeg	mediaopti-lossless	_Photograph_of_Borge_Bak_.jpg	3752878	3468703	100.0	
+phone-jpeg	mediaopti-lossless	_Star_Maiden_.jpg	2404146	2404146	100.0	unchanged
+phone-jpeg	mediaopti	00_Honorowy_Swiadek_Koronny_Polskiej_Kultury3.jpg	1061544	979469	100.0	
+phone-jpeg	mediaopti	11_Myasnitskaya_Street_2023-03.jpg	2886289	2708275	100.0	
+phone-jpeg	mediaopti	14._Mai_2021_-_IGS_Goslar_Nordeingang.jpg	2645497	2476665	100.0	
+phone-jpeg	mediaopti	18._Mai_2021_-_Langenberg_Blick_vom_Finkenbrink.jpg	2327477	2144028	100.0	
+phone-jpeg	mediaopti	18_And_18A_The_Square_Retford_4_.jpg	1920854	1833016	100.0	
+phone-jpeg	mediaopti	18_And_18A_The_Square_Retford_5_.jpg	2740573	2622814	100.0	
+phone-jpeg	mediaopti	18_And_18A_The_Square_Retford_Notts_1_.jpg	2958016	2819904	100.0	
+phone-jpeg	mediaopti	18_And_18A_The_Square_Retford_Notts_2_.jpg	2934351	2800890	100.0	
+phone-jpeg	mediaopti	18_And_18A_The_Square_Retford_Notts_3_.jpg	3141446	2997117	100.0	
+phone-jpeg	mediaopti	19990616_kajsa.jpg	3346632	3093611	100.0	
+phone-jpeg	mediaopti	19_The_Square_Retford.jpg	2468695	2331567	100.0	
+phone-jpeg	mediaopti	1st_10_at_UCF_13_43922781235_.jpg	2746206	2548690	100.0	
+phone-jpeg	mediaopti	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639544.jpg	2011435	1906698	100.0	
+phone-jpeg	mediaopti	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639582.jpg	2179197	2052632	100.0	
+phone-jpeg	mediaopti	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639609.jpg	2223985	2093811	100.0	
+phone-jpeg	mediaopti	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639612.jpg	2230350	2098473	100.0	
+phone-jpeg	mediaopti	20._Mai_2021_-_Bahnstrecke_Oker-Bad_Harzburg_vom_Rupenklint.jpg	3507483	3239524	100.0	
+phone-jpeg	mediaopti	2018_UCF_Disney_Parade_24698996007_.jpg	2260783	2088983	100.0	
+phone-jpeg	mediaopti	2018_UCF_Disney_Parade_24698996787_.jpg	2421654	2233198	100.0	
+phone-jpeg	mediaopti	2021-08-22_Frauenflachs.jpg	4000565	3750244	100.0	
+phone-jpeg	mediaopti	2021-08-28_Breitblaettrigen_Platterbse.jpg	1775659	1680923	100.0	
+phone-jpeg	mediaopti	20210225_143252_fig_4.jpg	1845785	1682200	100.0	
+phone-jpeg	mediaopti	20210323_142545_schoolclass.jpg	3834448	3616845	100.0	
+phone-jpeg	mediaopti	20210323_142827_rosemaling.jpg	3065996	2800909	100.0	
+phone-jpeg	mediaopti	2026_01_.jpg	5295144	5295144	100.0	unchanged
+phone-jpeg	mediaopti	2026_02_.jpg	3824213	3824213	100.0	unchanged
+phone-jpeg	mediaopti	2026_03_.jpg	4216904	4216904	100.0	unchanged
+phone-jpeg	mediaopti	2026_04.jpg	2176037	2176037	100.0	unchanged
+phone-jpeg	mediaopti	2026_05_.jpg	4774695	4774695	100.0	unchanged
+phone-jpeg	mediaopti	2026_05_2.jpg	3305675	3305675	100.0	unchanged
+phone-jpeg	mediaopti	2026_06_.jpg	3253212	3253212	100.0	unchanged
+phone-jpeg	mediaopti	2026_07_.jpg	1926261	1926261	100.0	unchanged
+phone-jpeg	mediaopti	2026_08_.jpg	3725459	3725459	100.0	unchanged
+phone-jpeg	mediaopti	2026_09_.jpg	4705976	4705976	100.0	unchanged
+phone-jpeg	mediaopti	2026_10_.jpg	3989159	3989159	100.0	unchanged
+phone-jpeg	mediaopti	2026_11_.jpg	3863396	3863396	100.0	unchanged
+phone-jpeg	mediaopti	2026_11_08_.jpg	1802464	1802464	100.0	unchanged
+phone-jpeg	mediaopti	2026_12_.jpg	4498081	4498081	100.0	unchanged
+phone-jpeg	mediaopti	_Photograph_of_Borge_Bak_.jpg	3752878	3468703	100.0	
+phone-jpeg	mediaopti	_Star_Maiden_.jpg	2404146	2404146	100.0	unchanged
+phone-jpeg	pingo-default	00_Honorowy_Swiadek_Koronny_Polskiej_Kultury3.jpg	1061544	1061544	100.0	unchanged
+phone-jpeg	pingo-default	11_Myasnitskaya_Street_2023-03.jpg	2886289	1749819	86.77859405	
+phone-jpeg	pingo-default	14._Mai_2021_-_IGS_Goslar_Nordeingang.jpg	2645497	1740916	86.11080088	
+phone-jpeg	pingo-default	18._Mai_2021_-_Langenberg_Blick_vom_Finkenbrink.jpg	2327477	1280256	85.59321179	
+phone-jpeg	pingo-default	18_And_18A_The_Square_Retford_4_.jpg	1920854	1770460	88.64017222	
+phone-jpeg	pingo-default	18_And_18A_The_Square_Retford_5_.jpg	2740573	2533799	88.77498521	
+phone-jpeg	pingo-default	18_And_18A_The_Square_Retford_Notts_1_.jpg	2958016	2668667	87.36963289	
+phone-jpeg	pingo-default	18_And_18A_The_Square_Retford_Notts_2_.jpg	2934351	2728397	88.16984869	
+phone-jpeg	pingo-default	18_And_18A_The_Square_Retford_Notts_3_.jpg	3141446	2920012	87.26898698	
+phone-jpeg	pingo-default	19990616_kajsa.jpg	3346632	1597162	83.69935	
+phone-jpeg	pingo-default	19_The_Square_Retford.jpg	2468695	2242230	88.67248045	
+phone-jpeg	pingo-default	1st_10_at_UCF_13_43922781235_.jpg	2746206	1399136	85.82369388	
+phone-jpeg	pingo-default	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639544.jpg	2011435	1257145	85.44535467	
+phone-jpeg	pingo-default	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639582.jpg	2179197	1506800	86.28901034	
+phone-jpeg	pingo-default	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639609.jpg	2223985	1653374	88.33233271	
+phone-jpeg	pingo-default	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639612.jpg	2230350	1656954	88.18188425	
+phone-jpeg	pingo-default	20._Mai_2021_-_Bahnstrecke_Oker-Bad_Harzburg_vom_Rupenklint.jpg	3507483	2466723	87.33736434	
+phone-jpeg	pingo-default	2018_UCF_Disney_Parade_24698996007_.jpg	2260783	1288395	85.40253126	
+phone-jpeg	pingo-default	2018_UCF_Disney_Parade_24698996787_.jpg	2421654	1441254	85.50789095	
+phone-jpeg	pingo-default	2021-08-22_Frauenflachs.jpg	4000565	2177799	85.01928391	
+phone-jpeg	pingo-default	2021-08-28_Breitblaettrigen_Platterbse.jpg	1775659	888673	87.17418678	
+phone-jpeg	pingo-default	20210225_143252_fig_4.jpg	1845785	902424	87.82347682	
+phone-jpeg	pingo-default	20210323_142545_schoolclass.jpg	3834448	2398147	85.86309227	
+phone-jpeg	pingo-default	20210323_142827_rosemaling.jpg	3065996	1700975	85.32515629	
+phone-jpeg	pingo-default	2026_01_.jpg	5295144	4289660	89.3488284	
+phone-jpeg	pingo-default	2026_02_.jpg	3824213	2872301	90.41164893	
+phone-jpeg	pingo-default	2026_03_.jpg	4216904	3262977	88.71365367	
+phone-jpeg	pingo-default	2026_04.jpg	2176037	1291909	87.66493997	
+phone-jpeg	pingo-default	2026_05_.jpg	4774695	3860895	87.87635309	
+phone-jpeg	pingo-default	2026_05_2.jpg	3305675	2439229	86.65202237	
+phone-jpeg	pingo-default	2026_06_.jpg	3253212	2356319	87.80401148	
+phone-jpeg	pingo-default	2026_07_.jpg	1926261	1271963	88.35360273	
+phone-jpeg	pingo-default	2026_08_.jpg	3725459	2837455	90.0893103	
+phone-jpeg	pingo-default	2026_09_.jpg	4705976	3683086	89.37108734	
+phone-jpeg	pingo-default	2026_10_.jpg	3989159	3040368	89.21967674	
+phone-jpeg	pingo-default	2026_11_.jpg	3863396	2978076	88.67159974	
+phone-jpeg	pingo-default	2026_11_08_.jpg	1802464	956164	87.18806014	
+phone-jpeg	pingo-default	2026_12_.jpg	4498081	3462345	88.0524875	
+phone-jpeg	pingo-default	_Photograph_of_Borge_Bak_.jpg	3752878	2336125	85.05623019	
+phone-jpeg	pingo-default	_Star_Maiden_.jpg	2404146	1437813	86.16683723	
+phone-jpeg	pingo-lossless	00_Honorowy_Swiadek_Koronny_Polskiej_Kultury3.jpg	1061544	962423	100.0	
+phone-jpeg	pingo-lossless	11_Myasnitskaya_Street_2023-03.jpg	2886289	2644515	100.0	
+phone-jpeg	pingo-lossless	14._Mai_2021_-_IGS_Goslar_Nordeingang.jpg	2645497	2420073	100.0	
+phone-jpeg	pingo-lossless	18._Mai_2021_-_Langenberg_Blick_vom_Finkenbrink.jpg	2327477	2098809	100.0	
+phone-jpeg	pingo-lossless	18_And_18A_The_Square_Retford_4_.jpg	1920854	1817253	100.0	
+phone-jpeg	pingo-lossless	18_And_18A_The_Square_Retford_5_.jpg	2740573	2604591	100.0	
+phone-jpeg	pingo-lossless	18_And_18A_The_Square_Retford_Notts_1_.jpg	2958016	2803419	100.0	
+phone-jpeg	pingo-lossless	18_And_18A_The_Square_Retford_Notts_2_.jpg	2934351	2782596	100.0	
+phone-jpeg	pingo-lossless	18_And_18A_The_Square_Retford_Notts_3_.jpg	3141446	2985431	100.0	
+phone-jpeg	pingo-lossless	19990616_kajsa.jpg	3346632	3058533	100.0	
+phone-jpeg	pingo-lossless	19_The_Square_Retford.jpg	2468695	2315712	100.0	
+phone-jpeg	pingo-lossless	1st_10_at_UCF_13_43922781235_.jpg	2746206	2520885	100.0	
+phone-jpeg	pingo-lossless	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639544.jpg	2011435	1868845	100.0	
+phone-jpeg	pingo-lossless	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639582.jpg	2179197	2013202	100.0	
+phone-jpeg	pingo-lossless	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639609.jpg	2223985	2047639	100.0	
+phone-jpeg	pingo-lossless	1st_Basmanny_Lane_5_drob_20s1_2023-10_1697639612.jpg	2230350	2051162	100.0	
+phone-jpeg	pingo-lossless	20._Mai_2021_-_Bahnstrecke_Oker-Bad_Harzburg_vom_Rupenklint.jpg	3507483	3172163	100.0	
+phone-jpeg	pingo-lossless	2018_UCF_Disney_Parade_24698996007_.jpg	2260783	2088184	100.0	
+phone-jpeg	pingo-lossless	2018_UCF_Disney_Parade_24698996787_.jpg	2421654	2232399	100.0	
+phone-jpeg	pingo-lossless	2021-08-22_Frauenflachs.jpg	4000565	3728160	100.0	
+phone-jpeg	pingo-lossless	2021-08-28_Breitblaettrigen_Platterbse.jpg	1775659	1663754	100.0	
+phone-jpeg	pingo-lossless	20210225_143252_fig_4.jpg	1845785	1622828	100.0	
+phone-jpeg	pingo-lossless	20210323_142545_schoolclass.jpg	3834448	3561384	100.0	
+phone-jpeg	pingo-lossless	20210323_142827_rosemaling.jpg	3065996	2734509	100.0	
+phone-jpeg	pingo-lossless	2026_01_.jpg	5295144	4656049	100.0	
+phone-jpeg	pingo-lossless	2026_02_.jpg	3824213	3315898	100.0	
+phone-jpeg	pingo-lossless	2026_03_.jpg	4216904	3675351	100.0	
+phone-jpeg	pingo-lossless	2026_04.jpg	2176037	1901230	100.0	
+phone-jpeg	pingo-lossless	2026_05_.jpg	4774695	4287482	100.0	
+phone-jpeg	pingo-lossless	2026_05_2.jpg	3305675	3048808	100.0	
+phone-jpeg	pingo-lossless	2026_06_.jpg	3253212	2907280	100.0	
+phone-jpeg	pingo-lossless	2026_07_.jpg	1926261	1729447	100.0	
+phone-jpeg	pingo-lossless	2026_08_.jpg	3725459	3314547	100.0	
+phone-jpeg	pingo-lossless	2026_09_.jpg	4705976	4149881	100.0	
+phone-jpeg	pingo-lossless	2026_10_.jpg	3989159	3510251	100.0	
+phone-jpeg	pingo-lossless	2026_11_.jpg	3863396	3419627	100.0	
+phone-jpeg	pingo-lossless	2026_11_08_.jpg	1802464	1596975	100.0	
+phone-jpeg	pingo-lossless	2026_12_.jpg	4498081	3940363	100.0	
+phone-jpeg	pingo-lossless	_Photograph_of_Borge_Bak_.jpg	3752878	3455774	100.0	
+phone-jpeg	pingo-lossless	_Star_Maiden_.jpg	2404146	2201226	100.0	
+nasa-jpeg	fileoptimizer	KSC-07PD-2256.jpg	5614164	4930242	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190418-PH_KLS01_0003.jpg	18247803	17681143	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190418-PH_KLS01_0012.jpg	22083255	21112279	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190418-PH_KLS01_0020.jpg	20352792	19716421	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190418-PH_KLS01_0022.jpg	20905662	20226813	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190418-PH_KLS01_0024.jpg	19796258	19158544	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190418-PH_KLS01_0025.jpg	18194048	17549508	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190418-PH_KLS01_0027.jpg	18259571	17577864	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190418-PH_KLS01_0035.jpg	25614135	24491061	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190418-PH_KLS01_0038.jpg	26094278	25019332	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190628-PH_KLS01_0039.jpg	8415483	7644560	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190628-PH_KLS01_0045.jpg	12253814	10705639	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190628-PH_KLS01_0061.jpg	11360757	9873246	100.0	
+nasa-jpeg	fileoptimizer	KSC-20190628-PH_KLS01_0099.jpg	7838250	7200742	100.0	
+nasa-jpeg	fileoptimizer	KSC-20220318-PH-KLS01_0030.jpg	19170414	17793910	100.0	
+nasa-jpeg	fileoptimizer	KSC-20220318-PH-KLS01_0060.jpg	12081699	11582912	100.0	
+nasa-jpeg	fileoptimizer	KSC-20220318-PH-KLS01_0068.jpg	14512182	13911956	100.0	
+nasa-jpeg	fileoptimizer	S73-25140.jpg	5947434	5530732	100.0	
+nasa-jpeg	fileoptimizer	S83-39238.jpg	3941763	3295244	100.0	
+nasa-jpeg	fileoptimizer	nasas-2021-astronaut-candidates_51744776633_o.jpg	5730503	5335452	100.0	
+nasa-jpeg	mediaopti-85	KSC-07PD-2256.jpg	5614164	1611134	85.48561841	
+nasa-jpeg	mediaopti-85	KSC-20190418-PH_KLS01_0003.jpg	18247803	10356669	85.81409453	
+nasa-jpeg	mediaopti-85	KSC-20190418-PH_KLS01_0012.jpg	22083255	12660751	85.92413736	
+nasa-jpeg	mediaopti-85	KSC-20190418-PH_KLS01_0020.jpg	20352792	13355897	85.25468552	
+nasa-jpeg	mediaopti-85	KSC-20190418-PH_KLS01_0022.jpg	20905662	13784970	85.22091353	
+nasa-jpeg	mediaopti-85	KSC-20190418-PH_KLS01_0024.jpg	19796258	11462609	85.3014963	
+nasa-jpeg	mediaopti-85	KSC-20190418-PH_KLS01_0025.jpg	18194048	9639882	85.60047617	
+nasa-jpeg	mediaopti-85	KSC-20190418-PH_KLS01_0027.jpg	18259571	10006181	85.03739596	
+nasa-jpeg	mediaopti-85	KSC-20190418-PH_KLS01_0035.jpg	25614135	13073032	85.04531775	
+nasa-jpeg	mediaopti-85	KSC-20190418-PH_KLS01_0038.jpg	26094278	15206561	85.84857282	
+nasa-jpeg	mediaopti-85	KSC-20190628-PH_KLS01_0039.jpg	8415483	4680750	85.09712178	
+nasa-jpeg	mediaopti-85	KSC-20190628-PH_KLS01_0045.jpg	12253814	8000894	85.13646156	
+nasa-jpeg	mediaopti-85	KSC-20190628-PH_KLS01_0061.jpg	11360757	9429321	85.20472345	
+nasa-jpeg	mediaopti-85	KSC-20190628-PH_KLS01_0099.jpg	7838250	4522934	85.77476543	
+nasa-jpeg	mediaopti-85	KSC-20220318-PH-KLS01_0030.jpg	19170414	17830295	100.0	
+nasa-jpeg	mediaopti-85	KSC-20220318-PH-KLS01_0060.jpg	12081699	4716242	85.22195933	
+nasa-jpeg	mediaopti-85	KSC-20220318-PH-KLS01_0068.jpg	14512182	6684527	85.0489094	
+nasa-jpeg	mediaopti-85	S73-25140.jpg	5947434	5551227	100.0	
+nasa-jpeg	mediaopti-85	S83-39238.jpg	3941763	2799130	85.69672291	
+nasa-jpeg	mediaopti-85	nasas-2021-astronaut-candidates_51744776633_o.jpg	5730503	4770898	85.02811305	
+nasa-jpeg	mediaopti-lossless	KSC-07PD-2256.jpg	5614164	4947195	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190418-PH_KLS01_0003.jpg	18247803	17720161	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190418-PH_KLS01_0012.jpg	22083255	21159204	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190418-PH_KLS01_0020.jpg	20352792	19761769	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190418-PH_KLS01_0022.jpg	20905662	20272079	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190418-PH_KLS01_0024.jpg	19796258	19202126	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190418-PH_KLS01_0025.jpg	18194048	17590595	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190418-PH_KLS01_0027.jpg	18259571	17621987	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190418-PH_KLS01_0035.jpg	25614135	24546120	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190418-PH_KLS01_0038.jpg	26094278	25075547	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190628-PH_KLS01_0039.jpg	8415483	7674506	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190628-PH_KLS01_0045.jpg	12253814	10727514	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190628-PH_KLS01_0061.jpg	11360757	9896390	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20190628-PH_KLS01_0099.jpg	7838250	7229776	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20220318-PH-KLS01_0030.jpg	19170414	17830295	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20220318-PH-KLS01_0060.jpg	12081699	11621365	100.0	
+nasa-jpeg	mediaopti-lossless	KSC-20220318-PH-KLS01_0068.jpg	14512182	13951452	100.0	
+nasa-jpeg	mediaopti-lossless	S73-25140.jpg	5947434	5551227	100.0	
+nasa-jpeg	mediaopti-lossless	S83-39238.jpg	3941763	3312802	100.0	
+nasa-jpeg	mediaopti-lossless	nasas-2021-astronaut-candidates_51744776633_o.jpg	5730503	5369722	100.0	
+nasa-jpeg	mediaopti	KSC-07PD-2256.jpg	5614164	4947195	100.0	
+nasa-jpeg	mediaopti	KSC-20190418-PH_KLS01_0003.jpg	18247803	17720161	100.0	
+nasa-jpeg	mediaopti	KSC-20190418-PH_KLS01_0012.jpg	22083255	21159204	100.0	
+nasa-jpeg	mediaopti	KSC-20190418-PH_KLS01_0020.jpg	20352792	19761769	100.0	
+nasa-jpeg	mediaopti	KSC-20190418-PH_KLS01_0022.jpg	20905662	20272079	100.0	
+nasa-jpeg	mediaopti	KSC-20190418-PH_KLS01_0024.jpg	19796258	19202126	100.0	
+nasa-jpeg	mediaopti	KSC-20190418-PH_KLS01_0025.jpg	18194048	17590595	100.0	
+nasa-jpeg	mediaopti	KSC-20190418-PH_KLS01_0027.jpg	18259571	17621987	100.0	
+nasa-jpeg	mediaopti	KSC-20190418-PH_KLS01_0035.jpg	25614135	24546120	100.0	
+nasa-jpeg	mediaopti	KSC-20190418-PH_KLS01_0038.jpg	26094278	25075547	100.0	
+nasa-jpeg	mediaopti	KSC-20190628-PH_KLS01_0039.jpg	8415483	7674506	100.0	
+nasa-jpeg	mediaopti	KSC-20190628-PH_KLS01_0045.jpg	12253814	10727514	100.0	
+nasa-jpeg	mediaopti	KSC-20190628-PH_KLS01_0061.jpg	11360757	9896390	100.0	
+nasa-jpeg	mediaopti	KSC-20190628-PH_KLS01_0099.jpg	7838250	7229776	100.0	
+nasa-jpeg	mediaopti	KSC-20220318-PH-KLS01_0030.jpg	19170414	17830295	100.0	
+nasa-jpeg	mediaopti	KSC-20220318-PH-KLS01_0060.jpg	12081699	11621365	100.0	
+nasa-jpeg	mediaopti	KSC-20220318-PH-KLS01_0068.jpg	14512182	13951452	100.0	
+nasa-jpeg	mediaopti	S73-25140.jpg	5947434	5551227	100.0	
+nasa-jpeg	mediaopti	S83-39238.jpg	3941763	3312802	100.0	
+nasa-jpeg	mediaopti	nasas-2021-astronaut-candidates_51744776633_o.jpg	5730503	5369722	100.0	
+nasa-jpeg	pingo-default	KSC-07PD-2256.jpg	5614164	1108146	79.17339842	
+nasa-jpeg	pingo-default	KSC-20190418-PH_KLS01_0003.jpg	18247803	2845429	67.90336649	
+nasa-jpeg	pingo-default	KSC-20190418-PH_KLS01_0012.jpg	22083255	7608737	80.59574527	
+nasa-jpeg	pingo-default	KSC-20190418-PH_KLS01_0020.jpg	20352792	6845278	78.89840704	
+nasa-jpeg	pingo-default	KSC-20190418-PH_KLS01_0022.jpg	20905662	7114075	78.92790156	
+nasa-jpeg	pingo-default	KSC-20190418-PH_KLS01_0024.jpg	19796258	6490695	79.41658623	
+nasa-jpeg	pingo-default	KSC-20190418-PH_KLS01_0025.jpg	18194048	5130887	79.50282221	
+nasa-jpeg	pingo-default	KSC-20190418-PH_KLS01_0027.jpg	18259571	5284179	79.64947098	
+nasa-jpeg	pingo-default	KSC-20190418-PH_KLS01_0035.jpg	25614135	8262459	80.20470784	
+nasa-jpeg	pingo-default	KSC-20190418-PH_KLS01_0038.jpg	26094278	8543767	79.81986365	
+nasa-jpeg	pingo-default	KSC-20190628-PH_KLS01_0039.jpg	8415483	2557445	81.45817217	
+nasa-jpeg	pingo-default	KSC-20190628-PH_KLS01_0045.jpg	12253814	3061313	80.38953784	
+nasa-jpeg	pingo-default	KSC-20190628-PH_KLS01_0061.jpg	11360757	3331581	81.5358054	
+nasa-jpeg	pingo-default	KSC-20190628-PH_KLS01_0099.jpg	7838250	1628666	80.45177593	
+nasa-jpeg	pingo-default	KSC-20220318-PH-KLS01_0030.jpg	19170414	4325977	75.1168023	
+nasa-jpeg	pingo-default	KSC-20220318-PH-KLS01_0060.jpg	12081699	2851062	81.86781458	
+nasa-jpeg	pingo-default	KSC-20220318-PH-KLS01_0068.jpg	14512182	3378932	80.65224334	
+nasa-jpeg	pingo-default	S73-25140.jpg	5947434	5947434	100.0	unchanged
+nasa-jpeg	pingo-default	S83-39238.jpg	3941763	3941763	100.0	unchanged
+nasa-jpeg	pingo-default	nasas-2021-astronaut-candidates_51744776633_o.jpg	5730503	5730503	100.0	unchanged
+nasa-jpeg	pingo-lossless	KSC-07PD-2256.jpg	5614164	4943072	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190418-PH_KLS01_0003.jpg	18247803	17684303	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190418-PH_KLS01_0012.jpg	22083255	21115439	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190418-PH_KLS01_0020.jpg	20352792	19719581	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190418-PH_KLS01_0022.jpg	20905662	20229973	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190418-PH_KLS01_0024.jpg	19796258	19161755	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190418-PH_KLS01_0025.jpg	18194048	17552668	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190418-PH_KLS01_0027.jpg	18259571	17581024	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190418-PH_KLS01_0035.jpg	25614135	24494221	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190418-PH_KLS01_0038.jpg	26094278	25022492	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190628-PH_KLS01_0039.jpg	8415483	7644542	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190628-PH_KLS01_0045.jpg	12253814	10708799	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190628-PH_KLS01_0061.jpg	11360757	9876406	100.0	
+nasa-jpeg	pingo-lossless	KSC-20190628-PH_KLS01_0099.jpg	7838250	7200724	100.0	
+nasa-jpeg	pingo-lossless	KSC-20220318-PH-KLS01_0030.jpg	19170414	17797070	100.0	
+nasa-jpeg	pingo-lossless	KSC-20220318-PH-KLS01_0060.jpg	12081699	11586072	100.0	
+nasa-jpeg	pingo-lossless	KSC-20220318-PH-KLS01_0068.jpg	14512182	13915116	100.0	
+nasa-jpeg	pingo-lossless	S73-25140.jpg	5947434	5533964	100.0	
+nasa-jpeg	pingo-lossless	S83-39238.jpg	3941763	3298864	100.0	
+nasa-jpeg	pingo-lossless	nasas-2021-astronaut-candidates_51744776633_o.jpg	5730503	5339517	100.0	
+jpeg-kodak	fileoptimizer	kodim01.jpg	248741	225794	100.0	
+jpeg-kodak	fileoptimizer	kodim02.jpg	189659	177366	100.0	
+jpeg-kodak	fileoptimizer	kodim03.jpg	144046	136874	100.0	
+jpeg-kodak	fileoptimizer	kodim04.jpg	185744	172972	100.0	
+jpeg-kodak	fileoptimizer	kodim05.jpg	272210	244541	100.0	
+jpeg-kodak	fileoptimizer	kodim06.jpg	210090	193751	100.0	
+jpeg-kodak	fileoptimizer	kodim07.jpg	164594	153235	100.0	
+jpeg-kodak	fileoptimizer	kodim08.jpg	275219	247253	100.0	
+jpeg-kodak	fileoptimizer	kodim09.jpg	161249	150011	100.0	
+jpeg-kodak	fileoptimizer	kodim10.jpg	170935	159749	100.0	
+jpeg-kodak	fileoptimizer	kodim11.jpg	202162	187615	100.0	
+jpeg-kodak	fileoptimizer	kodim12.jpg	156579	147840	100.0	
+jpeg-kodak	fileoptimizer	kodim13.jpg	303123	269438	100.0	
+jpeg-kodak	fileoptimizer	kodim14.jpg	243347	222503	100.0	
+jpeg-kodak	fileoptimizer	kodim15.jpg	172506	161046	100.0	
+jpeg-kodak	fileoptimizer	kodim16.jpg	171695	160629	100.0	
+jpeg-kodak	fileoptimizer	kodim17.jpg	177639	164190	100.0	
+jpeg-kodak	fileoptimizer	kodim18.jpg	251025	226710	100.0	
+jpeg-kodak	fileoptimizer	kodim19.jpg	200686	185212	100.0	
+jpeg-kodak	fileoptimizer	kodim20.jpg	146957	135754	100.0	
+jpeg-kodak	fileoptimizer	kodim21.jpg	204669	187058	100.0	
+jpeg-kodak	fileoptimizer	kodim22.jpg	217939	200084	100.0	
+jpeg-kodak	fileoptimizer	kodim23.jpg	152434	141997	100.0	
+jpeg-kodak	fileoptimizer	kodim24.jpg	235022	215296	100.0	
+jpeg-kodak	mediaopti-85	kodim01.jpg	248741	149874	85.71301648	
+jpeg-kodak	mediaopti-85	kodim02.jpg	189659	103086	85.14720254	
+jpeg-kodak	mediaopti-85	kodim03.jpg	144046	71661	86.15058052	
+jpeg-kodak	mediaopti-85	kodim04.jpg	185744	96719	85.20852994	
+jpeg-kodak	mediaopti-85	kodim05.jpg	272210	156041	86.06563962	
+jpeg-kodak	mediaopti-85	kodim06.jpg	210090	114957	84.95564994	
+jpeg-kodak	mediaopti-85	kodim07.jpg	164594	78143	85.57187794	
+jpeg-kodak	mediaopti-85	kodim08.jpg	275219	152827	85.28560047	
+jpeg-kodak	mediaopti-85	kodim09.jpg	161249	78617	85.75073549	
+jpeg-kodak	mediaopti-85	kodim10.jpg	170935	86638	85.8666785	
+jpeg-kodak	mediaopti-85	kodim11.jpg	202162	110750	85.17839979	
+jpeg-kodak	mediaopti-85	kodim12.jpg	156579	81141	85.4384853	
+jpeg-kodak	mediaopti-85	kodim13.jpg	303123	190215	86.58760188	
+jpeg-kodak	mediaopti-85	kodim14.jpg	243347	135230	85.56675593	
+jpeg-kodak	mediaopti-85	kodim15.jpg	172506	92205	85.10543676	
+jpeg-kodak	mediaopti-85	kodim16.jpg	171695	89812	85.56664638	
+jpeg-kodak	mediaopti-85	kodim17.jpg	177639	89027	85.57482414	
+jpeg-kodak	mediaopti-85	kodim18.jpg	251025	148629	86.17660251	
+jpeg-kodak	mediaopti-85	kodim19.jpg	200686	108826	85.57774761	
+jpeg-kodak	mediaopti-85	kodim20.jpg	146957	75311	85.46384283	
+jpeg-kodak	mediaopti-85	kodim21.jpg	204669	110726	85.552372	
+jpeg-kodak	mediaopti-85	kodim22.jpg	217939	113064	85.56420819	
+jpeg-kodak	mediaopti-85	kodim23.jpg	152434	65573	85.11506822	
+jpeg-kodak	mediaopti-85	kodim24.jpg	235022	133280	85.59258289	
+jpeg-kodak	mediaopti	kodim01.jpg	248741	226348	100.0	
+jpeg-kodak	mediaopti	kodim02.jpg	189659	171934	93.41564408	
+jpeg-kodak	mediaopti	kodim03.jpg	144046	137428	100.0	
+jpeg-kodak	mediaopti	kodim04.jpg	185744	167802	93.03594008	
+jpeg-kodak	mediaopti	kodim05.jpg	272210	245095	100.0	
+jpeg-kodak	mediaopti	kodim06.jpg	210090	194305	100.0	
+jpeg-kodak	mediaopti	kodim07.jpg	164594	143681	93.44557234	
+jpeg-kodak	mediaopti	kodim08.jpg	275219	247807	100.0	
+jpeg-kodak	mediaopti	kodim09.jpg	161249	150565	100.0	
+jpeg-kodak	mediaopti	kodim10.jpg	170935	160303	100.0	
+jpeg-kodak	mediaopti	kodim11.jpg	202162	188169	100.0	
+jpeg-kodak	mediaopti	kodim12.jpg	156579	148394	100.0	
+jpeg-kodak	mediaopti	kodim13.jpg	303123	269992	100.0	
+jpeg-kodak	mediaopti	kodim14.jpg	243347	223057	100.0	
+jpeg-kodak	mediaopti	kodim15.jpg	172506	161600	100.0	
+jpeg-kodak	mediaopti	kodim16.jpg	171695	161183	100.0	
+jpeg-kodak	mediaopti	kodim17.jpg	177639	164744	100.0	
+jpeg-kodak	mediaopti	kodim18.jpg	251025	227264	100.0	
+jpeg-kodak	mediaopti	kodim19.jpg	200686	185766	100.0	
+jpeg-kodak	mediaopti	kodim20.jpg	146957	136308	100.0	
+jpeg-kodak	mediaopti	kodim21.jpg	204669	187612	100.0	
+jpeg-kodak	mediaopti	kodim22.jpg	217939	194251	93.39650034	
+jpeg-kodak	mediaopti	kodim23.jpg	152434	142551	100.0	
+jpeg-kodak	mediaopti	kodim24.jpg	235022	215850	100.0	
+jpeg-kodak	mediaopti-lossless	kodim01.jpg	248741	226348	100.0	
+jpeg-kodak	mediaopti-lossless	kodim02.jpg	189659	177920	100.0	
+jpeg-kodak	mediaopti-lossless	kodim03.jpg	144046	137428	100.0	
+jpeg-kodak	mediaopti-lossless	kodim04.jpg	185744	173526	100.0	
+jpeg-kodak	mediaopti-lossless	kodim05.jpg	272210	245095	100.0	
+jpeg-kodak	mediaopti-lossless	kodim06.jpg	210090	194305	100.0	
+jpeg-kodak	mediaopti-lossless	kodim07.jpg	164594	153789	100.0	
+jpeg-kodak	mediaopti-lossless	kodim08.jpg	275219	247807	100.0	
+jpeg-kodak	mediaopti-lossless	kodim09.jpg	161249	150565	100.0	
+jpeg-kodak	mediaopti-lossless	kodim10.jpg	170935	160303	100.0	
+jpeg-kodak	mediaopti-lossless	kodim11.jpg	202162	188169	100.0	
+jpeg-kodak	mediaopti-lossless	kodim12.jpg	156579	148394	100.0	
+jpeg-kodak	mediaopti-lossless	kodim13.jpg	303123	269992	100.0	
+jpeg-kodak	mediaopti-lossless	kodim14.jpg	243347	223057	100.0	
+jpeg-kodak	mediaopti-lossless	kodim15.jpg	172506	161600	100.0	
+jpeg-kodak	mediaopti-lossless	kodim16.jpg	171695	161183	100.0	
+jpeg-kodak	mediaopti-lossless	kodim17.jpg	177639	164744	100.0	
+jpeg-kodak	mediaopti-lossless	kodim18.jpg	251025	227264	100.0	
+jpeg-kodak	mediaopti-lossless	kodim19.jpg	200686	185766	100.0	
+jpeg-kodak	mediaopti-lossless	kodim20.jpg	146957	136308	100.0	
+jpeg-kodak	mediaopti-lossless	kodim21.jpg	204669	187612	100.0	
+jpeg-kodak	mediaopti-lossless	kodim22.jpg	217939	200638	100.0	
+jpeg-kodak	mediaopti-lossless	kodim23.jpg	152434	142551	100.0	
+jpeg-kodak	mediaopti-lossless	kodim24.jpg	235022	215850	100.0	
+jpeg-kodak	pingo-default	kodim01.jpg	248741	165729	87.25529999	
+jpeg-kodak	pingo-default	kodim02.jpg	189659	121357	86.96864666	
+jpeg-kodak	pingo-default	kodim03.jpg	144046	75851	84.76305254	
+jpeg-kodak	pingo-default	kodim04.jpg	185744	106319	84.55136813	
+jpeg-kodak	pingo-default	kodim05.jpg	272210	183793	89.09531841	
+jpeg-kodak	pingo-default	kodim06.jpg	210090	136475	86.7984578	
+jpeg-kodak	pingo-default	kodim07.jpg	164594	99172	89.30259417	
+jpeg-kodak	pingo-default	kodim08.jpg	275219	184441	88.62800291	
+jpeg-kodak	pingo-default	kodim09.jpg	161249	94484	87.04870586	
+jpeg-kodak	pingo-default	kodim10.jpg	170935	103713	87.44688649	
+jpeg-kodak	pingo-default	kodim11.jpg	202162	133444	87.70383893	
+jpeg-kodak	pingo-default	kodim12.jpg	156579	92911	86.86122623	
+jpeg-kodak	pingo-default	kodim13.jpg	303123	202408	87.48211792	
+jpeg-kodak	pingo-default	kodim14.jpg	243347	161881	87.81161326	
+jpeg-kodak	pingo-default	kodim15.jpg	172506	110052	87.72384073	
+jpeg-kodak	pingo-default	kodim16.jpg	171695	105189	87.33303159	
+jpeg-kodak	pingo-default	kodim17.jpg	177639	107459	88.08601319	
+jpeg-kodak	pingo-default	kodim18.jpg	251025	168582	86.93534765	
+jpeg-kodak	pingo-default	kodim19.jpg	200686	127011	87.13749006	
+jpeg-kodak	pingo-default	kodim20.jpg	146957	93363	88.23246204	
+jpeg-kodak	pingo-default	kodim21.jpg	204669	128021	86.82019896	
+jpeg-kodak	pingo-default	kodim22.jpg	217939	143643	87.7641675	
+jpeg-kodak	pingo-default	kodim23.jpg	152434	63267	85.1064545	
+jpeg-kodak	pingo-default	kodim24.jpg	235022	158665	88.34682837	
+jpeg-kodak	pingo-lossless	kodim01.jpg	248741	226330	100.0	
+jpeg-kodak	pingo-lossless	kodim02.jpg	189659	177902	100.0	
+jpeg-kodak	pingo-lossless	kodim03.jpg	144046	137410	100.0	
+jpeg-kodak	pingo-lossless	kodim04.jpg	185744	173508	100.0	
+jpeg-kodak	pingo-lossless	kodim05.jpg	272210	245077	100.0	
+jpeg-kodak	pingo-lossless	kodim06.jpg	210090	194287	100.0	
+jpeg-kodak	pingo-lossless	kodim07.jpg	164594	153771	100.0	
+jpeg-kodak	pingo-lossless	kodim08.jpg	275219	247789	100.0	
+jpeg-kodak	pingo-lossless	kodim09.jpg	161249	150547	100.0	
+jpeg-kodak	pingo-lossless	kodim10.jpg	170935	160285	100.0	
+jpeg-kodak	pingo-lossless	kodim11.jpg	202162	188151	100.0	
+jpeg-kodak	pingo-lossless	kodim12.jpg	156579	148376	100.0	
+jpeg-kodak	pingo-lossless	kodim13.jpg	303123	269974	100.0	
+jpeg-kodak	pingo-lossless	kodim14.jpg	243347	223039	100.0	
+jpeg-kodak	pingo-lossless	kodim15.jpg	172506	161582	100.0	
+jpeg-kodak	pingo-lossless	kodim16.jpg	171695	161165	100.0	
+jpeg-kodak	pingo-lossless	kodim17.jpg	177639	164729	100.0	
+jpeg-kodak	pingo-lossless	kodim18.jpg	251025	227246	100.0	
+jpeg-kodak	pingo-lossless	kodim19.jpg	200686	185748	100.0	
+jpeg-kodak	pingo-lossless	kodim20.jpg	146957	136290	100.0	
+jpeg-kodak	pingo-lossless	kodim21.jpg	204669	187594	100.0	
+jpeg-kodak	pingo-lossless	kodim22.jpg	217939	200620	100.0	
+jpeg-kodak	pingo-lossless	kodim23.jpg	152434	142533	100.0	
+jpeg-kodak	pingo-lossless	kodim24.jpg	235022	215832	100.0	
+png	fileoptimizer	1-3_Strada_Episcopiei_Bucharest_06_.png	14948999	10279985	100.0	
+png	fileoptimizer	1-3_Strada_Episcopiei_Bucharest_07_.png	16840385	12176522	100.0	
+png	fileoptimizer	20200620_Screenshot_Chamapedia.ch.png	1371716	939516	100.0	
+png	fileoptimizer	20200620_Screenshot_Wetzipedia.ch.png	690731	495716	100.0	
+png	fileoptimizer	20200620_Screenshot_ka.stadtwiki.net.png	280863	280182	100.0	
+png	fileoptimizer	20200709_Screenshot_WikiApiary.png	454602	348846	100.0	
+png	fileoptimizer	20200709_Screenshot_Wikibase_Registry.png	295634	224058	100.0	
+png	fileoptimizer	20210406_Screenshot_MediaWiki.org.png	465537	353767	100.0	
+png	fileoptimizer	20230911_Screenshot_PotsdamWiki.png	1448711	1076015	100.0	
+png	fileoptimizer	20231024_Screenshot_Stadtgeschichtslexikon_Ingolstadt.png	1703443	1226678	100.0	
+png	fileoptimizer	AVPU_scale_diagram_-_bs.png	53392	19857	100.0	
+png	fileoptimizer	A_Course_of_Shingles_diagram-ar.png	116064	96685	100.0	
+png	fileoptimizer	A_Course_of_Shingles_diagram.png	105307	92625	100.0	
+png	fileoptimizer	A_graphical_representation_of_the_syntax_tree_v3.png	61082	27821	100.0	
+png	fileoptimizer	Aerosol_spray_top_luxrender_with_numbers_.png	11765718	9330594	100.0	
+png	fileoptimizer	AntigenicShift_HiRes.png	3870712	3653635	100.0	
+png	fileoptimizer	Blood_clot_diagram_pt.png	92088	68147	100.0	
+png	fileoptimizer	Climate_diagram_of_Turkey_Sensoy_S._et_al_2008_.png	97154	72428	100.0	
+png	fileoptimizer	CodeChef-Screenshot_2024-02-13-00-33.png	111777	75338	100.0	
+png	fileoptimizer	Cornell_Box_Octane_Render_2K_16bit_.png	15416647	14965237	100.0	16-bit
+png	fileoptimizer	Cornell_Box_Octane_Render_2K_8bit_.png	2904625	2718027	100.0	
+png	fileoptimizer	Cornell_Box_Octane_Render_512px_16bit_.png	986485	949759	100.0	16-bit
+png	fileoptimizer	DBW-Render_-_Brick.png	1066320	839264	100.0	
+png	fileoptimizer	DBW-Render_-_Moon_over_an_Island.png	315893	249001	100.0	
+png	fileoptimizer	Diagram_-_Inkluzivn_design.png	843034	630563	100.0	
+png	fileoptimizer	Diagram_GTD_cs.png	125617	73022	100.0	
+png	fileoptimizer	Instant_Diffs_screenshot_light_en.png	105922	68953	100.0	
+png	fileoptimizer	Open-Xchange_Screenshot_Einstellungsmen_.png	242854	180414	100.0	
+png	fileoptimizer	PaintedMetal001_4K_Color.png	17605271	17602876	100.0	
+png	fileoptimizer	PaintedMetal001_4K_Metalness.png	1060705	951402	100.0	
+png	fileoptimizer	Screenshot_Arc_Browser.png	1865853	1059285	100.0	
+png	fileoptimizer	Screenshot_DarkCosmos_Alpha.png	757120	447289	100.0	
+png	fileoptimizer	Screenshot_iwamizawa_20210920.png	127479	103471	100.0	
+png	fileoptimizer	Screenshot_of_Minnesota_Project_banner.png	157560	80694	100.0	
+png	fileoptimizer	Screenshot_of_SubNetCalc.png	233003	180018	100.0	
+png	fileoptimizer	Screenshot_of_System-Tools.png	152604	115510	100.0	
+png	fileoptimizer	Screenshot_of_WALTR_PRO.png	148117	105370	100.0	
+png	fileoptimizer	Screenshot_of_Wikipedia_category_page_with_colour_coded_annotations.png	226020	124804	100.0	
+png	fileoptimizer	Screenshot_of_an_issue_message.png	130623	60924	100.0	
+png	fileoptimizer	_589683_2010_RF43_orbit_diagram_jpl.png	111376	73441	100.0	
+png	mediaopti-85	1-3_Strada_Episcopiei_Bucharest_06_.png	14948999	5191403	85.42396725	
+png	mediaopti-85	1-3_Strada_Episcopiei_Bucharest_07_.png	16840385	5781679	85.60362658	
+png	mediaopti-85	20200620_Screenshot_Chamapedia.ch.png	1371716	949713	100.0	
+png	mediaopti-85	20200620_Screenshot_Wetzipedia.ch.png	690731	505007	100.0	
+png	mediaopti-85	20200620_Screenshot_ka.stadtwiki.net.png	280863	280863	100.0	unchanged
+png	mediaopti-85	20200709_Screenshot_WikiApiary.png	454602	349699	100.0	
+png	mediaopti-85	20200709_Screenshot_Wikibase_Registry.png	295634	224961	100.0	
+png	mediaopti-85	20210406_Screenshot_MediaWiki.org.png	465537	356787	100.0	
+png	mediaopti-85	20230911_Screenshot_PotsdamWiki.png	1448711	925081	86.88910175	
+png	mediaopti-85	20231024_Screenshot_Stadtgeschichtslexikon_Ingolstadt.png	1703443	914285	85.81570828	
+png	mediaopti-85	AVPU_scale_diagram_-_bs.png	53392	20023	100.0	
+png	mediaopti-85	A_Course_of_Shingles_diagram-ar.png	116064	77785	85.15111519	
+png	mediaopti-85	A_Course_of_Shingles_diagram.png	105307	73592	85.6229866	
+png	mediaopti-85	A_graphical_representation_of_the_syntax_tree_v3.png	61082	33779	100.0	
+png	mediaopti-85	Aerosol_spray_top_luxrender_with_numbers_.png	11765718	1947738	85.42401312	
+png	mediaopti-85	AntigenicShift_HiRes.png	3870712	2948152	86.55184276	
+png	mediaopti-85	Blood_clot_diagram_pt.png	92088	37965	85.69232259	
+png	mediaopti-85	Climate_diagram_of_Turkey_Sensoy_S._et_al_2008_.png	97154	78748	100.0	
+png	mediaopti-85	CodeChef-Screenshot_2024-02-13-00-33.png	111777	75570	100.0	
+png	mediaopti-85	Cornell_Box_Octane_Render_2K_16bit_.png	15416647	451799	85.85291934	16-bit
+png	mediaopti-85	Cornell_Box_Octane_Render_2K_8bit_.png	2904625	462945	86.06450183	
+png	mediaopti-85	Cornell_Box_Octane_Render_512px_16bit_.png	986485	47915	86.36080583	16-bit
+png	mediaopti-85	DBW-Render_-_Brick.png	1066320	668637	86.35125143	
+png	mediaopti-85	DBW-Render_-_Moon_over_an_Island.png	315893	248949	100.0	
+png	mediaopti-85	Diagram_-_Inkluzivn_design.png	843034	456871	89.72328371	
+png	mediaopti-85	Diagram_GTD_cs.png	125617	84579	100.0	
+png	mediaopti-85	Instant_Diffs_screenshot_light_en.png	105922	71766	100.0	
+png	mediaopti-85	Open-Xchange_Screenshot_Einstellungsmen_.png	242854	180774	100.0	
+png	mediaopti-85	PaintedMetal001_4K_Color.png	17605271	7304815	86.17430207	
+png	mediaopti-85	PaintedMetal001_4K_Metalness.png	1060705	984774	100.0	
+png	mediaopti-85	Screenshot_Arc_Browser.png	1865853	1070885	100.0	
+png	mediaopti-85	Screenshot_DarkCosmos_Alpha.png	757120	454598	100.0	
+png	mediaopti-85	Screenshot_iwamizawa_20210920.png	127479	108907	100.0	
+png	mediaopti-85	Screenshot_of_Minnesota_Project_banner.png	157560	82073	100.0	
+png	mediaopti-85	Screenshot_of_SubNetCalc.png	233003	180391	100.0	
+png	mediaopti-85	Screenshot_of_System-Tools.png	152604	115508	100.0	
+png	mediaopti-85	Screenshot_of_WALTR_PRO.png	148117	95230	86.16817867	
+png	mediaopti-85	Screenshot_of_Wikipedia_category_page_with_colour_coded_annotations.png	226020	127118	100.0	
+png	mediaopti-85	Screenshot_of_an_issue_message.png	130623	65300	100.0	
+png	mediaopti-85	_589683_2010_RF43_orbit_diagram_jpl.png	111376	73678	100.0	
+png	mediaopti-lossless	1-3_Strada_Episcopiei_Bucharest_06_.png	14948999	10270316	100.0	
+png	mediaopti-lossless	1-3_Strada_Episcopiei_Bucharest_07_.png	16840385	12160552	100.0	
+png	mediaopti-lossless	20200620_Screenshot_Chamapedia.ch.png	1371716	949713	100.0	
+png	mediaopti-lossless	20200620_Screenshot_Wetzipedia.ch.png	690731	505007	100.0	
+png	mediaopti-lossless	20200620_Screenshot_ka.stadtwiki.net.png	280863	280863	100.0	unchanged
+png	mediaopti-lossless	20200709_Screenshot_WikiApiary.png	454602	349699	100.0	
+png	mediaopti-lossless	20200709_Screenshot_Wikibase_Registry.png	295634	224961	100.0	
+png	mediaopti-lossless	20210406_Screenshot_MediaWiki.org.png	465537	356787	100.0	
+png	mediaopti-lossless	20230911_Screenshot_PotsdamWiki.png	1448711	1074962	100.0	
+png	mediaopti-lossless	20231024_Screenshot_Stadtgeschichtslexikon_Ingolstadt.png	1703443	1226922	100.0	
+png	mediaopti-lossless	AVPU_scale_diagram_-_bs.png	53392	20023	100.0	
+png	mediaopti-lossless	A_Course_of_Shingles_diagram-ar.png	116064	96238	100.0	
+png	mediaopti-lossless	A_Course_of_Shingles_diagram.png	105307	92544	100.0	
+png	mediaopti-lossless	A_graphical_representation_of_the_syntax_tree_v3.png	61082	33779	100.0	
+png	mediaopti-lossless	Aerosol_spray_top_luxrender_with_numbers_.png	11765718	8962245	100.0	
+png	mediaopti-lossless	AntigenicShift_HiRes.png	3870712	3653795	100.0	
+png	mediaopti-lossless	Blood_clot_diagram_pt.png	92088	71078	100.0	
+png	mediaopti-lossless	Climate_diagram_of_Turkey_Sensoy_S._et_al_2008_.png	97154	78748	100.0	
+png	mediaopti-lossless	CodeChef-Screenshot_2024-02-13-00-33.png	111777	75570	100.0	
+png	mediaopti-lossless	Cornell_Box_Octane_Render_2K_16bit_.png	15416647	14983110	100.0	16-bit
+png	mediaopti-lossless	Cornell_Box_Octane_Render_2K_8bit_.png	2904625	2752136	100.0	
+png	mediaopti-lossless	Cornell_Box_Octane_Render_512px_16bit_.png	986485	951056	100.0	16-bit
+png	mediaopti-lossless	DBW-Render_-_Brick.png	1066320	839428	100.0	
+png	mediaopti-lossless	DBW-Render_-_Moon_over_an_Island.png	315893	248949	100.0	
+png	mediaopti-lossless	Diagram_-_Inkluzivn_design.png	843034	636170	100.0	
+png	mediaopti-lossless	Diagram_GTD_cs.png	125617	84579	100.0	
+png	mediaopti-lossless	Instant_Diffs_screenshot_light_en.png	105922	71766	100.0	
+png	mediaopti-lossless	Open-Xchange_Screenshot_Einstellungsmen_.png	242854	180774	100.0	
+png	mediaopti-lossless	PaintedMetal001_4K_Color.png	17605271	17605271	100.0	unchanged
+png	mediaopti-lossless	PaintedMetal001_4K_Metalness.png	1060705	984774	100.0	
+png	mediaopti-lossless	Screenshot_Arc_Browser.png	1865853	1070885	100.0	
+png	mediaopti-lossless	Screenshot_DarkCosmos_Alpha.png	757120	454598	100.0	
+png	mediaopti-lossless	Screenshot_iwamizawa_20210920.png	127479	108907	100.0	
+png	mediaopti-lossless	Screenshot_of_Minnesota_Project_banner.png	157560	82073	100.0	
+png	mediaopti-lossless	Screenshot_of_SubNetCalc.png	233003	180391	100.0	
+png	mediaopti-lossless	Screenshot_of_System-Tools.png	152604	115508	100.0	
+png	mediaopti-lossless	Screenshot_of_WALTR_PRO.png	148117	105624	100.0	
+png	mediaopti-lossless	Screenshot_of_Wikipedia_category_page_with_colour_coded_annotations.png	226020	127118	100.0	
+png	mediaopti-lossless	Screenshot_of_an_issue_message.png	130623	65300	100.0	
+png	mediaopti-lossless	_589683_2010_RF43_orbit_diagram_jpl.png	111376	73678	100.0	
+png	mediaopti	1-3_Strada_Episcopiei_Bucharest_06_.png	14948999	10270316	100.0	
+png	mediaopti	1-3_Strada_Episcopiei_Bucharest_07_.png	16840385	10093254	93.026639	
+png	mediaopti	20200620_Screenshot_Chamapedia.ch.png	1371716	949713	100.0	
+png	mediaopti	20200620_Screenshot_Wetzipedia.ch.png	690731	505007	100.0	
+png	mediaopti	20200620_Screenshot_ka.stadtwiki.net.png	280863	280863	100.0	unchanged
+png	mediaopti	20200709_Screenshot_WikiApiary.png	454602	349699	100.0	
+png	mediaopti	20200709_Screenshot_Wikibase_Registry.png	295634	224961	100.0	
+png	mediaopti	20210406_Screenshot_MediaWiki.org.png	465537	356787	100.0	
+png	mediaopti	20230911_Screenshot_PotsdamWiki.png	1448711	1074962	100.0	
+png	mediaopti	20231024_Screenshot_Stadtgeschichtslexikon_Ingolstadt.png	1703443	1226922	100.0	
+png	mediaopti	AVPU_scale_diagram_-_bs.png	53392	20023	100.0	
+png	mediaopti	A_Course_of_Shingles_diagram-ar.png	116064	96238	100.0	
+png	mediaopti	A_Course_of_Shingles_diagram.png	105307	92544	100.0	
+png	mediaopti	A_graphical_representation_of_the_syntax_tree_v3.png	61082	33779	100.0	
+png	mediaopti	Aerosol_spray_top_luxrender_with_numbers_.png	11765718	8962245	100.0	
+png	mediaopti	AntigenicShift_HiRes.png	3870712	3653795	100.0	
+png	mediaopti	Blood_clot_diagram_pt.png	92088	49641	93.44978205	
+png	mediaopti	Climate_diagram_of_Turkey_Sensoy_S._et_al_2008_.png	97154	78748	100.0	
+png	mediaopti	CodeChef-Screenshot_2024-02-13-00-33.png	111777	75570	100.0	
+png	mediaopti	Cornell_Box_Octane_Render_2K_16bit_.png	15416647	14983110	100.0	16-bit
+png	mediaopti	Cornell_Box_Octane_Render_2K_8bit_.png	2904625	2189667	92.94110212	
+png	mediaopti	Cornell_Box_Octane_Render_512px_16bit_.png	986485	83750	94.1168102	16-bit
+png	mediaopti	DBW-Render_-_Brick.png	1066320	839428	100.0	
+png	mediaopti	DBW-Render_-_Moon_over_an_Island.png	315893	248949	100.0	
+png	mediaopti	Diagram_-_Inkluzivn_design.png	843034	636170	100.0	
+png	mediaopti	Diagram_GTD_cs.png	125617	84579	100.0	
+png	mediaopti	Instant_Diffs_screenshot_light_en.png	105922	71766	100.0	
+png	mediaopti	Open-Xchange_Screenshot_Einstellungsmen_.png	242854	180774	100.0	
+png	mediaopti	PaintedMetal001_4K_Color.png	17605271	17605271	100.0	unchanged
+png	mediaopti	PaintedMetal001_4K_Metalness.png	1060705	984774	100.0	
+png	mediaopti	Screenshot_Arc_Browser.png	1865853	1070885	100.0	
+png	mediaopti	Screenshot_DarkCosmos_Alpha.png	757120	454598	100.0	
+png	mediaopti	Screenshot_iwamizawa_20210920.png	127479	108907	100.0	
+png	mediaopti	Screenshot_of_Minnesota_Project_banner.png	157560	82073	100.0	
+png	mediaopti	Screenshot_of_SubNetCalc.png	233003	180391	100.0	
+png	mediaopti	Screenshot_of_System-Tools.png	152604	115508	100.0	
+png	mediaopti	Screenshot_of_WALTR_PRO.png	148117	105624	100.0	
+png	mediaopti	Screenshot_of_Wikipedia_category_page_with_colour_coded_annotations.png	226020	127118	100.0	
+png	mediaopti	Screenshot_of_an_issue_message.png	130623	65300	100.0	
+png	mediaopti	_589683_2010_RF43_orbit_diagram_jpl.png	111376	73678	100.0	
+png	pingo-default	1-3_Strada_Episcopiei_Bucharest_06_.png	14948999	5996367	88.05159526	
+png	pingo-default	1-3_Strada_Episcopiei_Bucharest_07_.png	16840385	6553659	88.28980266	
+png	pingo-default	20200620_Screenshot_Chamapedia.ch.png	1371716	451388	79.95743341	
+png	pingo-default	20200620_Screenshot_Wetzipedia.ch.png	690731	505384	100.0	
+png	pingo-default	20200620_Screenshot_ka.stadtwiki.net.png	280863	280863	100.0	unchanged
+png	pingo-default	20200709_Screenshot_WikiApiary.png	454602	352796	100.0	
+png	pingo-default	20200709_Screenshot_Wikibase_Registry.png	295634	140509	85.06762794	
+png	pingo-default	20210406_Screenshot_MediaWiki.org.png	465537	162462	78.83074053	
+png	pingo-default	20230911_Screenshot_PotsdamWiki.png	1448711	952946	87.17804869	
+png	pingo-default	20231024_Screenshot_Stadtgeschichtslexikon_Ingolstadt.png	1703443	1337375	85.47926586	
+png	pingo-default	AVPU_scale_diagram_-_bs.png	53392	20086	100.0	
+png	pingo-default	A_Course_of_Shingles_diagram-ar.png	116064	39974	91.56099948	
+png	pingo-default	A_Course_of_Shingles_diagram.png	105307	38223	92.0841162	
+png	pingo-default	A_graphical_representation_of_the_syntax_tree_v3.png	61082	14690	87.61976359	
+png	pingo-default	Aerosol_spray_top_luxrender_with_numbers_.png	11765718	8997304	100.0	
+png	pingo-default	AntigenicShift_HiRes.png	3870712	1201220	72.5054215	
+png	pingo-default	Blood_clot_diagram_pt.png	92088	35540	89.68255202	
+png	pingo-default	Climate_diagram_of_Turkey_Sensoy_S._et_al_2008_.png	97154	33790	84.71606634	
+png	pingo-default	CodeChef-Screenshot_2024-02-13-00-33.png	111777	75712	100.0	
+png	pingo-default	Cornell_Box_Octane_Render_2K_16bit_.png	15416647	532893	87.67664462	16-bit
+png	pingo-default	Cornell_Box_Octane_Render_2K_8bit_.png	2904625	559460	87.68351965	
+png	pingo-default	Cornell_Box_Octane_Render_512px_16bit_.png	986485	57925	89.93154043	16-bit
+png	pingo-default	DBW-Render_-_Brick.png	1066320	689686	87.99268919	
+png	pingo-default	DBW-Render_-_Moon_over_an_Island.png	315893	200078	88.60468089	
+png	pingo-default	Diagram_-_Inkluzivn_design.png	843034	366544	91.29214228	
+png	pingo-default	Diagram_GTD_cs.png	125617	37072	95.70961112	
+png	pingo-default	Instant_Diffs_screenshot_light_en.png	105922	47553	89.03524475	
+png	pingo-default	Open-Xchange_Screenshot_Einstellungsmen_.png	242854	125167	83.37364124	
+png	pingo-default	PaintedMetal001_4K_Color.png	17605271	7336925	86.01984983	
+png	pingo-default	PaintedMetal001_4K_Metalness.png	1060705	1050601	100.0	
+png	pingo-default	Screenshot_Arc_Browser.png	1865853	1088033	87.71649025	
+png	pingo-default	Screenshot_DarkCosmos_Alpha.png	757120	454815	100.0	
+png	pingo-default	Screenshot_iwamizawa_20210920.png	127479	108936	100.0	
+png	pingo-default	Screenshot_of_Minnesota_Project_banner.png	157560	50314	89.79902508	
+png	pingo-default	Screenshot_of_SubNetCalc.png	233003	180530	100.0	
+png	pingo-default	Screenshot_of_System-Tools.png	152604	125727	100.0	
+png	pingo-default	Screenshot_of_WALTR_PRO.png	148117	97905	86.46734058	
+png	pingo-default	Screenshot_of_Wikipedia_category_page_with_colour_coded_annotations.png	226020	127348	100.0	
+png	pingo-default	Screenshot_of_an_issue_message.png	130623	43442	92.68664184	
+png	pingo-default	_589683_2010_RF43_orbit_diagram_jpl.png	111376	37783	92.81165158	
+png	pingo-lossless	1-3_Strada_Episcopiei_Bucharest_06_.png	14948999	10280939	100.0	
+png	pingo-lossless	1-3_Strada_Episcopiei_Bucharest_07_.png	16840385	12173219	100.0	
+png	pingo-lossless	20200620_Screenshot_Chamapedia.ch.png	1371716	950529	100.0	
+png	pingo-lossless	20200620_Screenshot_Wetzipedia.ch.png	690731	505384	100.0	
+png	pingo-lossless	20200620_Screenshot_ka.stadtwiki.net.png	280863	280863	100.0	unchanged
+png	pingo-lossless	20200709_Screenshot_WikiApiary.png	454602	352796	100.0	
+png	pingo-lossless	20200709_Screenshot_Wikibase_Registry.png	295634	225979	100.0	
+png	pingo-lossless	20210406_Screenshot_MediaWiki.org.png	465537	356980	100.0	
+png	pingo-lossless	20230911_Screenshot_PotsdamWiki.png	1448711	1077766	100.0	
+png	pingo-lossless	20231024_Screenshot_Stadtgeschichtslexikon_Ingolstadt.png	1703443	1233151	100.0	
+png	pingo-lossless	AVPU_scale_diagram_-_bs.png	53392	20086	100.0	
+png	pingo-lossless	A_Course_of_Shingles_diagram-ar.png	116064	96159	100.0	
+png	pingo-lossless	A_Course_of_Shingles_diagram.png	105307	92625	100.0	
+png	pingo-lossless	A_graphical_representation_of_the_syntax_tree_v3.png	61082	28411	100.0	
+png	pingo-lossless	Aerosol_spray_top_luxrender_with_numbers_.png	11765718	8997304	100.0	
+png	pingo-lossless	AntigenicShift_HiRes.png	3870712	3658477	100.0	
+png	pingo-lossless	Blood_clot_diagram_pt.png	92088	71017	100.0	
+png	pingo-lossless	Climate_diagram_of_Turkey_Sensoy_S._et_al_2008_.png	97154	81592	100.0	
+png	pingo-lossless	CodeChef-Screenshot_2024-02-13-00-33.png	111777	75712	100.0	
+png	pingo-lossless	Cornell_Box_Octane_Render_2K_16bit_.png	15416647	2433104	93.35592295	16-bit
+png	pingo-lossless	Cornell_Box_Octane_Render_2K_8bit_.png	2904625	2814173	100.0	
+png	pingo-lossless	Cornell_Box_Octane_Render_512px_16bit_.png	986485	163470	96.17122829	16-bit
+png	pingo-lossless	DBW-Render_-_Brick.png	1066320	841107	100.0	
+png	pingo-lossless	DBW-Render_-_Moon_over_an_Island.png	315893	249147	100.0	
+png	pingo-lossless	Diagram_-_Inkluzivn_design.png	843034	637425	100.0	
+png	pingo-lossless	Diagram_GTD_cs.png	125617	73543	100.0	
+png	pingo-lossless	Instant_Diffs_screenshot_light_en.png	105922	71824	100.0	
+png	pingo-lossless	Open-Xchange_Screenshot_Einstellungsmen_.png	242854	184442	100.0	
+png	pingo-lossless	PaintedMetal001_4K_Color.png	17605271	17605271	100.0	unchanged
+png	pingo-lossless	PaintedMetal001_4K_Metalness.png	1060705	1050601	100.0	
+png	pingo-lossless	Screenshot_Arc_Browser.png	1865853	1071141	100.0	
+png	pingo-lossless	Screenshot_DarkCosmos_Alpha.png	757120	454815	100.0	
+png	pingo-lossless	Screenshot_iwamizawa_20210920.png	127479	108936	100.0	
+png	pingo-lossless	Screenshot_of_Minnesota_Project_banner.png	157560	82412	100.0	
+png	pingo-lossless	Screenshot_of_SubNetCalc.png	233003	180530	100.0	
+png	pingo-lossless	Screenshot_of_System-Tools.png	152604	125727	100.0	
+png	pingo-lossless	Screenshot_of_WALTR_PRO.png	148117	105751	100.0	
+png	pingo-lossless	Screenshot_of_Wikipedia_category_page_with_colour_coded_annotations.png	226020	127348	100.0	
+png	pingo-lossless	Screenshot_of_an_issue_message.png	130623	64463	100.0	
+png	pingo-lossless	_589683_2010_RF43_orbit_diagram_jpl.png	111376	73714	100.0	
+png-kodak	fileoptimizer	kodim01.png	736501	679400	100.0	
+png-kodak	fileoptimizer	kodim02.png	617995	586185	100.0	
+png-kodak	fileoptimizer	kodim03.png	502888	480156	100.0	
+png-kodak	fileoptimizer	kodim04.png	637432	603828	100.0	
+png-kodak	fileoptimizer	kodim05.png	785610	752787	100.0	
+png-kodak	fileoptimizer	kodim06.png	618959	587421	100.0	
+png-kodak	fileoptimizer	kodim07.png	566322	538155	100.0	
+png-kodak	fileoptimizer	kodim08.png	788470	739356	100.0	
+png-kodak	fileoptimizer	kodim09.png	582899	522184	100.0	
+png-kodak	fileoptimizer	kodim10.png	593463	555397	100.0	
+png-kodak	fileoptimizer	kodim11.png	621023	579032	100.0	
+png-kodak	fileoptimizer	kodim12.png	531024	506038	100.0	
+png-kodak	fileoptimizer	kodim13.png	822712	793491	100.0	
+png-kodak	fileoptimizer	kodim14.png	692201	663853	100.0	
+png-kodak	fileoptimizer	kodim15.png	612582	570650	100.0	
+png-kodak	fileoptimizer	kodim16.png	534247	504896	100.0	
+png-kodak	fileoptimizer	kodim17.png	602078	572339	100.0	
+png-kodak	fileoptimizer	kodim18.png	780947	752140	100.0	
+png-kodak	fileoptimizer	kodim19.png	671476	622364	100.0	
+png-kodak	fileoptimizer	kodim20.png	492462	469001	100.0	
+png-kodak	fileoptimizer	kodim21.png	637051	602237	100.0	
+png-kodak	fileoptimizer	kodim22.png	701970	677114	100.0	
+png-kodak	fileoptimizer	kodim23.png	557596	532996	100.0	
+png-kodak	fileoptimizer	kodim24.png	706397	665276	100.0	
+png-kodak	mediaopti-85	kodim01.png	736501	333164	85.84962543	
+png-kodak	mediaopti-85	kodim02.png	617995	222636	85.48754088	
+png-kodak	mediaopti-85	kodim03.png	502888	203275	86.7007995	
+png-kodak	mediaopti-85	kodim04.png	637432	237136	85.36256176	
+png-kodak	mediaopti-85	kodim05.png	785610	334700	85.77229629	
+png-kodak	mediaopti-85	kodim06.png	618959	275611	85.03415987	
+png-kodak	mediaopti-85	kodim07.png	566322	203852	85.80645329	
+png-kodak	mediaopti-85	kodim08.png	788470	383131	87.08137097	
+png-kodak	mediaopti-85	kodim09.png	582899	200156	85.29523798	
+png-kodak	mediaopti-85	kodim10.png	593463	218382	85.38404901	
+png-kodak	mediaopti-85	kodim11.png	621023	286089	87.04394658	
+png-kodak	mediaopti-85	kodim12.png	531024	220398	86.33410116	
+png-kodak	mediaopti-85	kodim13.png	822712	403216	86.14355345	
+png-kodak	mediaopti-85	kodim14.png	692201	309514	86.14831719	
+png-kodak	mediaopti-85	kodim15.png	612582	253057	86.56013105	
+png-kodak	mediaopti-85	kodim16.png	534247	240469	86.74525155	
+png-kodak	mediaopti-85	kodim17.png	602078	224135	86.0047107	
+png-kodak	mediaopti-85	kodim18.png	780947	352350	86.6262698	
+png-kodak	mediaopti-85	kodim19.png	671476	288542	86.63749722	
+png-kodak	mediaopti-85	kodim20.png	492462	190972	85.63495697	
+png-kodak	mediaopti-85	kodim21.png	637051	257418	85.70158435	
+png-kodak	mediaopti-85	kodim22.png	701970	275341	85.24984742	
+png-kodak	mediaopti-85	kodim23.png	557596	184492	85.9657641	
+png-kodak	mediaopti-85	kodim24.png	706397	316704	86.16901175	
+png-kodak	mediaopti-lossless	kodim01.png	736501	684792	100.0	
+png-kodak	mediaopti-lossless	kodim02.png	617995	587011	100.0	
+png-kodak	mediaopti-lossless	kodim03.png	502888	480680	100.0	
+png-kodak	mediaopti-lossless	kodim04.png	637432	603069	100.0	
+png-kodak	mediaopti-lossless	kodim05.png	785610	752182	100.0	
+png-kodak	mediaopti-lossless	kodim06.png	618959	589263	100.0	
+png-kodak	mediaopti-lossless	kodim07.png	566322	537876	100.0	
+png-kodak	mediaopti-lossless	kodim08.png	788470	742265	100.0	
+png-kodak	mediaopti-lossless	kodim09.png	582899	525601	100.0	
+png-kodak	mediaopti-lossless	kodim10.png	593463	554654	100.0	
+png-kodak	mediaopti-lossless	kodim11.png	621023	579762	100.0	
+png-kodak	mediaopti-lossless	kodim12.png	531024	508521	100.0	
+png-kodak	mediaopti-lossless	kodim13.png	822712	789057	100.0	
+png-kodak	mediaopti-lossless	kodim14.png	692201	668955	100.0	
+png-kodak	mediaopti-lossless	kodim15.png	612582	571139	100.0	
+png-kodak	mediaopti-lossless	kodim16.png	534247	506578	100.0	
+png-kodak	mediaopti-lossless	kodim17.png	602078	572294	100.0	
+png-kodak	mediaopti-lossless	kodim18.png	780947	750217	100.0	
+png-kodak	mediaopti-lossless	kodim19.png	671476	619143	100.0	
+png-kodak	mediaopti-lossless	kodim20.png	492462	471218	100.0	
+png-kodak	mediaopti-lossless	kodim21.png	637051	604233	100.0	
+png-kodak	mediaopti-lossless	kodim22.png	701970	676027	100.0	
+png-kodak	mediaopti-lossless	kodim23.png	557596	534037	100.0	
+png-kodak	mediaopti-lossless	kodim24.png	706397	668239	100.0	
+png-kodak	mediaopti	kodim01.png	736501	437539	93.06612989	
+png-kodak	mediaopti	kodim02.png	617995	366075	93.15682531	
+png-kodak	mediaopti	kodim03.png	502888	370067	94.24504256	
+png-kodak	mediaopti	kodim04.png	637432	394163	93.60874707	
+png-kodak	mediaopti	kodim05.png	785610	470869	93.42745097	
+png-kodak	mediaopti	kodim06.png	618959	439708	94.07365512	
+png-kodak	mediaopti	kodim07.png	566322	343311	93.48877771	
+png-kodak	mediaopti	kodim08.png	788470	455886	93.22598792	
+png-kodak	mediaopti	kodim09.png	582899	385777	94.15429859	
+png-kodak	mediaopti	kodim10.png	593463	357357	93.22412189	
+png-kodak	mediaopti	kodim11.png	621023	402144	93.13312563	
+png-kodak	mediaopti	kodim12.png	531024	380470	93.29060327	
+png-kodak	mediaopti	kodim13.png	822712	501280	93.77305979	
+png-kodak	mediaopti	kodim14.png	692201	422961	93.12442284	
+png-kodak	mediaopti	kodim15.png	612582	416833	93.86031243	
+png-kodak	mediaopti	kodim16.png	534247	348564	93.00742713	
+png-kodak	mediaopti	kodim17.png	602078	356630	93.20388297	
+png-kodak	mediaopti	kodim18.png	780947	490237	94.00150143	
+png-kodak	mediaopti	kodim19.png	671476	404983	93.29868394	
+png-kodak	mediaopti	kodim20.png	492462	330674	92.94904965	
+png-kodak	mediaopti	kodim21.png	637051	406939	93.36535162	
+png-kodak	mediaopti	kodim22.png	701970	428936	93.61746988	
+png-kodak	mediaopti	kodim23.png	557596	337968	92.9964819	
+png-kodak	mediaopti	kodim24.png	706397	460317	93.41128345	
+png-kodak	pingo-default	kodim01.png	736501	358745	87.5833075	
+png-kodak	pingo-default	kodim02.png	617995	246456	87.28806575	
+png-kodak	pingo-default	kodim03.png	502888	203466	86.71054047	
+png-kodak	pingo-default	kodim04.png	637432	261282	87.07331336	
+png-kodak	pingo-default	kodim05.png	785610	381710	88.67797812	
+png-kodak	pingo-default	kodim06.png	618959	300180	86.76120754	
+png-kodak	pingo-default	kodim07.png	566322	237806	88.81635283	
+png-kodak	pingo-default	kodim08.png	788470	432692	87.60186589	
+png-kodak	pingo-default	kodim09.png	582899	223225	86.90264699	
+png-kodak	pingo-default	kodim10.png	593463	241920	86.97641946	
+png-kodak	pingo-default	kodim11.png	621023	287123	86.99068284	
+png-kodak	pingo-default	kodim12.png	531024	221069	86.20217438	
+png-kodak	pingo-default	kodim13.png	822712	431580	87.71366045	
+png-kodak	pingo-default	kodim14.png	692201	335966	87.70775228	
+png-kodak	pingo-default	kodim15.png	612582	253869	86.53888148	
+png-kodak	pingo-default	kodim16.png	534247	241017	86.67826092	
+png-kodak	pingo-default	kodim17.png	602078	245565	87.60498441	
+png-kodak	pingo-default	kodim18.png	780947	353617	86.5693686	
+png-kodak	pingo-default	kodim19.png	671476	289284	86.54872527	
+png-kodak	pingo-default	kodim20.png	492462	207137	87.10688946	
+png-kodak	pingo-default	kodim21.png	637051	280940	87.33043586	
+png-kodak	pingo-default	kodim22.png	701970	302308	86.93001509	
+png-kodak	pingo-default	kodim23.png	557596	205903	87.60764332	
+png-kodak	pingo-default	kodim24.png	706397	341931	87.85981674	
+png-kodak	pingo-lossless	kodim01.png	736501	701683	100.0	
+png-kodak	pingo-lossless	kodim02.png	617995	606115	100.0	
+png-kodak	pingo-lossless	kodim03.png	502888	482354	100.0	
+png-kodak	pingo-lossless	kodim04.png	637432	621391	100.0	
+png-kodak	pingo-lossless	kodim05.png	785610	765277	100.0	
+png-kodak	pingo-lossless	kodim06.png	618959	605447	100.0	
+png-kodak	pingo-lossless	kodim07.png	566322	554779	100.0	
+png-kodak	pingo-lossless	kodim08.png	788470	749493	100.0	
+png-kodak	pingo-lossless	kodim09.png	582899	561985	100.0	
+png-kodak	pingo-lossless	kodim10.png	593463	568092	100.0	
+png-kodak	pingo-lossless	kodim11.png	621023	602956	100.0	
+png-kodak	pingo-lossless	kodim12.png	531024	531024	100.0	unchanged
+png-kodak	pingo-lossless	kodim13.png	822712	822712	100.0	unchanged
+png-kodak	pingo-lossless	kodim14.png	692201	692201	100.0	unchanged
+png-kodak	pingo-lossless	kodim15.png	612582	595742	100.0	
+png-kodak	pingo-lossless	kodim16.png	534247	533589	100.0	
+png-kodak	pingo-lossless	kodim17.png	602078	599500	100.0	
+png-kodak	pingo-lossless	kodim18.png	780947	760274	100.0	
+png-kodak	pingo-lossless	kodim19.png	671476	643571	100.0	
+png-kodak	pingo-lossless	kodim20.png	492462	479703	100.0	
+png-kodak	pingo-lossless	kodim21.png	637051	637051	100.0	unchanged
+png-kodak	pingo-lossless	kodim22.png	701970	691101	100.0	
+png-kodak	pingo-lossless	kodim23.png	557596	552646	100.0	
+png-kodak	pingo-lossless	kodim24.png	706397	680572	100.0	
+flac	mediaopti	-Dangerous_Assignment_49-07-09_001_Thropp_FoundationRelief_Supplies_Sicily_.flac	69255528	68961155		audio identical
+flac	mediaopti	OTRR_Box_13_Singles-Box_13_1948-xx-xx_001_The_First_Letter.flac	65720606	65104103		audio identical
+flac	mediaopti	OTRR_Box_13_Singles-Box_13_1948-xx-xx_002_Insurance_Fraud.flac	60912774	60210355		audio identical
+flac	mediaopti	R_Let_George_Do_It_Singles-Let_George_Do_It_1946-09-20_001_The_First_Client.flac	62234655	59061417		audio identical
+flac	mediaopti	The_Devils_Dreamworld-01unclesam.flac	13829658	13754433		audio identical
+flac	mediaopti	The_Devils_Dreamworld-02muddyheart.flac	21271702	21032101		audio identical
+flac	mediaopti	biblecurious-01-CommandmentsAndCosmicLaw.flac	78642760	77035407		audio identical
+flac	mediaopti	biblecurious-02-WhySoCuriouspart1.flac	89209145	85662707		audio identical
+flac	mediaopti	e_Do_It_Singles-Let_George_Do_It_1948-04-19_084_The_Bewildered_Bird_Watcher.flac	63787042	63787042	100.0	unchanged
+flac	mediaopti	ingles-Dangerous_Assignment_49-07-16_002_Malayan_Star_Line_Sabotage_Saigon_.flac	66493868	66101689		audio identical
+flac	mediaopti	lassics_1953-09-07_013_The_Torment_of_Henrietta_Robinson_and_Why_She_Killed.flac	61177738	57420700		audio identical
+flac	mediaopti	ncr3327_voyage-01.flac	24280904	24280904	100.0	unchanged
+flac	mediaopti	ncr3327_voyage-02.flac	24249911	24138698		audio identical
+flac	mediaopti	nineinchnails_ghosts_I_IV-01_Ghosts_I.flac	12916014	12427249		audio identical
+flac	mediaopti	nineinchnails_ghosts_I_IV-02_Ghosts_I.flac	15145706	14672086		audio identical
+flac	mediaopti	ood_taste_is_timeless-ross_rainey-good_taste_is_timeless-02-third_world_war.flac	23222758	21446292		audio identical
+flac	mediaopti	pn037-pn037_01_f-pinto_triangle.flac	37529631	37289414		audio identical
+flac	mediaopti	pn037-pn037_02_f-pinto_boo-boo.flac	31958415	31717971		audio identical
+flac	mediaopti	rainey-good_taste_is_timeless-ross_rainey-good_taste_is_timeless-01-my_babe.flac	20749627	19570665		audio identical
+flac	mediaopti	ues_Gallery_Singles-Rogue_s_Gallery_1946-04-04_42_Favor_For_A_Condemned_Man.flac	46179019	45147853		audio identical
+wav	mediaopti	2014-02-12Bigwords-Reading1Volume6.wav	33693696	33693696	100.0	unchanged
+wav	mediaopti	MLKDream-MLKDream.wav	43545694	28298912		audio identical
+wav	mediaopti	MindWebs_201410-MINDWEBS Charlie Hanson R.I.P. OUT-TAKE.wav	5818986	1241676		audio identical
+wav	mediaopti	NasaAudioHighlightReels-Launch-Sound_Blockhouse-Background-Noise.wav	36556698	22933202		audio identical
+wav	mediaopti	awitatpapuri2015-AP-Disyembre22.wav	49628586	49628586	100.0	unchanged
+wav	mediaopti	hklifeguard-strange-sound-kiev-hk-01.wav	8641284	1728971		audio identical
+mp3	mediaopti	FREE_background_music_dhalius-BloodCity.mp3	5207137	5207137	100.0	unchanged
+mp3	mediaopti	FREE_background_music_dhalius-Director.mp3	6472271	6472271	100.0	unchanged
+mp3	mediaopti	adventures_holmes-adventureholmes_05_doyle.mp3	39673740	39673740	100.0	unchanged
+mp3	mediaopti	adventures_holmes-adventureholmes_07_doyle.mp3	39899310	39899310	100.0	unchanged
+mp3	mediaopti	art_of_war_librivox-art_of_war_01-02_sun_tzu.mp3	8113642	8113642	100.0	unchanged
+mp3	mediaopti	art_of_war_librivox-art_of_war_03-04_sun_tzu.mp3	7450758	7450758	100.0	unchanged
+mp3	mediaopti	dracula_librivox-dracula_01_stoker.mp3	35490126	35490126	100.0	unchanged
+mp3	mediaopti	dracula_librivox-dracula_02_stoker.mp3	28743886	28743886	100.0	unchanged
+mp3	mediaopti	huck_finn_librivox-huckfinn_01_twain_apc.mp3	8517934	8517934	100.0	unchanged
+mp3	mediaopti	huck_finn_librivox-huckfinn_02_twain_apc.mp3	12032302	12032302	100.0	unchanged
+mp3	mediaopti	moby_dick_librivox-mobydick_000_melville.mp3	28057728	28057728	100.0	unchanged
+mp3	mediaopti	moby_dick_librivox-mobydick_001_002_melville.mp3	22986752	22986752	100.0	unchanged
+mp3	mediaopti	now3rd_920-40801ElvisPresley--iGotAFeelingInMyBody.mp3	3322938	3322938	100.0	unchanged
+mp3	mediaopti	now3rd_920-40801ElvisPresley-IWasBornAboutTenThousandYearsAgo.mp3	3109070	3109070	100.0	unchanged
+mp3	mediaopti	pride_and_prejudice_librivox-prideandprejudice_01-03_austen.mp3	18129230	18129230	100.0	unchanged
+mp3	mediaopti	pride_and_prejudice_librivox-prideandprejudice_04-05_austen.mp3	13848984	13848984	100.0	unchanged
+mp3	mediaopti	rall_hrp-001.mp3	2451582	2451582	100.0	unchanged
+mp3	mediaopti	rall_hrp-002.mp3	3524523	3524523	100.0	unchanged
+mp3	mediaopti	tom_sawyer_librivox-TSawyer_01-02_twain.mp3	25581279	25581279	100.0	unchanged
+mp3	mediaopti	tom_sawyer_librivox-TSawyer_03-04_twain.mp3	31655478	31655478	100.0	unchanged
+gif	fileoptimizer	AboutBan1935.gif	259573	259173		gif optimized
+gif	fileoptimizer	Amygdala.gif	4409451	4244943		gif optimized
+gif	fileoptimizer	Animated_GIF_from_the_1919_Feline_folies_by_Pat_Sullivan.gif	3602965	3279745		gif optimized
+gif	fileoptimizer	Animation_of_Buchli_Drive.gif	10213491	10135738		gif optimized
+gif	fileoptimizer	Animation_of_IRNSS_orbit_-_Earth_fixed_-_side_view.gif	1417009	478180		gif optimized
+gif	fileoptimizer	Animation_weg_wald_rotation.gif	892295	877882		gif optimized
+gif	fileoptimizer	CT_Webcam.gif	25974234	25949309		gif optimized
+gif	fileoptimizer	Chemical_flow_mixture_explosion_equation_U30.gif	1080434	88277		gif optimized
+gif	fileoptimizer	Closing-door.gif	402615	383339		gif optimized
+gif	fileoptimizer	Covid-19-curves-graphic-social-v2-fr.gif	708985	702821		gif optimized
+gif	fileoptimizer	Covid-19-curves-graphic-social-v3.gif	694783	688014		gif optimized
+gif	fileoptimizer	Dichtefunktion_aus_daten_cauchydichte.gif	942010	848764		gif optimized
+gif	fileoptimizer	Doctorin1946.gif	240008	237398		gif optimized
+gif	fileoptimizer	Dymaxion_2003_animation_small1.gif	3251469	2642292		gif optimized
+gif	fileoptimizer	EatforHe1954.gif	261589	260206		gif optimized
+gif	fileoptimizer	FromtheG1954.gif	301121	301121	100.0	unchanged
+gif	fileoptimizer	Frontal_lobe_animation.gif	2035897	2001673		gif optimized
+gif	fileoptimizer	Glac_modelled_glacier_change_animation.gif	1269564	594993		gif optimized
+gif	fileoptimizer	HealthYo1953.gif	270830	269941		gif optimized
+gif	fileoptimizer	JoanAvoi1947.gif	291763	291403		gif optimized
+gif	fileoptimizer	Sleepfor1950.gif	253294	252207		gif optimized
+gif	fileoptimizer	babies_and_breadwinners_2.gif	234882	232583		gif optimized
+gif	fileoptimizer	breath_takers_2.gif	176391	176108		gif optimized
+gif	fileoptimizer	ed_phenakistiscope_disc_-_Running_rats_Fantascope_by_Thomas_Mann_Baynes_1833.gif	1823177	1823177	100.0	unchanged
+gif	fileoptimizer	right_to_health_1.gif	265405	265179		gif optimized
+gif	mediaopti	AboutBan1935.gif	259573	259573	100.0	unchanged
+gif	mediaopti	Animation_weg_wald_rotation.gif	892295	892295	100.0	unchanged
+gif	mediaopti	Closing-door.gif	402615	384488		gif optimized
+gif	mediaopti	Covid-19-curves-graphic-social-v2-fr.gif	708985	702854		gif optimized
+gif	mediaopti	Covid-19-curves-graphic-social-v3.gif	694783	689164		gif optimized
+gif	mediaopti	Dichtefunktion_aus_daten_cauchydichte.gif	942010	848764		gif optimized
+gif	mediaopti	Doctorin1946.gif	240008	237683		gif optimized
+gif	mediaopti	EatforHe1954.gif	261589	261589	100.0	unchanged
+gif	mediaopti	FromtheG1954.gif	301121	301121	100.0	unchanged
+gif	mediaopti	HealthYo1953.gif	270830	270830	100.0	unchanged
+gif	mediaopti	JoanAvoi1947.gif	291763	291763	100.0	unchanged
+gif	mediaopti	Sleepfor1950.gif	253294	253294	100.0	unchanged
+gif	mediaopti	babies_and_breadwinners_2.gif	234882	232883		gif optimized
+gif	mediaopti	breath_takers_2.gif	176391	176391	100.0	unchanged
+gif	mediaopti	right_to_health_1.gif	265405	265405	100.0	unchanged
+video-ia	mediaopti	AboutBan1935.avi	38496262	25160368	87.9	vmaf .mp4 frames 19909
+video-ia	mediaopti	Automoti1940.avi	32672568	20881104	90.23	vmaf .mp4 frames 18049
+video-ia	mediaopti	Doctorin1946.ogv	80489630	43268358	91.34	vmaf .mkv frames 33804
+video-ia	mediaopti	EatforHe1954.mp4	64969607	51482549	92.92	vmaf .mp4 frames 18717
+video-ia	mediaopti	JoanAvoi1947.mpeg	248784155	48345434	89.36	vmaf .mp4 frames 18743
+video-ia	mediaopti	breath_takers_2_512kb.mp4	71614349	35393057	88.74	vmaf .mp4 frames 29591
+nasa-video	mediaopti	A1Launch.mp4	124047699	13457759	95.43	vmaf .mp4 frames 1786
+nasa-video	mediaopti	Artemis_I_Launches_to_the_Moon_Official_NASA_Recap_.mp4	370580325	57015850	95.22	vmaf .mp4 frames 9082
+nasa-video	mediaopti	Earth_Views_from_the_International_Space_Station.mp4	234140076	41001738	94.67	vmaf .mp4 frames 12033
+nasa-video	mediaopti	GSFC_20121101_GPM_m11129_Launch.mp4	224179208	22374165	95.51	vmaf .mp4 frames 3685
+nasa-video	mediaopti	GSFC_20121101_GPM_m11129_Launch_nomusic.mp4	224405170	22283909	95.53	vmaf .mp4 frames 3683
+nasa-video	mediaopti	Gateway_-_Lunar_Space_Station_Trailer.mp4	103384837	39898010	97.48	vmaf .mp4 frames 786
+nasa-video	mediaopti	Launch_Abort_System_Jettison_-_Two_Views.mp4	29122398	3235925	93.96	vmaf .mp4 frames 360
+nasa-video	mediaopti	NHQ_2019_1118_AskNASA_-_What_is_the_International_Space_Station.mp4	354811104	75505107	96.09	vmaf .mp4 frames 8256
+nasa-video	mediaopti	Olympics_on_the_International_Space_Station.mp4	325440638	56701522	96.51	vmaf .mp4 frames 3995
+nasa-video	mediaopti	Ultimate_Saturn_V_Launch_w_Enhanced_Sound.mp4	213698540	72490287	92.83	vmaf .mp4 frames 4207
+blender	mediaopti	bbb_sunflower_1080p_30fps_normal.mp4	276134947	196389394	96.49	vmaf .mp4 frames 19036
+blender	mediaopti	sintel_trailer-1080p.mp4	14621544	9293031	96.49	vmaf .mp4 frames 1253
+blender	mediaopti	tears_of_steel_720p.mov	372178639	104658130	95.76	vmaf .mp4 frames 17620
+gif	mediaopti	Amygdala.gif	4409451	437283	87.29	vmaf .mp4 frames 72
+gif	mediaopti	Animated_GIF_from_the_1919_Feline_folies_by_Pat_Sullivan.gif	3602965	99786	93.64	vmaf .mp4 frames 134
+gif	mediaopti	Animation_of_Buchli_Drive.gif	10213491	432250	95.1	vmaf .mp4 frames 334
+gif	mediaopti	Animation_of_IRNSS_orbit_-_Earth_fixed_-_side_view.gif	1417009	105024	96.99	vmaf .mp4 frames 180
+gif	mediaopti	CT_Webcam.gif	25974234	371353	99.44	vmaf .mp4 frames 36
+gif	mediaopti	Chemical_flow_mixture_explosion_equation_U30.gif	1080434	45879	96.95	vmaf .mp4 frames 25
+gif	mediaopti	Dymaxion_2003_animation_small1.gif	3251469	205519	97.03	vmaf .mp4 frames 173
+gif	mediaopti	Frontal_lobe_animation.gif	2035897	112536	95.31	vmaf .mp4 frames 72
+gif	mediaopti	Glac_modelled_glacier_change_animation.gif	1269564	395009	88.53	vmaf .mp4 frames 30
+gif	mediaopti	ed_phenakistiscope_disc_-_Running_rats_Fantascope_by_Thomas_Mann_Baynes_1833.gif	1823177	538866	99.41	vmaf .mp4 frames 16
+camera-jpeg	fileoptimizer	Apple iPhone 4S.jpg	4030142	3517000	93.29455974	rotated (transpose=1)
+camera-jpeg	fileoptimizer	Blackberry Z10.jpg	1477436	1311827	None	size differs
+camera-jpeg	fileoptimizer	Canon EOS 1000D.jpg	2534495	2371952	92.09555707	rotated (transpose=1)
+camera-jpeg	fileoptimizer	Leica C (Typ 112).jpg	5070848	3964350	94.41560647	rotated (transpose=1)
+camera-jpeg	fileoptimizer	Multiple ICC segments.jpg	580171	8056	-379.03674674	
+camera-jpeg	fileoptimizer	Panasonic DMC-FZ18.jpg	3741541	3362397	92.21694189	rotated (transpose=1)
+camera-jpeg	fileoptimizer	Panasonic DMC-GF7.jpg	9348608	7230226	94.84942222	rotated (transpose=2)
+camera-jpeg	fileoptimizer	Samsung GT-I9100 (Galaxy SII).jpg	3308686	2940138	92.92006613	rotated (transpose=1)
+camera-jpeg	fileoptimizer	Sigma DP1 Quattro.jpg	12642011	11276139	94.74167055	rotated (transpose=2)
+camera-jpeg	fileoptimizer	User Comment Encoding.jpg	2006177	1801256	100.0	
+camera-jpeg	pingo-default	Multiple ICC segments.jpg	580171	567753	-370.05278143	
+camera-jpeg	pingo-default	User Comment Encoding.jpg	2006177	506531	82.67741943	
+camera-jpeg	pingo-lossless	User Comment Encoding.jpg	2006177	1801238	100.0	

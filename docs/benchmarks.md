@@ -76,9 +76,32 @@ Files as people publish them, from public sources:
 | JPEG | 24 | The same 24 pictures encoded with `cjpeg -revert -quality 95` (mozjpeg 4.1.5 in libjpeg-compatible mode), a controlled stand-in for web JPEGs |
 
 The [manifest](benchmark-corpus.tsv) lists every downloaded file with its URL, licence
-source, size and SHA-256, so the set can be downloaded again and checked.
+source, size and SHA-256, so the set can be downloaded again and checked. The files themselves
+are not in the repository: together they are 6 GB, and several sources do not allow
+redistribution. The per-file results behind every table below are in
+[benchmark-scores.tsv](benchmark-scores.tsv) (set, configuration, file, sizes before and after,
+score, note).
 
 ### Reproducing
+
+The scripts in [`scripts/benchmark/`](../scripts/benchmark/) run the whole benchmark (Git Bash
+and Python 3 on Windows; `cjpeg`, `djpeg` and `ssimulacra2` on `PATH`, as `scripts/fetch-tools.ps1`
+installs them; an NVIDIA GPU for the video sets). They work in `bench/` at the repository root,
+or in the folder `MEDIAOPTI_BENCH_ROOT` names:
+
+```bash
+python -I scripts/benchmark/fetch.py                  # download the corpus, check every SHA-256
+bash scripts/benchmark/run.sh png-kodak wav           # run the tools on the sets named
+python -I scripts/benchmark/score.py                  # score every result (scores.tsv)
+python -I scripts/benchmark/aggregate.py              # the totals behind the tables
+```
+
+`run.sh` runs mediaopti through the `bench_folder` test (default, lossless only and floor 85
+on picture sets), pingo when `bin/pingo.exe` is there, and FileOptimizer when `FILEOPTIMIZER`
+points to `FileOptimizer64.exe`. On the author's machine they gave the same sizes and scores
+as the tables below for the Kodak PNG and WAV sets; times vary with the machine.
+
+One folder can also be run directly:
 
 ```powershell
 $env:MEDIAOPTI_BENCH_DIR = 'D:\bench\png'           # a folder of input files (not modified)
