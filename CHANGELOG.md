@@ -3,6 +3,24 @@
 Notable changes to mediaopti. Earlier versions are described in their
 [GitHub releases](https://github.com/Guilherme-Weber/mediaopti/releases).
 
+## 3.6.2
+
+### Security
+
+- **`serde_json` 1.0.157:** fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 (stack overflow on
+  untrusted input, such as the release information the updater reads) and RUSTSEC-2026-0659.
+  `serde` 1.0.229 and `pin-project-lite` 0.2.17, both yanked, are replaced.
+
+### Changed
+
+- **Dependencies:** Slint 1.19.1, `zip` 9.9, `windows`/`windows-sys` 0.101, `sha2` and
+  `blake2` 0.11, `walkdir` 3, and the compatible updates of every other crate. The history
+  keys are unchanged (pinned SHA-256 and BLAKE2b-128 values in the tests).
+- **Tools:** qpdf 12.4.3. Built and checked with Rust 1.100.1.
+- **No change in results:** a run of v3.6.1 and of 3.6.2 on the same 95 files (pictures,
+  phone photos, GIFs, FLAC, MP3, PDFs, videos) gave byte-identical outputs; PDFs differ only
+  in the second half of their `/ID`, which qpdf renews on every write.
+
 ## 3.6.1
 
 ### Changed
