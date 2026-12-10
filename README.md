@@ -56,11 +56,11 @@ Picture optimizers, batch compressors, and video transcoders each cover part of 
 
 Benchmark numbers below come from public and real-world corpora on Windows 11 x64 (Ryzen 7 5700X3D, RTX 5070 Ti, NVMe SSDs) with default settings. Full tables, comparison runs against pingo 1.29 rc3 and FileOptimizer 18.10, and the SHA-256 corpus manifest are in [docs/benchmarks.md](docs/benchmarks.md).
 
-- **Video (AV1 NVENC 10-bit):** 10 NASA H.264 originals shrank `81.7%` (2,203.8 MB to 404.0 MB in 116 s) at median VMAF `95.5` (range `92.8–97.5`); 3 Blender films shrank `53.2%` at VMAF `95.8–96.5`.
-- **Animated GIFs:** 15 Wikimedia Commons GIFs shrank `89.3%` in 30 s (10 over 1 MB became AV1 MP4 with exact frame count and timing, median VMAF `96.1`).
-- **Pictures with metadata intact:** 40 Wikimedia Commons PNGs shrank `20.8%` (SSIMULACRA2 min `92.9`, median `100`); 24 Kodak PNGs shrank `36.9%` (min `93.0`, median `93.4`). On 40 phone JPEGs, `mediaopti` kept every EXIF block and all 15 Ultra HDR gain maps (which pingo and FileOptimizer stripped) and shrank 8 Samsung Galaxy S20 photos by `7.2%` with their SEF metadata trailer restored byte for byte.
+- **Video (AV1 NVENC 10-bit):** 10 NASA H.264 originals shrank `81.7%` (2,203.8 MB to 404.0 MB in 110 s) at median VMAF `95.5` (range `92.8–97.5`); 3 Blender films shrank `53.2%` at VMAF `95.8–96.5`; 6 Internet Archive films (DivX AVI, Theora, MPEG-2) shrank `58.2%` at VMAF `87.9–92.9`.
+- **Animated GIFs:** 15 Wikimedia Commons GIFs shrank `89.3%` (10 over 1 MB became AV1 MP4 with exact frame count and timing, median VMAF `96.1`).
+- **Pictures with metadata intact:** 40 Wikimedia Commons PNGs shrank `20.8%` (SSIMULACRA2 min `92.9`, median `100`); 24 Kodak PNGs shrank `36.9%` (min `92.9`, median `93.3`). On 40 phone JPEGs, `mediaopti` kept every EXIF block and all 15 Ultra HDR gain maps (which pingo and FileOptimizer stripped) and shrank 8 Samsung Galaxy S20 photos by `7.2%` with their SEF metadata trailer restored byte for byte. On 71 camera originals from about 40 makers, its picture data came out the same size as pingo's and FileOptimizer's lossless output; their larger saving is the metadata and Multi-Picture previews they removed.
 - **Crash-safe commit and drive guard:** every replacement flushes the candidate to disk, copies Windows alternate data streams (such as Mark of the Web), writes a durable line to `pending-replacements.txt`, and moves the original to the Recycle Bin or a mirrored backup folder. `--start` refuses to start unattended on a drive root (`C:\`, `\`), and **Start** prompts before touching a whole drive.
-- **Verified builds:** 182 active tests (including end-to-end FFmpeg, NVENC, and image checks where missing tools fail under `MEDIAOPTI_REQUIRE_TOOLS=1`), 13 opt-in hardware/benchmark tests, Clippy with `-D warnings`, and `cargo audit` on every push and release.
+- **Verified builds:** 205 active tests (including end-to-end FFmpeg, NVENC, and image checks where missing tools fail under `MEDIAOPTI_REQUIRE_TOOLS=1`), 14 opt-in hardware/benchmark tests, Clippy with `-D warnings`, and `cargo audit` on every push and release.
 
 ## Installation
 
