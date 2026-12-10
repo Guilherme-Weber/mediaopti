@@ -2532,7 +2532,7 @@ dependencies = [
 
 [[package]]
 name = "mediaopti"
-version = "3.6.1"
+version = "3.6.2"
 dependencies = [
  "blake2",
  "crc32fast",
