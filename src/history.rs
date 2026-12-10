@@ -675,8 +675,15 @@ mod tests {
     #[test]
     fn hash_matches_node_sha256_of_path() {
         // Same as crypto.createHash('sha256').update('C:\\videos\\a.mp4').digest('hex') in Node.
-        let expected = hex::encode(Sha256::digest(r"C:\videos\a.mp4".as_bytes()));
-        assert_eq!(hex::encode(hash_path(Path::new(r"C:\videos\a.mp4"))), expected);
+        // Fixed values (Python hashlib), so a hashing crate update can't change saved keys.
+        assert_eq!(
+            hex::encode(hash_path(Path::new(r"C:\videos\a.mp4"))),
+            "11cbc2eadb3d8657eef99470ecdb63e38d06ecbe55aa13689d90912e394d6b81"
+        );
+        assert_eq!(
+            hex::encode(hash_image_path(Path::new(r"C:\x\b.png"), "lossy-normal-t85")),
+            "5435ad95f5976bc03ae9662a248e95fd2d3baa6a6f153d7364a4a8157fb7ebe0"
+        );
     }
 
     #[test]

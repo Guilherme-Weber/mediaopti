@@ -113,7 +113,9 @@ pub fn is_drive_root(path: &Path) -> bool {
 fn is_system_folder(e: &walkdir::DirEntry) -> bool {
     use std::os::windows::fs::MetadataExt;
     const HIDDEN_AND_SYSTEM: u32 = 0x2 | 0x4;
-    e.file_type().is_dir() && e.metadata().is_ok_and(|m| m.file_attributes() & HIDDEN_AND_SYSTEM == HIDDEN_AND_SYSTEM)
+    // walkdir 3's own metadata has no attributes: the folder's, without following a link.
+    e.file_type().is_dir()
+        && std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.file_attributes() & HIDDEN_AND_SYSTEM == HIDDEN_AND_SYSTEM)
 }
 
 /// Checks which GIFs and WebPs in `files` are static/non-animated (in parallel across up to 8 threads).

@@ -8,7 +8,7 @@ edition = "2021"
 rust-version = "1.99"
 
 [dependencies]
-blake2 = "0.10"
+blake2 = "0.11"
 crc32fast = "1.5"
 flate2 = "1"
 hex = "0.4.3"
@@ -16,18 +16,18 @@ png = "0.18.1"
 raw-window-handle = "0.6"
 regex = "1.13.1"
 rfd = "0.18.0"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
-sha2 = "0.10"
-slint = { version = "1.18.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "accessibility", "raw-window-handle-06", "unstable-winit-030"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11"
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "accessibility", "raw-window-handle-06", "unstable-winit-030"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "process", "time", "sync", "macros", "io-util"] }
 tokio-util = "0.7.20"
-walkdir = "2.5.0"
-zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
+walkdir = "3.1"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Com", "Win32_System_Com_Urlmon", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Com", "Win32_System_Com_Urlmon", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
 
 # Lint policy (checked by `cargo clippy --all-targets --locked -- -D warnings`).
 # Beyond the default set, these selected pedantic lints keep the code idiomatic.
@@ -44,7 +44,7 @@ redundant_closure_for_method_calls = "warn"
 single_match_else = "warn"
 
 [build-dependencies]
-slint-build = "1.18.1"
+slint-build = "1.19.1"
 winresource = "0.1.34"
 
 [profile.release]
