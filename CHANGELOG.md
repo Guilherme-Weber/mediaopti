@@ -3,7 +3,7 @@
 Notable changes to mediaopti. Earlier versions are described in their
 [GitHub releases](https://github.com/Guilherme-Weber/mediaopti/releases).
 
-## Unreleased
+## 3.6.3
 
 ### Fixed
 
@@ -11,6 +11,17 @@ Notable changes to mediaopti. Earlier versions are described in their
   timestamp, which put these sources one or more frames apart and scored good encodes as low as
   27, so their stronger retries were turned down. Each measured window now pairs its frames the
   way the pictures match best (timestamps or position, chosen by PSNR on a small copy).
+  MP4 and MKV sources measure as before.
+
+### Changed
+
+- **Benchmarks:** `docs/benchmarks.md` now uses a 324-file public corpus from nine sources
+  (camera photos, Wikimedia Commons, NASA and Internet Archive videos, Blender films, GIFs,
+  FLAC/WAV, arXiv and scanned PDFs), listed with URLs and SHA-256 in
+  `docs/benchmark-corpus.tsv`.
+- **Code rules checked by the build:** `clippy.toml` refuses bare process spawns, killing a
+  child outright, direct file removal, rename and copy, and system message boxes outside the
+  sanctioned places, each of which states why (`src/architecture.rs`).
 
 ## 3.6.2
 
