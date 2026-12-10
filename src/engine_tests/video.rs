@@ -575,3 +575,32 @@ fn quality_retry_accepts_only_above_the_vmaf_floor() {
     assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// VMAF pairs the frames that show the same picture (known-failures: "VMAF one frame
+/// apart"). An MPEG-4 AVI with B-frames starts its timestamps at frame 1 while its encode
+/// starts at 0, so pairing by timestamp put every frame next to its neighbour and a
+/// near-lossless encode scored ~49. Both the windowed measurement (over 30 s) and the
+/// whole-video one are checked.
+#[test]
+fn vmaf_pairs_the_same_frames_when_timestamps_are_offset() {
+    use crate::engine::ffmpeg::VideoRunner;
+    let Some(ff) = ffmpeg() else {
+        skip_test!("bundled ffmpeg not found");
+        return;
+    };
+    let root = test_dir("vmaf-align");
+    let rt = runtime();
+    let (engine, _) = new_engine(&rt, &root, ff.clone());
+    for seconds in [34, 10] {
+        let src = root.join(format!("src{seconds}.avi"));
+        let out = root.join(format!("out{seconds}.mp4"));
+        let lavfi = format!("testsrc2=size=320x240:rate=30000/1001:duration={seconds}");
+        make(&ff, &["-f", "lavfi", "-i", &lavfi, "-c:v", "mpeg4", "-bf", "2", "-q:v", "3"], &src);
+        make(&ff, &["-i", src.to_str().unwrap(), "-c:v", "libx264", "-crf", "12", "-fps_mode", "cfr"], &out);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let measured = rt.block_on(crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(&engine, &src, &out, f64::from(seconds), Some(4), &cancel));
+        let Ok(Ok((mean, worst))) = measured else { panic!("{seconds} s: not measured") };
+        assert!(mean > 95.0 && worst > 90.0, "{seconds} s: a near-lossless encode scored {mean:.1} (worst {worst:.1})");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

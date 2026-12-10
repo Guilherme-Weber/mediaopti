@@ -54,6 +54,24 @@ be removed from the history for them to be redone.
   spans via stream-copy `framemd5` (`packet_timing` in `src/engine/ffmpeg.rs`) before rejecting
   the output.
 
+### Quality retry "VMAF ... is below 93" on AVI, Ogg and MPEG-2 sources: false, fixed in 3.6.3
+
+- Seen: not in a run log. Found while scoring the 2026-12-10 benchmark: the app's measurement
+  of four Internet Archive films (DivX AVI, Theora, MPEG-2) read 27 to 91 per window where
+  pairing each frame with its own gives 87 to 95. A quality retry on such a source was kept as "Video
+  was not smaller ... (+N: VMAF x is below 93)" when its encode was fine.
+- Cause: the measurement paired frames by timestamp, each side from its first frame. These
+  demuxers start the picture's timestamps one frame late (MPEG-4 with B-frames in AVI), or the
+  seek to a window lands the two files on different frames (interlaced MPEG-2: up to 8 frames
+  apart), so every frame met its neighbour.
+- Checked: per window, VMAF with the pairing that gives the best luma PSNR on a small copy
+  matched the whole-file index pairing within 0.05 on 15 windows of 6 videos (4 Archive films,
+  2 NASA MP4s, which keep their timestamp pairing).
+- Fix: `vmaf::align_window` compares the timestamp pairing and index shifts -8..=8 in one
+  pass at 640x360 and uses a shift only when it beats the timestamps by 0.1 dB
+  (`choose_pairing`). Test: `vmaf_pairs_the_same_frames_when_timestamps_are_offset`; real pairs:
+  `vmaf_of_real_pairs` (opt-in).
+
 ## Not failures
 
 - `Could not remove temporary file ... (still open by another process: os error 32)`: an

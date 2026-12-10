@@ -130,3 +130,27 @@ fn real_folder_run() {
         s.compressed_this_run, s.kept_this_run, s.skipped_this_run, s.failed_this_run, s.space_saved_mb
     );
 }
+
+/// The app's VMAF of real pairs: `MEDIAOPTI_VMAF_PAIRS="<original>|<encode>|<seconds>;..."
+/// cargo test --release vmaf_of_real_pairs -- --ignored --nocapture`. Read-only.
+#[test]
+#[ignore = "VMAF of real original/encode pairs (MEDIAOPTI_VMAF_PAIRS)"]
+fn vmaf_of_real_pairs() {
+    use crate::engine::ffmpeg::VideoRunner;
+    let (Some(ff), Ok(pairs)) = (ffmpeg(), std::env::var("MEDIAOPTI_VMAF_PAIRS")) else { return };
+    let root = test_dir("vmaf-real");
+    let rt = runtime();
+    let (engine, _) = new_engine(&rt, &root, ff);
+    for pair in pairs.split(';').filter(|p| !p.trim().is_empty()) {
+        let [orig, enc, secs] = pair.split('|').collect::<Vec<_>>()[..] else { panic!("bad pair: {pair}") };
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let t = std::time::Instant::now();
+        let r = rt.block_on(crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(&engine, Path::new(orig), Path::new(enc), secs.parse().unwrap(), None, &cancel));
+        match r {
+            Ok(Ok((mean, worst))) => println!("{orig}: VMAF {mean:.2}, worst 5% {worst:.2} ({:.0} s)", t.elapsed().as_secs_f64()),
+            Ok(Err(e)) => println!("{orig}: not measured: {e}"),
+            Err(_) => println!("{orig}: stopped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

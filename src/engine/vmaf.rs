@@ -93,6 +93,93 @@ pub(super) fn resume_key(o: &Options) -> String {
     format!("{}|{}|{}|{:?}", o.encoder, o.crf, o.preset, o.vmaf_floor)
 }
 
+/// The original's even-size scaling, as the encode does it.
+const EVEN_SIZE: &str = "scale=max(2\\,trunc(iw/2)*2):max(2\\,trunc(ih/2)*2)";
+
+/// The small copy the frame pairing is chosen on (at most 640x360 worth of pixels).
+const ALIGN_FIT: &str = "scale=w='trunc(iw*min(1\\,sqrt(230400/(iw*ih)))/2)*2':h='trunc(ih*min(1\\,sqrt(230400/(iw*ih)))/2)*2':flags=bilinear";
+
+/// How far apart (in frames) the two sides of a window may start. Seeking an interlaced
+/// MPEG-2 film put the two sides of one window 8 frames apart.
+const MAX_SHIFT: i32 = 8;
+
+/// How much better (mean luma PSNR, dB) an index shift must pair than the timestamps to be
+/// used. A wrong pairing costs 5-15 dB on anything that moves; a still picture ties. Small:
+/// AVI timestamps that are right for most frames but not all (an Archive film: 40.0 dB by
+/// timestamp, 40.4 by position) still measured a point low.
+const SHIFT_MARGIN_DB: f64 = 0.1;
+
+/// How the frames of a measured window are paired.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Pairing {
+    /// By timestamp, each side counted from its first frame (right for MP4/MKV sources).
+    Timestamps,
+    /// By position: frame `i` of the encode with frame `i + k` of the original (a negative
+    /// `k` drops the encode's first frames instead).
+    Index(i32),
+}
+
+fn pairings() -> impl Iterator<Item = Pairing> {
+    std::iter::once(Pairing::Timestamps).chain((-MAX_SHIFT..=MAX_SHIFT).map(Pairing::Index))
+}
+
+/// The filters (encode side, original side) that make frames meet as `pairing` says.
+pub(super) fn pairing_filters(pairing: Pairing) -> (String, String) {
+    match pairing {
+        Pairing::Timestamps => ("setpts=PTS-STARTPTS".into(), "setpts=PTS-STARTPTS".into()),
+        Pairing::Index(k) => {
+            let side = |drop: i32| {
+                let trim = if drop > 0 { format!("trim=start_frame={drop},") } else { String::new() };
+                format!("{trim}settb=1/25,setpts=N")
+            };
+            (side(-k), side(k))
+        }
+    }
+}
+
+/// One pass that compares every candidate pairing on a small copy, each writing its PSNR
+/// per frame to its `stats` file (names relative to the working folder: a drive colon
+/// would end the option).
+pub(super) fn alignment_graph(candidates: &[Pairing], stats: &[String]) -> String {
+    let n = candidates.len();
+    let outs = |p: &str| (0..n).map(|i| format!("[{p}{i}]")).collect::<String>();
+    let mut graph = format!(
+        "[0:v:0]setpts=PTS-STARTPTS,{ALIGN_FIT},format=yuv420p,split={n}{};\
+         [1:v:0]{EVEN_SIZE},setpts=PTS-STARTPTS,{ALIGN_FIT},format=yuv420p,split={n}{}",
+        outs("d"),
+        outs("o")
+    );
+    for (i, (pairing, file)) in candidates.iter().zip(stats).enumerate() {
+        let (d, o) = match pairing {
+            Pairing::Timestamps => ("null".to_string(), "null".to_string()),
+            p => pairing_filters(*p),
+        };
+        graph.push_str(&format!(";[d{i}]{d}[dd{i}];[o{i}]{o}[oo{i}];[dd{i}][oo{i}]psnr=shortest=1:stats_file={file}"));
+    }
+    graph
+}
+
+/// Mean luma PSNR of a `psnr` stats file; identical frames ("inf") count as 100 dB.
+pub(super) fn mean_psnr_y(stats: &str) -> Option<f64> {
+    let values: Vec<f64> = stats
+        .lines()
+        .filter_map(|l| l.split_whitespace().find_map(|w| w.strip_prefix("psnr_y:")))
+        .map(|v| v.parse::<f64>().map_or(100.0, |x| x.min(100.0)))
+        .collect();
+    (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+}
+
+/// The pairing to measure with: the best index shift when it beats the timestamps by
+/// `SHIFT_MARGIN_DB`, else the timestamps (also when they could not be compared).
+pub(super) fn choose_pairing(measured: &[(Pairing, f64)]) -> Pairing {
+    let by_time = measured.iter().find(|(p, _)| *p == Pairing::Timestamps).map(|m| m.1);
+    let best = measured.iter().filter(|(p, _)| *p != Pairing::Timestamps).max_by(|a, b| a.1.total_cmp(&b.1));
+    match (by_time, best) {
+        (Some(t), Some(&(p, v))) if v > t + SHIFT_MARGIN_DB => p,
+        _ => Pairing::Timestamps,
+    }
+}
+
 /// Per-frame VMAF scores from a libvmaf JSON log.
 pub(super) fn vmaf_frame_scores(json: &str) -> Option<Vec<f64>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
@@ -344,8 +431,9 @@ impl Engine {
     /// VMAF of `encoded` against `original`: mean and 5th percentile over the frames of
     /// three 8-second windows (20%, 50%, 80% of the video), or of the whole video when it
     /// is short. The original gets the same even-size scaling the encode used, so frames
-    /// line up. `Ok(Err(reason))` if it could not be measured; `Err` if Stop was pressed.
-    #[expect(clippy::disallowed_methods, reason = "the VMAF runner: decode only (no NVENC), killed and waited for on Pause/Stop")]
+    /// line up. Each window first picks how its frames pair (`align_window`): timestamps
+    /// alone put AVI, Ogg and MPEG-2 sources one or more frames apart. `Ok(Err(reason))` if
+    /// it could not be measured; `Err` if Stop was pressed.
     pub(super) async fn ffmpeg_measure_vmaf(
         &self,
         original: &Path,
@@ -364,87 +452,122 @@ impl Engine {
         // Unique per measurement; only [A-Za-z0-9-.] so it is safe inside the filter graph.
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let log_name = format!("mediaopti-vmaf-{}-{n}.json", std::process::id());
+        let base = format!("mediaopti-vmaf-{}-{n}", std::process::id());
+        let log_name = format!("{base}.json");
         let mut scores = Vec::new();
         for (start, length) in windows {
             if !self.wait_while_paused(cancel).await {
                 return Err(Stopped);
             }
-            let cut = |args: &mut Vec<String>| {
-                if length > 0.0 {
-                    args.extend(["-ss".into(), format!("{start:.2}"), "-t".into(), format!("{length:.2}")]);
+            let inputs = |graph: String| {
+                let mut a: Vec<String> = vec!["-hide_banner".into(), "-v".into(), "error".into()];
+                for file in [encoded, original] {
+                    if length > 0.0 {
+                        a.extend(["-ss".into(), format!("{start:.2}"), "-t".into(), format!("{length:.2}")]);
+                    }
+                    a.extend(["-i".into(), file.to_string_lossy().into_owned()]);
                 }
+                a.extend(["-lavfi".into(), graph, "-f".into(), "null".into(), "-".into()]);
+                a
             };
-            let mut a: Vec<String> = vec!["-hide_banner".into(), "-v".into(), "error".into()];
-            cut(&mut a);
-            a.extend(["-i".into(), encoded.to_string_lossy().into_owned()]);
-            cut(&mut a);
-            a.extend(["-i".into(), original.to_string_lossy().into_owned()]);
-            a.extend([
-                "-lavfi".into(),
-                // Both sides are brought to at most 1080p (same pixel count, aspect kept): the
-                // VMAF model is made for 1080p viewing, and 4K measurements can exhaust memory.
-                format!(
-                    "[0:v:0]setpts=PTS-STARTPTS,{fit},format=yuv420p10le[d];\
-                     [1:v:0]scale=max(2\\,trunc(iw/2)*2):max(2\\,trunc(ih/2)*2),setpts=PTS-STARTPTS,{fit},format=yuv420p10le[r];\
-                     [d][r]libvmaf=shortest=1:n_subsample=2:n_threads={threads}:log_fmt=json:log_path={log_name}",
-                    fit = VMAF_FIT
-                ),
-                "-f".into(),
-                "null".into(),
-                "-".into(),
-            ]);
-            if !self.wait_for_vmaf_memory(cancel).await {
-                return Err(Stopped);
-            }
-            let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
-            cmd.args(&a)
-                .current_dir(&log_dir)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .kill_on_drop(true);
-            system::configure_background_command(&mut cmd, true);
-            let mut child = match cmd.spawn() {
-                Ok(child) => child,
-                Err(err) => return Ok(Err(format!("could not start ffmpeg: {err}"))),
-            };
-            system::assign_to_kill_on_exit_job(&child);
-            let _running = RunningProcess::new(self);
-            let stderr = child.stderr.take();
-            let err_task = self.rt.spawn(async move {
-                let mut text = Vec::new();
-                if let Some(mut e) = stderr {
-                    let _ = e.read_to_end(&mut text).await;
-                }
-                text
-            });
-            // On Stop or Pause it is killed and waited for: a process killed but not yet gone
-            // keeps the encode open, and parking or removing it then failed with "os error 32".
-            // (Measurements are CPU-only: killing them can't upset the GPU driver.)
-            let status = tokio::select! {
-                s = child.wait() => s,
-                _ = cancel.cancelled() => {
-                    let _ = child.kill().await;
-                    let _ = system::remove_file_if_exists(&log_dir.join(&log_name));
-                    return Err(Stopped);
-                }
-            };
-            let stderr = err_task.await.unwrap_or_default();
+            let pairing = self.align_window(&inputs, &log_dir, &base, cancel).await?;
+            let (enc_side, orig_side) = pairing_filters(pairing);
+            // Both sides are brought to at most 1080p (same pixel count, aspect kept): the
+            // VMAF model is made for 1080p viewing, and 4K measurements can exhaust memory.
+            let graph = format!(
+                "[0:v:0]{enc_side},{fit},format=yuv420p10le[d];\
+                 [1:v:0]{EVEN_SIZE},{orig_side},{fit},format=yuv420p10le[r];\
+                 [d][r]libvmaf=shortest=1:n_subsample=2:n_threads={threads}:log_fmt=json:log_path={log_name}",
+                fit = VMAF_FIT
+            );
             let log_path = log_dir.join(&log_name);
+            let ran = self.run_measurement(&inputs(graph), &log_dir, cancel).await;
             let parsed = std::fs::read_to_string(&log_path).ok().and_then(|t| vmaf_frame_scores(&t));
             let _ = system::remove_file_if_exists(&log_path);
-            match (status, parsed) {
-                (Ok(s), Some(frames)) if s.success() && !frames.is_empty() => scores.extend(frames),
-                (Ok(_), _) => {
-                    let err = String::from_utf8_lossy(&stderr);
-                    let line = err.lines().find(|l| !l.trim().is_empty()).unwrap_or("no frames scored");
+            match (ran?, parsed) {
+                (Ok((true, _)), Some(frames)) if !frames.is_empty() => scores.extend(frames),
+                (Ok((_, stderr)), _) => {
+                    let line = stderr.lines().find(|l| !l.trim().is_empty()).unwrap_or("no frames scored");
                     return Ok(Err(line.trim().to_string()));
                 }
-                (Err(err), _) => return Ok(Err(err.to_string())),
+                (Err(err), _) => return Ok(Err(err)),
             }
         }
         Ok(summarize_vmaf(scores).ok_or_else(|| "no frames scored".to_string()))
+    }
+
+    /// How one window's frames pair: every candidate of `pairings` is compared on a small
+    /// copy (PSNR of the luma, one pass over both inputs), and an index shift is taken only
+    /// when it beats the timestamps clearly (`choose_pairing`). If the comparison can't run,
+    /// the timestamps are used, as before.
+    async fn align_window(
+        &self,
+        inputs: &(dyn Fn(String) -> Vec<String> + Sync),
+        log_dir: &Path,
+        base: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Pairing, Stopped> {
+        let candidates: Vec<Pairing> = pairings().collect();
+        let stats: Vec<String> = (0..candidates.len()).map(|i| format!("{base}-p{i}.log")).collect();
+        let ran = self.run_measurement(&inputs(alignment_graph(&candidates, &stats)), log_dir, cancel).await;
+        let mut measured = Vec::new();
+        for (pairing, name) in candidates.iter().zip(&stats) {
+            let path = log_dir.join(name);
+            if let Some(v) = std::fs::read_to_string(&path).ok().and_then(|t| mean_psnr_y(&t)) {
+                measured.push((*pairing, v));
+            }
+            let _ = system::remove_file_if_exists(&path);
+        }
+        Ok(match ran? {
+            Ok((true, _)) => choose_pairing(&measured),
+            _ => Pairing::Timestamps,
+        })
+    }
+
+    /// Runs one measuring ffmpeg (`args`, in `dir`) to its end: `Ok(Ok((success, stderr)))`,
+    /// `Ok(Err(..))` if it could not start, `Err` on Stop or Pause.
+    #[expect(clippy::disallowed_methods, reason = "the VMAF runner: decode only (no NVENC), killed and waited for on Pause/Stop")]
+    async fn run_measurement(&self, args: &[String], dir: &Path, cancel: &CancellationToken) -> Result<Result<(bool, String), String>, Stopped> {
+        if !self.wait_for_vmaf_memory(cancel).await {
+            return Err(Stopped);
+        }
+        let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
+        cmd.args(args)
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        system::configure_background_command(&mut cmd, true);
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(err) => return Ok(Err(format!("could not start ffmpeg: {err}"))),
+        };
+        system::assign_to_kill_on_exit_job(&child);
+        let _running = RunningProcess::new(self);
+        let stderr = child.stderr.take();
+        let err_task = self.rt.spawn(async move {
+            let mut text = Vec::new();
+            if let Some(mut e) = stderr {
+                let _ = e.read_to_end(&mut text).await;
+            }
+            text
+        });
+        // On Stop or Pause it is killed and waited for: a process killed but not yet gone
+        // keeps the encode open, and parking or removing it then failed with "os error 32".
+        // (Measurements are CPU-only: killing them can't upset the GPU driver.)
+        let status = tokio::select! {
+            s = child.wait() => s,
+            _ = cancel.cancelled() => {
+                let _ = child.kill().await;
+                return Err(Stopped);
+            }
+        };
+        let stderr = String::from_utf8_lossy(&err_task.await.unwrap_or_default()).into_owned();
+        Ok(match status {
+            Ok(s) => Ok((s.success(), stderr)),
+            Err(err) => Err(err.to_string()),
+        })
     }
 }
 
@@ -507,6 +630,32 @@ mod tests {
         let c = park_names(&dir.join("clip.avi"), "mp4");
         assert!(c.0 != a.0 && c.1 != a.0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn frame_pairing_is_chosen_by_psnr() {
+        use Pairing::{Index, Timestamps};
+        // A shift is used only when it pairs clearly better than the timestamps.
+        assert_eq!(choose_pairing(&[(Timestamps, 33.1), (Index(0), 33.1), (Index(1), 39.1), (Index(-1), 30.9)]), Index(1));
+        assert_eq!(choose_pairing(&[(Timestamps, 40.0), (Index(-1), 40.4)]), Index(-1));
+        assert_eq!(choose_pairing(&[(Timestamps, 40.0), (Index(0), 40.05)]), Timestamps);
+        assert_eq!(choose_pairing(&[(Timestamps, 100.0), (Index(0), 100.0), (Index(3), 100.0)]), Timestamps, "a still picture ties");
+        assert_eq!(choose_pairing(&[(Index(2), 45.0)]), Timestamps, "timestamps not compared: as before");
+        assert_eq!(choose_pairing(&[]), Timestamps);
+        assert_eq!(pairing_filters(Timestamps), ("setpts=PTS-STARTPTS".to_string(), "setpts=PTS-STARTPTS".to_string()));
+        assert_eq!(pairing_filters(Index(2)), ("settb=1/25,setpts=N".to_string(), "trim=start_frame=2,settb=1/25,setpts=N".to_string()));
+        assert_eq!(pairing_filters(Index(-3)).0, "trim=start_frame=3,settb=1/25,setpts=N");
+        assert_eq!(pairings().count(), 2 + 2 * MAX_SHIFT as usize, "timestamps and -8..=8");
+        let graph = alignment_graph(&[Timestamps, Index(1)], &["a.log".into(), "b.log".into()]);
+        assert!(graph.contains("split=2[d0][d1]") && graph.contains("[dd1][oo1]psnr=shortest=1:stats_file=b.log"), "{graph}");
+    }
+
+    #[test]
+    fn psnr_stats_are_read() {
+        let stats = "n:1 mse_avg:1.00 mse_y:1.00 mse_u:0.5 mse_v:0.5 psnr_avg:48.13 psnr_y:40.00 psnr_u:51.1 psnr_v:51.1 \n\
+                     n:2 mse_avg:0.00 mse_y:0.00 mse_u:0.00 mse_v:0.00 psnr_avg:inf psnr_y:inf psnr_u:inf psnr_v:inf \n";
+        assert_eq!(mean_psnr_y(stats), Some(70.0), "inf counts as 100");
+        assert_eq!(mean_psnr_y(""), None);
     }
 
     #[test]

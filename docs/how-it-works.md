@@ -50,7 +50,9 @@ per-format details are in [Formats](formats.md); the common rules are:
   (streamed row by row for PNG), decoded audio compared sample for sample, archive entries read
   back through their CRCs.
 - **Lossy steps meet a measured floor**: SSIMULACRA2 against the original for pictures and
-  rendered PDF pages; VMAF for the stronger video retries.
+  rendered PDF pages; VMAF for the stronger video retries, over three 8-second windows (the
+  whole video under 30 s), each window paired frame by frame the way its pictures match
+  best (by timestamp, or by position when an AVI, Ogg or MPEG-2 source's timestamps are off).
 - **A video keeps everything besides its picture**: tracks, subtitles, attachments, covers,
   chapters, tags and HDR metadata are counted and compared before replacing.
 - **A tool's exit code is never enough.** A tool that is missing, times out or cannot start

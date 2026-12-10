@@ -3,6 +3,15 @@
 Notable changes to mediaopti. Earlier versions are described in their
 [GitHub releases](https://github.com/Guilherme-Weber/mediaopti/releases).
 
+## Unreleased
+
+### Fixed
+
+- **VMAF of AVI, Ogg and MPEG-2 sources:** the quality retry's measurement paired frames by
+  timestamp, which put these sources one or more frames apart and scored good encodes as low as
+  27, so their stronger retries were turned down. Each measured window now pairs its frames the
+  way the pictures match best (timestamps or position, chosen by PSNR on a small copy).
+
 ## 3.6.2
 
 ### Security
