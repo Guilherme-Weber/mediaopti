@@ -50,7 +50,7 @@ bytes); times are wall-clock for the whole folder, including verification.
 | ECT | 0.9.5 |
 | mozjpeg (jpegtran, cjpeg) | 4.1.5 |
 | cjpegli | google/jpegli at c7d342c2 |
-| pingo | 1.29 rc3 |
+| pingo | 1.29 rc3 (1.29, released after, gave byte-identical outputs on every picture set) |
 | gifsicle | 1.97 |
 | libjxl (ssimulacra2) | 0.13.0 |
 | FLAC | 1.5.0 |
