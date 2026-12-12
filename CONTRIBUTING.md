@@ -124,6 +124,20 @@ cargo test --release real_folder_run -- --ignored --nocapture
 Run them on copies of files, never on originals. [Benchmarks](docs/benchmarks.md) describes the
 benchmark corpus and how to reproduce its numbers.
 
+`scripts/regression.ps1` compares the current tree with a published version on real files. It
+builds the tag (in a temporary git worktree) and the current tree, runs `real_folder_run` with
+each on its own copy of a sample folder, and compares every resulting file by SHA-256 (PDFs
+may differ only in the `/ID` qpdf writes) plus the run summaries:
+
+```powershell
+pwsh -File scripts/regression.ps1 -Baseline v3.6.3 -Sample D:\sample -Work D:\regression
+```
+
+`-Sample` is never modified; `-Work` is emptied first, except the two build folders it keeps
+for incremental builds. The report is `-Work\regression-report.txt`; the exit code is 0 when
+everything matches, 1 on a difference, 2 on a setup error. Run it before every release and
+explain any difference in the release notes.
+
 ## Rules a change must keep
 
 These protect user files; [How it works](docs/how-it-works.md) explains each one.
@@ -164,6 +178,7 @@ Security) and are written for users, not for developers. A release turns both he
 
 ## Releases
 
+Before a release, run `scripts/regression.ps1` against the previous tag (see above).
 `scripts/release.ps1 -Version X.Y.Z -Notes notes.md` checks the working tree and tool versions,
 runs Clippy, runs tests with `MEDIAOPTI_REQUIRE_TOOLS=1`, runs `cargo audit`, packages the zip,
 and stops for inspection. Passing `-Publish` also commits, tags, pushes, creates the GitHub
