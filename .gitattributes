@@ -1,2 +1,5 @@
 # Shell scripts must keep LF line endings: Git Bash rejects CRLF (core.autocrlf=true checkouts).
 *.sh text eol=lf
+
+# Git hooks are run by sh: LF only (core.autocrlf=true checkouts would add CR).
+.githooks/* text eol=lf
