@@ -1,6 +1,7 @@
 # Lists the tools that have a newer version than the one the next release would package.
 # Run before scripts/package.ps1; after updating a tool, run the tests and a real-file check
-# (CLAUDE.md) before releasing, because the app's settings were measured with these versions.
+# (CLAUDE.md) before releasing, because the app's settings were measured with these versions;
+# then publish a new tools bundle (scripts/tools-bundle.ps1 -Publish) for release.yml.
 #
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/check-tools.ps1
 

@@ -182,15 +182,26 @@ version, `docs/pt-BR/user-guide.md`, in the same commit. The rest of `docs/` is 
 ## Releases
 
 Before a release, run `scripts/regression.ps1` against the previous tag (see above).
+Releases are built by `.github/workflows/release.yml` from the tag, with the ffmpeg and tools
+of the pinned tools bundle (`tools-bundle.json`; why:
+[ADR 0010](docs/adr/0010-release-built-from-tag.md)). After updating a tool and testing it,
+publish a new bundle with `pwsh -File scripts/tools-bundle.ps1 -Publish` (a `tools-<date>`
+prerelease) and commit `tools-bundle.json` through a pull request.
+
 `scripts/release.ps1 -Version X.Y.Z -Notes notes.md` checks the working tree and tool versions,
-runs Clippy, runs tests with `MEDIAOPTI_REQUIRE_TOOLS=1`, runs `cargo audit`, packages the zip,
-and stops for inspection. Move `[Unreleased]` to `[X.Y.Z] - date` in both changelogs first
-(left uncommitted: they go into the release commit). Passing `-Publish` also commits
-`chore(release): X.Y.Z` on a `release/X.Y.Z` branch, opens a pull request, waits for CI, merges
-it (`main` takes changes only through a pull request with the `check` job green; release tags
-`v*` cannot be moved or deleted), creates the GitHub release and its tag on the merge commit,
-and verifies the uploaded zip digest. If CI fails, the script stops on the release branch: fix
-it there, or close the pull request and delete the branch. The release asset must keep the
+checks that the tools here are the files of the pinned bundle, runs Clippy, runs tests with
+`MEDIAOPTI_REQUIRE_TOOLS=1`, runs `cargo audit`, packages a local zip with the bundle, and stops
+for inspection. Move `[Unreleased]` to `[X.Y.Z] - date` in both changelogs first (left
+uncommitted: they go into the release commit). Passing `-Publish` also commits
+`chore(release): X.Y.Z` on a `release/X.Y.Z` branch, opens a pull request, waits for CI and
+merges it (`main` takes changes only through a pull request with the `check` job green), then
+pushes the annotated tag `vX.Y.Z` on the merge commit. `release.yml` builds and attests the zip
+and creates a draft; the script waits for it, checks the draft's `.sha256`, its attestation and
+its files against the local zip, sets the notes, keeps the `.pdb` in `dist\symbols` and
+publishes the release. If CI fails before the tag, the script stops on the release branch: fix
+it there, or close the pull request and delete the branch. Release tags `v*` cannot be moved or
+deleted: if something fails after the tag, fix it and release the next patch version. The
+release asset must keep the
 `mediaopti-<version>-win64.zip` name so the updater finds it. Never bundle pingo or beeim;
 their licence forbids redistribution.
 

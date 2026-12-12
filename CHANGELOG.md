@@ -10,6 +10,13 @@ before 3.1.0 are described in their
 
 ## [Unreleased]
 
+### Changed
+
+- **Releases built by GitHub Actions:** the release zip is now built from the tagged commit by
+  a public workflow, with the same ffmpeg and tools the tests ran with (checked by SHA-256),
+  and comes with a `.sha256` file and a provenance attestation: `gh attestation verify
+  mediaopti-<version>-win64.zip --repo Guilherme-Weber/mediaopti`.
+
 ### Fixed
 
 - **Sizes at a unit's end:** a size just under 1 MB showed as "1023 KB" and one just under

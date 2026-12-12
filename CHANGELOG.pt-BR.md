@@ -10,6 +10,14 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 ## [Não lançado]
 
+### Alterado
+
+- **Releases gerados pelo GitHub Actions:** o zip de cada versão agora é gerado a partir do
+  commit da tag por um workflow público, com o mesmo ffmpeg e as mesmas ferramentas com que os
+  testes rodaram (conferidos por SHA-256), e vem com um arquivo `.sha256` e um atestado de
+  procedência: `gh attestation verify mediaopti-<versão>-win64.zip --repo
+  Guilherme-Weber/mediaopti`.
+
 ### Corrigido
 
 - **Tamanhos no limite da unidade:** um tamanho logo abaixo de 1 MB aparecia como "1023 KB"

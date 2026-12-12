@@ -1,0 +1,129 @@
+name: release
+
+# Push of a v<version> tag (matching Cargo.toml; scripts/release.ps1 pushes it after the release
+# pull request is merged): runs the CI (ci.yml), builds mediaopti.exe from the tag with a clean
+# build (no cache), packages it with the pinned tools bundle (tools-bundle.json: a `tools-<date>`
+# prerelease asset, checked by SHA-256), issues a provenance attestation and creates a draft
+# release. release.ps1 then sets the notes, checks the draft and publishes it
+# (docs/adr/0010-release-built-from-tag.md).
+# Started by hand (workflow_dispatch): builds the package as an artifact without a release.
+#
+# Least privilege per job: only `build` issues attestations and only `publish` writes releases.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  build:
+    needs: check
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check tag against Cargo.toml
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' |
+            Select-Object -First 1).Matches[0].Groups[1].Value
+          if ("v$v" -ne $env:TAG_NAME) { throw "tag $($env:TAG_NAME) differs from Cargo.toml ($v)" }
+      - name: Toolchain
+        run: rustup toolchain install
+      - name: Download the pinned tools bundle
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          $pin = Get-Content tools-bundle.json -Raw | ConvertFrom-Json
+          gh release download $pin.tag --repo $env:REPO --pattern $pin.asset --dir dist/bundle
+          if ($LASTEXITCODE -ne 0) { throw "could not download $($pin.asset) from $($pin.tag)" }
+      # Clean build (no cache): the published binary inherits no artifacts from earlier runs.
+      # package.ps1 checks the bundle's SHA-256 against tools-bundle.json.
+      - name: Package
+        shell: pwsh
+        run: |
+          $pin = Get-Content tools-bundle.json -Raw | ConvertFrom-Json
+          ./scripts/package.ps1 -ToolsBundle "dist/bundle/$($pin.asset)"
+          $zip = Get-Item dist/mediaopti-*-win64.zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($zip.Name)" | Out-File -FilePath "$($zip.FullName).sha256" -Encoding ascii -NoNewline
+      # Draft notes from the changelog's section for this version; release.ps1 replaces them
+      # with the release notes before publishing.
+      - name: Notes
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' |
+            Select-Object -First 1).Matches[0].Groups[1].Value
+          $text = (Get-Content CHANGELOG.md -Raw) -replace "`r`n", "`n"
+          $m = [regex]::Match($text, "(?ms)^## \[$([regex]::Escape($v))\][^\n]*\n(.*?)(?=^## \[|\z)")
+          if (-not $m.Success) { throw "CHANGELOG.md has no section for $v" }
+          $m.Groups[1].Value.Trim() | Out-File -FilePath dist/notes.md -Encoding utf8NoBOM
+      - name: Provenance attestation
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/mediaopti-*-win64.zip
+            target/package/release/mediaopti.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mediaopti-dist
+          path: |
+            dist/mediaopti-*-win64.zip
+            dist/mediaopti-*-win64.zip.sha256
+            dist/notes.md
+          if-no-files-found: error
+      # Never published: with it, the raw addresses of a user's crash-*.txt report give file
+      # and line. release.ps1 keeps a copy in dist\symbols.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mediaopti-symbols
+          path: target/package/release/mediaopti.pdb
+          retention-days: 90
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-26.04
+    # `release` environment: only v* tags may deploy to it; the only job with write permission.
+    environment: release
+    permissions:
+      contents: write      # create the release (draft)
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mediaopti-dist
+          path: dist
+      - name: Create release (draft)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          zip="dist/mediaopti-${TAG#v}-win64.zip"
+          test -f "$zip"
+          test -f "$zip.sha256"
+          test -f dist/notes.md
+          (cd dist && sha256sum -c "$(basename "$zip").sha256")
+          gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
+            --title "mediaopti ${TAG#v}" --notes-file dist/notes.md \
+            "$zip" "$zip.sha256"
