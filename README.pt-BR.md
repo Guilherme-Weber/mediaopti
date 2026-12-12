@@ -59,7 +59,7 @@ Os números abaixo vêm de corpora públicos e arquivos reais no Windows 11 x64 
 - **Vídeos (AV1 NVENC 10 bits):** 10 originais H.264 da NASA reduziram `81,7%` (2.203,8 MB para 404,0 MB em 110 s) com VMAF mediano de `95,5` (faixa `92,8–97,5`); 3 filmes da Blender reduziram `53,2%` com VMAF entre `95,8` e `96,5`; 6 filmes do Internet Archive (AVI DivX, Theora, MPEG-2) reduziram `58,2%` com VMAF entre `87,9` e `92,9`.
 - **GIFs animados:** 15 GIFs da Wikimedia Commons reduziram `89,3%` (10 acima de 1 MB viraram MP4 AV1 com mesma contagem e duração de quadros, VMAF mediano `96,1`).
 - **Imagens preservando metadados:** 40 PNGs da Wikimedia Commons reduziram `20,8%` (SSIMULACRA2 mínimo `92,9`, mediano `100`); 24 PNGs do conjunto Kodak reduziram `36,9%` (mínimo `92,9`, mediano `93,3`). Em 40 fotos de celular, o `mediaopti` preservou todo EXIF e todos os 15 gain maps Ultra HDR (removidos por pingo e FileOptimizer) e reduziu 8 fotos de Galaxy S20 em `7,2%` recolocando o trailer SEF de metadados byte a byte. Em 71 fotos originais de câmera de cerca de 40 fabricantes, os dados da imagem ficaram do mesmo tamanho que a saída sem perdas do pingo e do FileOptimizer; a economia maior deles vem dos metadados e das prévias Multi-Picture que eles removem.
-- **Substituição segura e proteção contra raiz de disco:** cada troca grava e descarrega o candidato em disco, copia Alternate Data Streams do Windows (como Mark of the Web), registra uma entrada durável em `pending-replacements.txt` e envia o original para a Lixeira ou uma pasta de backup espelhada. `--start` nunca inicia sozinho na raiz de um disco (`C:\`, `\`), e **Start** pede confirmação antes de processar um disco inteiro.
+- **Substituição segura e proteção contra raiz de disco:** cada troca grava e descarrega o candidato em disco, copia Alternate Data Streams do Windows (como Mark of the Web), registra uma entrada durável em `pending-replacements.txt` e envia o original para a Lixeira ou uma pasta de backup espelhada. `--start` nunca inicia sozinho na raiz de um disco (`C:\`, `\`), e **Iniciar** pede confirmação antes de processar um disco inteiro.
 - **Builds verificados:** 210 testes ativos (incluindo testes de ponta a ponta com FFmpeg, NVENC e ferramentas de imagem, onde qualquer ferramenta ausente falha com `MEDIAOPTI_REQUIRE_TOOLS=1`), 15 testes opt-in de hardware/benchmark, Clippy com `-D warnings` e `cargo audit` a cada push e release.
 
 ## Instalação
@@ -97,30 +97,31 @@ Os números abaixo vêm de corpora públicos e arquivos reais no Windows 11 x64 
 | Áudio | `flac`, `mp3`, `ogg`, `oga`, `opus`, `wav`, `m4a` (ALAC), `aif`, `aiff`, `aifc`, `ape`, `wv`, `tta` | FLAC, OptiVorbis; capas passam pelo pipeline de imagens |
 | Documentos | `pdf`, `docx`, `xlsx`, `pptx`, `docm`, `xlsm`, `pptm`, `odt`, `ods`, `odp`, `odg`, `epub`, `cbz`, `cbr`, `zip` | qpdf, MuPDF, 7-Zip, ECT; imagens embutidas passam pelo pipeline de imagens |
 
-Conversões sem perdas opcionais (ligadas por padrão em **Settings**): WAV, AIFF, ALAC, APE, WavPack e TTA para FLAC; BMP e TGA para PNG; CBR para CBZ. Veja [docs/formats.md](docs/formats.md) para detalhes por formato e exclusões.
+Conversões sem perdas opcionais (ligadas por padrão em **Configurações**): WAV, AIFF, ALAC, APE, WavPack e TTA para FLAC; BMP e TGA para PNG; CBR para CBZ. Veja [docs/formats.md](docs/formats.md) para detalhes por formato e exclusões.
 
 ## Uso rápido e CLI
 
-1. Na página **Queue**, escolha pastas ou arraste arquivos e pastas para a janela.
-2. Clique em **Start**. Os estágios rodam na ordem do gargalo: vídeos na GPU, depois áudio e documentos, depois imagens em todos os núcleos livres da CPU.
+1. Na página **Fila**, escolha pastas ou arraste arquivos e pastas para a janela.
+2. Clique em **Iniciar**. Os estágios rodam na ordem do gargalo: vídeos na GPU, depois áudio e documentos, depois imagens em todos os núcleos livres da CPU.
 3. **Pause** encerra codificadores de forma limpa (pedindo ao NVENC para sair com `q`, nunca matando o processo) e retoma vídeos da última etapa concluída; **Stop** deixa intactos os originais não finalizados.
 
 ```powershell
 mediaopti.exe [--start] [--page=settings|about|advanced] [pasta]
 ```
 
-`--start` inicia imediatamente com as configurações salvas, ideal para o Agendador de Tarefas (nunca na raiz de um disco, onde a pasta apenas carrega sem iniciar). Para bibliotecas com centenas de milhares de arquivos, troque **Replaced originals** em **Settings** para **Move to a backup folder** em vez da Lixeira.
+`--start` inicia imediatamente com as configurações salvas, ideal para o Agendador de Tarefas (nunca na raiz de um disco, onde a pasta apenas carrega sem iniciar). Para bibliotecas com centenas de milhares de arquivos, troque **Originais substituídos** em **Configurações** para **Mover para uma pasta de backup** em vez da Lixeira.
 
 ## Documentação
 
-A documentação técnica detalhada está em inglês em `docs/`:
+O [guia de uso](docs/pt-BR/user-guide.md) está em português. A documentação técnica detalhada está
+em inglês em `docs/`:
 
 | Documento | Conteúdo |
 | --- | --- |
 | [docs/benchmarks.md](docs/benchmarks.md) | Resultados no corpus, comparativo com pingo e FileOptimizer, pontuação de qualidade e reprodução |
 | [docs/how-it-works.md](docs/how-it-works.md) | Pipeline em estágios, admissão `ResourceBudget`, regras de verificação, recuperação de queda e histórico |
 | [docs/formats.md](docs/formats.md) | Métodos, checagens, conversões e formatos deixados intactos |
-| [docs/user-guide.md](docs/user-guide.md) | Controles da fila, CLI, cada configuração, opções avançadas e arquivos em `%APPDATA%\mediaopti` |
+| [docs/pt-BR/user-guide.md](docs/pt-BR/user-guide.md) | Guia de uso em português: controles da fila, CLI, cada configuração, opções avançadas e arquivos em `%APPDATA%\mediaopti` |
 | [docs/adr/](docs/adr/) | Nove registros de decisão arquitetural (ADRs) com medições e ideias descartadas |
 | [docs/known-failures.md](docs/known-failures.md) | Causas de falhas reais, linhas de log e correções |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Compilação, suítes de teste, invariantes de segurança e processo de release |
