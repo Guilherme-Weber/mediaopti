@@ -176,6 +176,9 @@ Portuguese, under `[Não lançado]` in `CHANGELOG.pt-BR.md`, in the same commit.
 Security) and are written for users, not for developers. A release turns both headings into
 `[x.y.z] - YYYY-MM-DD`.
 
+The same goes for the user guide: a change to `docs/user-guide.md` updates its Portuguese
+version, `docs/pt-BR/user-guide.md`, in the same commit. The rest of `docs/` is in English only.
+
 ## Releases
 
 Before a release, run `scripts/regression.ps1` against the previous tag (see above).

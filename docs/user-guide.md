@@ -1,7 +1,8 @@
 # User guide
 
 How to run mediaopti and what each setting does. For what happens to each file type, see
-[Formats](formats.md).
+[Formats](formats.md). In Portuguese: [Guia de uso](pt-BR/user-guide.md); a change here updates
+it in the same commit.
 
 ## Running a batch
 
