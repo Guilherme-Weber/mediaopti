@@ -47,7 +47,7 @@ Picture optimizers, batch compressors, and video transcoders each cover part of 
 
 ### When to use something else
 
-- **[Pinga](https://css-ig.net/pinga) or [pingo](https://css-ig.net/pingo):** you only optimize PNG and JPEG files, or want WebP output. `mediaopti` uses pingo internally and never converts pictures to WebP, AVIF, or JPEG XL ([ADR-005](docs/decisions/ADR-005-no-new-picture-formats.md)).
+- **[Pinga](https://css-ig.net/pinga) or [pingo](https://css-ig.net/pingo):** you only optimize PNG and JPEG files, or want WebP output. `mediaopti` uses pingo internally and never converts pictures to WebP, AVIF, or JPEG XL ([ADR 0005](docs/adr/0005-no-new-picture-formats.md)).
 - **[FileOptimizer](https://nikkhokkho.sourceforge.io/?page=FileOptimizer):** you need formats `mediaopti` intentionally skips, such as executables (EXE, DLL) or 7Z and GZ archives.
 - **[HandBrake](https://handbrake.fr):** you want to tune each video encode by hand, or run on macOS or Linux.
 - **[Tdarr](https://github.com/HaveAGitGat/Tdarr):** you transcode across multiple machines or in Docker using custom plugin flows.
@@ -119,7 +119,7 @@ mediaopti.exe [--start] [--page=settings|about|advanced] [folder]
 | [docs/how-it-works.md](docs/how-it-works.md) | Staged pipeline, `ResourceBudget` admission, verification rules, crash recovery, and history format |
 | [docs/formats.md](docs/formats.md) | Per-format methods, checks, conversions, and files intentionally left untouched |
 | [docs/user-guide.md](docs/user-guide.md) | Queue controls, CLI flags, every setting, Advanced options, and `%APPDATA%\mediaopti` files |
-| [docs/decisions/](docs/decisions/) | Eight Architecture Decision Records (ADRs) documenting measured trade-offs and rejected ideas |
+| [docs/adr/](docs/adr/) | Eight Architecture Decision Records (ADRs) documenting measured trade-offs and rejected ideas |
 | [docs/known-failures.md](docs/known-failures.md) | Real-run failure causes, log signatures, and fixes |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Build setup, test suites, safety invariants, and release process |
 | [SECURITY.md](SECURITY.md) | Supported versions, trust boundaries, updater checks, and vulnerability reporting |

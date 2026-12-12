@@ -1,5 +1,5 @@
 //! Video stream metadata, encoding plan, ffmpeg command-line construction, and
-//! pure ADR-001 verification checks.
+//! pure ADR 0001 verification checks.
 
 use std::path::{Path, PathBuf};
 

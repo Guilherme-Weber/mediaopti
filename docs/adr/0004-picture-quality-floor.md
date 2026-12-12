@@ -1,4 +1,4 @@
-# ADR-004: Pictures default to SSIMULACRA2 93, with 85 and 80 as options
+# ADR 0004: Pictures default to SSIMULACRA2 93, with 85 and 80 as options
 
 ## Status
 

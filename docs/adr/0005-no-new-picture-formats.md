@@ -1,4 +1,4 @@
-# ADR-005: No conversion to WebP, AVIF or JPEG XL
+# ADR 0005: No conversion to WebP, AVIF or JPEG XL
 
 ## Status
 

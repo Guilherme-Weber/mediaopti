@@ -1,4 +1,4 @@
-# ADR-001: A re-encoded video keeps everything besides its picture
+# ADR 0001: A re-encoded video keeps everything besides its picture
 
 ## Status
 
