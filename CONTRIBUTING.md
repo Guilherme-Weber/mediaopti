@@ -33,12 +33,14 @@ cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test
 cargo audit
+cargo llvm-cov --locked --summary-only   # coverage (82.7% of lines on 2026-12-12, with every tool)
 ```
 
 The code follows rustfmt's default style (`cargo fmt` before a commit). Clippy runs with
 warnings as errors. Tests that need a missing tool skip themselves and say so;
 set `MEDIAOPTI_REQUIRE_TOOLS=1` to make any skip fail (as `scripts/release.ps1` does). CI runs
-the formatting check, Clippy, `cargo audit`, and the non-GPU tests on every push, and rejects text files containing
+the formatting check, Clippy, `cargo audit`, the non-GPU tests and a coverage summary (no
+fixed target: a drop in a module a change touches is a reason to look at it) on every push, and rejects text files containing
 control characters.
 
 Enable the versioned Git hook once per clone:
