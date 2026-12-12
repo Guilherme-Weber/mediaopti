@@ -154,6 +154,14 @@ texts, and `src/i18n.rs` reads the same file for the texts the Rust side shows.
   English. `MEDIAOPTI_I18N_SAMPLE=<log> cargo test log_sample -- --ignored --nocapture` lists
   the lines of a real log that are left in English.
 
+## Changelog
+
+A change a user can notice gets an entry under `[Unreleased]` in `CHANGELOG.md` and, in
+Portuguese, under `[Não lançado]` in `CHANGELOG.pt-BR.md`, in the same commit. Both follow
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) (Added, Changed, Fixed, Removed,
+Security) and are written for users, not for developers. A release turns both headings into
+`[x.y.z] - YYYY-MM-DD`.
+
 ## Releases
 
 `scripts/release.ps1 -Version X.Y.Z -Notes notes.md` checks the working tree and tool versions,
