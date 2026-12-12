@@ -1064,3 +1064,27 @@ mod properties {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz_targets {
+    use super::{
+        parse_content_line, F_LOSSLESS, F_LOSSY, F_LOSSY_80, F_LOSSY_85, F_STRIP, F_VIDEO,
+    };
+
+    /// A content history line (a file the user may have edited, or a line cut by a crash):
+    /// no panic, and the flags read are only the known ones.
+    #[test]
+    fn fuzz_content_history_line() {
+        let seeds = [
+            "00112233445566778899aabbccddeeff\t12345\tlossy-normal-t85-strip",
+            "00112233445566778899aabbccddeeff\t1\tvideo",
+            "ffeeddccbbaa99887766554433221100\t99999999\tlossless-normal",
+        ];
+        let known = F_VIDEO | F_LOSSLESS | F_LOSSY | F_LOSSY_85 | F_LOSSY_80 | F_STRIP;
+        crate::fuzz::run_text("content_history_line", &seeds, 256, |t| {
+            if let Some((_, _, flags)) = parse_content_line(t) {
+                assert_eq!(flags & !known, 0);
+            }
+        });
+    }
+}

@@ -33,6 +33,8 @@ mod engine;
 #[cfg(test)]
 mod engine_tests;
 mod format;
+#[cfg(test)]
+mod fuzz;
 mod history;
 mod i18n;
 mod image;

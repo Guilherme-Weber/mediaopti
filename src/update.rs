@@ -654,3 +654,41 @@ mod properties {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz_targets {
+    use std::path::Component;
+
+    use super::{entry_path, parse_release};
+
+    /// GitHub's release answer: no panic, and a release it offers has an HTTPS address and a
+    /// full SHA-256.
+    #[test]
+    fn fuzz_release_answer() {
+        let answer = r#"{"tag_name":"v9.0.0","html_url":"https://github.com/Guilherme-Weber/mediaopti/releases/tag/v9.0.0","assets":[{"name":"notes.txt","browser_download_url":"https://example.com/notes.txt","size":1},{"name":"mediaopti-9.0.0-win64.zip","browser_download_url":"https://example.com/m.zip","size":1234,"digest":"sha256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"}]}"#;
+        crate::fuzz::run_text("release_answer", &[answer], 2048, |t| {
+            if let Ok(Some(release)) = parse_release(t, "3.6.3") {
+                assert!(release.zip_url.starts_with("https://"));
+                assert_eq!(release.sha256.len(), 64);
+            }
+        });
+    }
+
+    /// Names inside the update's zip: an accepted one is a plain relative path.
+    #[test]
+    fn fuzz_update_zip_entry_names() {
+        let seeds = [
+            "mediaopti.exe",
+            "tools/ffmpeg/ffmpeg.exe",
+            "tools\\qpdf\\bin\\qpdf29.dll",
+        ];
+        crate::fuzz::run_text("update_zip_entry_names", &seeds, 256, |t| {
+            if let Some(path) = entry_path(t) {
+                assert!(
+                    path.components().all(|c| matches!(c, Component::Normal(_))),
+                    "{t}"
+                );
+            }
+        });
+    }
+}

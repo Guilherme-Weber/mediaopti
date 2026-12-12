@@ -1735,4 +1735,26 @@ mod tests {
         assert_eq!(ok(both), Some((1920, 1080)));
         assert!(ok("Stream #0:0: Audio: aac\n").is_none());
     }
+
+    /// ffmpeg's stream listing, the HDR showinfo output and the packet listing: no panic,
+    /// and a packet timing is never negative or NaN.
+    #[test]
+    fn fuzz_ffmpeg_listings() {
+        let timing = "#format: frame checksums\n#tb 0: 1/100\n#stream#, dts, pts, duration, size, hash\n0, 0, 0, 10, 100, aa\n0, 10, 10, 10, 90, bb\n0, 20, 20, 50, 80, cc\n";
+        let multi = "#tb 0: 1/1000\n#tb 1: 1/44100\n0, 0, 0, 33, 100, aa\n0, 1000, 1000, 33, 90, bb\n1, 0, 0, 1024, 4, cc\n";
+        let showinfo = "[Parsed_showinfo_0 @ 0] n:   0 pts:      0 pts_time:0 color_trc:smpte2084\nside data: Mastering display metadata, Content light level metadata\n";
+        crate::fuzz::run_text(
+            "ffmpeg_listings",
+            &[LISTING, timing, multi, showinfo],
+            4096,
+            |t| {
+                let mut s = Streams::parse(t);
+                let _ = s.apply_hdr_showinfo(true, t);
+                let _ = (listing_opened(t), first_frame_read(true, t));
+                if let Some((_, span)) = packet_timing(t) {
+                    assert!(span >= 0.0 && !span.is_nan(), "span {span}");
+                }
+            },
+        );
+    }
 }

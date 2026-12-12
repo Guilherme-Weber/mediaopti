@@ -1013,4 +1013,18 @@ mod tests {
             Some("unsafe path inside the archive: skipped")
         );
     }
+
+    /// 7-Zip's listing of a CBR: no panic, and an entry it accepts never leaves the folder.
+    #[test]
+    fn fuzz_7z_listing() {
+        let listing = "Path = ch1\r\nFolder = +\r\n\r\nPath = ch1\\p01.jpg\r\nCRC = 01A2B3C4\r\nModified = 2024-05-01 10:20:30\r\n\r\nPath = p02.png\r\nAttributes = A\r\n";
+        crate::fuzz::run_text("7z_listing", &[listing], 2048, |t| {
+            if let Ok(entries) = parse_7z_listing(t) {
+                for e in entries {
+                    assert!(safe_relative(&e.path), "{}", e.path);
+                    assert!(!Path::new(&e.path).has_root(), "{}", e.path);
+                }
+            }
+        });
+    }
 }

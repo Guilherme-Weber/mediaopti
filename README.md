@@ -119,7 +119,7 @@ mediaopti.exe [--start] [--page=settings|about|advanced] [folder]
 | [docs/how-it-works.md](docs/how-it-works.md) | Staged pipeline, `ResourceBudget` admission, verification rules, crash recovery, and history format |
 | [docs/formats.md](docs/formats.md) | Per-format methods, checks, conversions, and files intentionally left untouched |
 | [docs/user-guide.md](docs/user-guide.md) | Queue controls, CLI flags, every setting, Advanced options, and `%APPDATA%\mediaopti` files |
-| [docs/adr/](docs/adr/) | Eight Architecture Decision Records (ADRs) documenting measured trade-offs and rejected ideas |
+| [docs/adr/](docs/adr/) | Nine Architecture Decision Records (ADRs) documenting measured trade-offs and rejected ideas |
 | [docs/known-failures.md](docs/known-failures.md) | Real-run failure causes, log signatures, and fixes |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Build setup, test suites, safety invariants, and release process |
 | [SECURITY.md](SECURITY.md) | Supported versions, trust boundaries, updater checks, and vulnerability reporting |

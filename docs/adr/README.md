@@ -18,6 +18,7 @@ on also say when to reopen them.
 | [0006](0006-maximum-effort-parts.md) | Maximum effort keeps only ECT on PNG | Accepted |
 | [0007](0007-every-thread-per-picture.md) | A picture job uses every thread, bounded by memory | Accepted |
 | [0008](0008-measured-not-adopted.md) | Optimizations measured and not adopted | Accepted |
+| [0009](0009-in-tree-fuzz-harness.md) | Parsers are fuzzed by an in-tree harness, not cargo-fuzz | Accepted |
 
 New record: copy the headings of a recent one (with "Reopen when"), take the next number, and
 add it to this table.
