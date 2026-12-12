@@ -6,12 +6,18 @@ name: release
 # prerelease asset, checked by SHA-256), issues a provenance attestation and creates a draft
 # release. release.ps1 then sets the notes, checks the draft and publishes it
 # (docs/adr/0010-release-built-from-tag.md).
-# Started by hand (workflow_dispatch): builds the package as an artifact without a release.
+# Started by hand (workflow_dispatch), or by a pull request that changes how a release is built:
+# builds the package as an artifact, without attestation or release.
 #
 # Least privilege per job: only `build` issues attestations and only `publish` writes releases.
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/package.ps1
+      - tools-bundle.json
   workflow_dispatch:
 
 permissions:
