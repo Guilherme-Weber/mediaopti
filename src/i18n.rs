@@ -197,37 +197,43 @@ pub fn format_bytes(b: u64) -> String {
     local_decimals(format_bytes_en(b))
 }
 
+const KIB: f64 = 1024.0;
+const MIB: f64 = KIB * KIB;
+
+/// The unit is chosen after rounding: 1023.6 KB shows as "1.0 MB" and 1023.97 MB as "1.0 GB",
+/// never as "1024 KB" or "1024.0 MB" (nor capped at "1023 KB", 1 KB short).
 fn format_bytes_en(b: u64) -> String {
-    if b >= 1024 * 1024 * 1024 {
-        format!("{:.1} GB", b as f64 / (1024.0 * 1024.0 * 1024.0))
-    } else if b >= 1024 * 1024 {
-        format!("{:.1} MB", b as f64 / (1024.0 * 1024.0))
-    } else if b >= 1024 {
-        format!("{:.0} KB", (b as f64 / 1024.0).min(1023.0))
-    } else {
+    let x = b as f64;
+    if b < 1024 {
         format!("{b} B")
+    } else if (x / KIB).round() < 1024.0 {
+        format!("{:.0} KB", x / KIB)
+    } else if (x / MIB * 10.0).round() < 10240.0 {
+        format!("{:.1} MB", x / MIB)
+    } else {
+        format!("{:.1} GB", x / (MIB * KIB))
     }
 }
 
-/// Space saved: B below 1 KB, KB below 1 MB, MB below 1 GB, otherwise GB with one decimal.
+/// Space saved: B below 1 KB, KB below 1 MB, MB below 1 GB, otherwise GB with one decimal
+/// (each unit chosen after rounding, as in [`format_bytes`]).
 pub fn format_saved(mb: f64) -> String {
     local_decimals(format_saved_en(mb))
 }
 
 fn format_saved_en(mb: f64) -> String {
     if mb <= 0.0 {
-        "0 MB".into()
-    } else if mb >= 1024.0 {
-        format!("{:.1} GB", mb / 1024.0)
-    } else if mb >= 1.0 {
+        return "0 MB".into();
+    }
+    let bytes = (mb * MIB).round() as u64;
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if (bytes as f64 / KIB).round() < 1024.0 {
+        format!("{:.0} KB", bytes as f64 / KIB)
+    } else if mb.round() < 1024.0 {
         format!("{} MB", format_mb(mb))
     } else {
-        let bytes = (mb * 1024.0 * 1024.0).round() as u64;
-        if bytes >= 1024 {
-            format!("{:.0} KB", (bytes as f64 / 1024.0).min(1023.0))
-        } else {
-            format!("{bytes} B")
-        }
+        format!("{:.1} GB", mb / 1024.0)
     }
 }
 
@@ -645,6 +651,12 @@ mod tests {
             assert_eq!(format_bytes(1023), "1023 B");
             assert_eq!(format_bytes(1024), "1 KB");
             assert_eq!(format_bytes(1024 * 1024), "1.0 MB");
+            // The unit follows the rounded value (found by the property tests: "1023 KB" for
+            // 1,048,065 bytes, "1024.0 MB" just below 1 GB).
+            assert_eq!(format_bytes(1_048_065), "1.0 MB");
+            assert_eq!(format_bytes((1 << 30) - 1), "1.0 GB");
+            assert_eq!(format_saved(0.99994), "1 MB");
+            assert_eq!(format_saved(1023.7), "1.0 GB");
             assert_eq!(format_duration(Duration::from_secs(75)), "1:15");
             assert_eq!(format_duration(Duration::from_secs(3725)), "1:02:05");
             assert_eq!(plural(1, "video", "videos"), "1 video");
@@ -694,3 +706,4 @@ mod tests {
         });
     }
 }
+

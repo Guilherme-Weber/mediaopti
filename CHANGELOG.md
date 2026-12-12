@@ -3,6 +3,14 @@
 Notable changes to mediaopti. Earlier versions are described in their
 [GitHub releases](https://github.com/Guilherme-Weber/mediaopti/releases).
 
+## Unreleased
+
+### Fixed
+
+- **Sizes at a unit's end:** a size just under 1 MB showed as "1023 KB" and one just under
+  1 GB as "1024.0 MB" (in the file list and the space saved). The unit now follows the rounded
+  value: both show as "1.0 MB" and "1.0 GB".
+
 ## 3.6.3
 
 ### Fixed
