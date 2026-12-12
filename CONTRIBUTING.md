@@ -29,14 +29,16 @@ without it, `fetch-tools.ps1` installs the libjxl 0.11.2 build.
 ## Checks before a change
 
 ```powershell
+cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test
 cargo audit
 ```
 
-Clippy runs with warnings as errors. Tests that need a missing tool skip themselves and say so;
+The code follows rustfmt's default style (`cargo fmt` before a commit). Clippy runs with
+warnings as errors. Tests that need a missing tool skip themselves and say so;
 set `MEDIAOPTI_REQUIRE_TOOLS=1` to make any skip fail (as `scripts/release.ps1` does). CI runs
-Clippy, `cargo audit`, and the non-GPU tests on every push, and rejects text files containing
+the formatting check, Clippy, `cargo audit`, and the non-GPU tests on every push, and rejects text files containing
 control characters.
 
 Enable the versioned Git hook once per clone:

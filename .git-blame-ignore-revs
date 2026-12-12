@@ -1,0 +1,4 @@
+# Formatting-only commits, skipped by `git blame` (git config blame.ignoreRevsFile
+# .git-blame-ignore-revs) and by GitHub's blame view.
+# style: format the code with rustfmt
+c02faa673aa082d097de8ecc89be113989972332
