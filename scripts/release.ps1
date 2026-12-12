@@ -1,13 +1,16 @@
 # Makes a release in one go, stopping at the first problem:
-#   1. the working tree is clean, on main and in step with origin;
+#   1. on main and in step with origin; the only uncommitted changes allowed are the two
+#      changelogs, which -Publish requires to have a "## [<version>] - <date>" section;
 #   2. no control characters in tracked text files (broken backslashes);
 #   3. tools: scripts/check-tools.ps1 (stops if a packaged tool has a newer version, unless
 #      -SkipToolCheck);
 #   4. version set in Cargo.toml; clippy (lint policy), the tests and the dependency audit
 #      (cargo audit: known vulnerabilities; install with `cargo install cargo-audit --locked`);
 #   5. scripts/package.ps1;
-#   6. commit "Release <version>" (no AI attribution), push, GitHub release with the zip and
-#      the notes, and the published SHA-256 compared with the local zip.
+#   6. commit "chore(release): <version>" (no AI attribution) on a release/<version> branch,
+#      pull request, wait for CI, merge it (main takes changes only through a pull request with
+#      the `check` job green), GitHub release on the merge commit with the zip and the notes, and
+#      the published SHA-256 compared with the local zip.
 # Without -Publish it stops after step 5 and puts Cargo.toml/Cargo.lock back (a dry run).
 #
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Version 3.0.13 -Notes <notes.md> [-Publish]
@@ -36,10 +39,21 @@ if ($notesText -notmatch "mediaopti-$([regex]::Escape($Version))-win64\.zip") { 
 Step 'Working tree'
 $branch = (git rev-parse --abbrev-ref HEAD).Trim()
 if ($branch -ne 'main') { throw "on $branch, not main" }
-if (git status --porcelain) { throw 'uncommitted changes: commit them first' }
+$changelogs = 'CHANGELOG.md', 'CHANGELOG.pt-BR.md'
+$other = @(git status --porcelain | ForEach-Object { $_.Substring(3) } | Where-Object { $_ -notin $changelogs })
+if ($other) { throw "uncommitted changes outside the changelogs: $($other -join ', ')" }
+if ($Publish) {
+    foreach ($log in $changelogs) {
+        if ((Get-Content $log -Raw) -notmatch "(?m)^## \[$([regex]::Escape($Version))\] - \d{4}-\d{2}-\d{2}") {
+            throw "$log has no '## [$Version] - <date>' section"
+        }
+    }
+}
 Run { git fetch --quiet origin } 'git fetch'
 if ((git rev-list --count HEAD..origin/main).Trim() -ne '0') { throw 'origin/main has commits this copy lacks: pull first' }
 if (git tag --list "v$Version") { throw "v$Version already exists" }
+$releaseBranch = "release/$Version"
+if (git ls-remote --heads origin $releaseBranch) { throw "$releaseBranch already exists on origin" }
 $current = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 if ([version]$Version -le [version]$current) { throw "$Version is not newer than $current" }
 
@@ -90,13 +104,27 @@ try {
         return
     }
 
-    Step 'Commit and push'
-    Run { git add Cargo.toml Cargo.lock } 'git add'
-    Run { git commit -q -m "Release $Version" } 'git commit'
-    Run { git push -q origin main } 'git push'
+    Step 'Release pull request'
+    Run { git switch -q -c $releaseBranch } 'git switch'
+    Run { git add Cargo.toml Cargo.lock @changelogs } 'git add'
+    Run { git commit -q -m "chore(release): $Version" } 'git commit'
+    $releaseCommit = (git rev-parse HEAD).Trim()
+    Run { git push -q -u origin $releaseBranch } 'git push'
+    Run { gh pr create --base main --head $releaseBranch --title "chore(release): $Version" --body "Version bump and changelog for $Version, merged by scripts/release.ps1 once CI passes." } 'gh pr create'
+    # The checks show up a few seconds after the pull request opens.
+    for ($i = 0; $i -lt 24 -and -not (gh pr checks $releaseBranch 2>$null); $i++) { Start-Sleep -Seconds 5 }
+    Run { gh pr checks $releaseBranch --watch --fail-fast } 'CI on the release pull request'
+    Run { gh pr merge $releaseBranch --merge } 'gh pr merge'
+    Run { git switch -q main } 'git switch main'
+    Run { git pull -q --ff-only origin main } 'git pull'
+    # The zip was built from the release commit: the merge must not have brought anything else.
+    Run { git diff --quiet $releaseCommit HEAD } 'main differs from the release commit (another change was merged meanwhile): check'
+    $mergeCommit = (git rev-parse HEAD).Trim()
+    Run { git branch -q -d $releaseBranch } 'git branch -d'
+    Run { git push -q origin --delete $releaseBranch } 'delete the release branch'
 
     Step 'GitHub release'
-    Run { gh release create "v$Version" $zip --title "mediaopti $Version" --notes-file $Notes } 'gh release create'
+    Run { gh release create "v$Version" $zip --target $mergeCommit --title "mediaopti $Version" --notes-file $Notes } 'gh release create'
     $digest = (gh release view "v$Version" --json assets -q '.assets[0].digest').Trim()
     if ($digest -ne "sha256:$sha") { throw "published digest $digest differs from the local zip (sha256:$sha)" }
     Write-Host "Released $Version (sha256:$sha)" -ForegroundColor Green
