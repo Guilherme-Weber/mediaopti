@@ -1446,3 +1446,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 }
+
+#[cfg(test)]
+mod properties {
+    use std::path::PathBuf;
+
+    use proptest::prelude::*;
+
+    use super::{is_orphan_temp, journal_key, parse_journal, Pending};
+    use crate::video_spec::temp_name_with;
+
+    /// A file name as people write them, with accents and spaces, without dots.
+    fn stem() -> impl Strategy<Value = String> {
+        "[A-Za-z0-9_À-ÿ][A-Za-z0-9 _()À-ÿ-]{0,15}"
+    }
+
+    fn extension() -> impl Strategy<Value = String> {
+        "[a-zA-Z0-9]{1,4}"
+    }
+
+    fn windows_path() -> impl Strategy<Value = PathBuf> {
+        (
+            "[C-Z]",
+            prop::collection::vec(stem(), 1..4),
+            stem(),
+            extension(),
+        )
+            .prop_map(|(drive, folders, name, ext)| {
+                PathBuf::from(format!("{drive}:\\{}\\{name}.{ext}", folders.join("\\")))
+            })
+    }
+
+    proptest! {
+        /// Every temp name the app makes is recognised by the cleanup; a user's own name is not.
+        #[test]
+        fn temp_names_are_recognised_and_user_names_are_not(
+            input in windows_path(),
+            worker in any::<u32>(),
+            ext in extension(),
+            n in any::<u32>(),
+        ) {
+            let video_temp = temp_name_with(&input, worker, &ext);
+            prop_assert!(is_orphan_temp(&video_temp), "{}", video_temp.display());
+            let stem = input.file_stem().unwrap().to_string_lossy();
+            let image_temp = input.with_file_name(format!("{stem}.mediaopti.i{n}.{ext}"));
+            prop_assert!(is_orphan_temp(&image_temp), "{}", image_temp.display());
+            prop_assert!(!is_orphan_temp(&input), "{}", input.display());
+        }
+
+        /// A journal entry written and read back is the same entry, until its ending line.
+        #[test]
+        fn a_journal_entry_reads_back_until_it_ends(
+            temp in windows_path(),
+            original in windows_path(),
+            target in windows_path(),
+            size in any::<u64>(),
+        ) {
+            let entry = Pending { temp: temp.clone(), size, original, target };
+            let live = parse_journal(&entry.line());
+            prop_assert_eq!(live.len(), 1);
+            prop_assert_eq!(live.get(&journal_key(&temp)), Some(&entry));
+            // The ending line may name the temp in another case or with forward slashes.
+            let other_spelling = temp.to_string_lossy().to_ascii_uppercase().replace('\\', "/");
+            let ended = format!("{}-\t{}\n", entry.line(), other_spelling);
+            prop_assert!(parse_journal(&ended).is_empty());
+        }
+    }
+}

@@ -86,6 +86,16 @@ The end-to-end tests live in `src/engine_tests/`, grouped by area:
 | `safety.rs` | Backup folders, long paths, per-job panic isolation |
 | `real.rs` | Opt-in runs on real files (see below) |
 
+Pure logic (formatting, version order, history flags, temp names, the replacement journal) also
+has property tests: `mod properties` next to the unit tests, with
+[proptest](https://docs.rs/proptest). They run with the rest; for a longer pass:
+
+```powershell
+$env:PROPTEST_CASES = 5000; cargo test properties
+```
+
+A failing case is saved under `proptest-regressions/` (committed): it runs first from then on.
+
 Opt-in tests are marked `#[ignore]` and read their input from environment variables:
 
 ```powershell

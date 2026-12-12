@@ -707,3 +707,91 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod properties {
+    use proptest::prelude::*;
+
+    use super::{
+        format_bytes_en, format_duration, format_saved_en, group_thousands, set, Lang, KIB,
+    };
+
+    /// "45.2 MB" -> (45.2, bytes in a MB).
+    fn split_size(text: &str) -> (f64, f64) {
+        let (number, unit) = text.split_once(' ').expect("a number and a unit");
+        let unit = match unit {
+            "B" => 1.0,
+            "KB" => KIB,
+            "MB" => KIB * KIB,
+            "GB" => KIB * KIB * KIB,
+            other => panic!("unit {other}"),
+        };
+        (number.parse().expect("a number"), unit)
+    }
+
+    /// Sizes anywhere, and many just below a unit's end, where rounding can reach 1024.
+    fn byte_count() -> impl Strategy<Value = u64> {
+        prop_oneof![
+            any::<u64>(),
+            0u64..1 << 32,
+            (1u64 << 20) - 2048..1 << 20,
+            (1u64 << 30) - (1 << 21)..1 << 30,
+        ]
+    }
+
+    fn megabytes() -> impl Strategy<Value = f64> {
+        prop_oneof![0.0f64..1e7, 0.0f64..2.0, 0.998f64..1.0, 1023.0f64..1024.0,]
+    }
+
+    proptest! {
+        #[test]
+        fn thousands_groups_hold_the_digits(n in any::<usize>(), portuguese in any::<bool>()) {
+            set(if portuguese { Lang::PtBr } else { Lang::En });
+            let sep = if portuguese { '.' } else { ',' };
+            let text = group_thousands(n);
+            let digits: String = text.chars().filter(|&c| c != sep).collect();
+            prop_assert_eq!(digits, n.to_string());
+            let groups: Vec<&str> = text.split(sep).collect();
+            prop_assert!((1..=3).contains(&groups[0].len()), "{}", text);
+            prop_assert!(groups[1..].iter().all(|g| g.len() == 3), "{}", text);
+        }
+
+        /// The number shown never reaches 1024 of its unit (that is the next unit) and is the
+        /// size rounded to what the text shows.
+        #[test]
+        fn a_size_shows_its_rounded_value_below_the_next_unit(b in byte_count()) {
+            let text = format_bytes_en(b);
+            let (shown, unit) = split_size(&text);
+            let exact = b as f64 / unit;
+            if unit < KIB * KIB * KIB {
+                prop_assert!(shown < 1024.0, "{} for {} bytes", text, b);
+            }
+            let step = if unit >= KIB * KIB { 0.05 } else { 0.5 };
+            prop_assert!((shown - exact).abs() <= step + exact * 1e-12, "{} for {} bytes", text, b);
+        }
+
+        #[test]
+        fn space_saved_shows_its_rounded_value_below_the_next_unit(mb in megabytes()) {
+            let text = format_saved_en(mb);
+            let (shown, unit) = split_size(&text);
+            let exact = mb * KIB * KIB / unit;
+            if unit < KIB * KIB * KIB {
+                prop_assert!(shown < 1024.0, "{} for {} MB", text, mb);
+            }
+            // Whole bytes and KB, MB with one decimal below 10 and whole from there, GB with one.
+            let step = if unit == KIB * KIB && exact < 10.0 || unit > KIB * KIB { 0.05 } else { 0.5 };
+            // (Plus one byte: below 1 MB the size is rounded to bytes first.)
+            prop_assert!((shown - exact).abs() <= step + 1.0 / unit + 1e-9, "{} for {} MB", text, mb);
+        }
+
+        #[test]
+        fn a_duration_reads_back_as_its_seconds(secs in 0u64..10_000_000) {
+            let text = format_duration(std::time::Duration::from_secs(secs));
+            let fields: Vec<u64> = text.split(':').map(|f| f.parse().unwrap()).collect();
+            let back = fields.iter().fold(0, |total, f| total * 60 + f);
+            prop_assert_eq!(back, secs);
+            prop_assert!(fields[1..].iter().all(|&f| f < 60), "{}", text);
+            prop_assert!(text.split(':').skip(1).all(|f| f.len() == 2), "{}", text);
+            prop_assert_eq!(fields.len() == 3, secs >= 3600);
+        }
+    }
+}
