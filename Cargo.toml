@@ -4,8 +4,8 @@ version = "3.6.3"
 description = "Batch media optimizer: videos, images, audio and documents"
 license = "MIT"
 edition = "2021"
-# The toolchain it is built and tested with (no older one is checked).
-rust-version = "1.99"
+# The toolchain it is built and tested with (rust-toolchain.toml; no older one is checked).
+rust-version = "1.100"
 
 [dependencies]
 blake2 = "0.11"

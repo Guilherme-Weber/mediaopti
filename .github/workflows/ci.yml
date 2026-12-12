@@ -7,25 +7,49 @@ name: ci
 on:
   push:
   pull_request:
+  # Daily: new RustSec advisories show up even without a push to the repository.
+  schedule:
+    - cron: '17 9 * * *'
+
+permissions:
+  contents: read
 
 jobs:
   check:
-    runs-on: windows-latest
+    # Pinned image, toolchain from rust-toolchain.toml and actions pinned by commit SHA
+    # (Dependabot keeps them current, .github/dependabot.yml).
+    runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --locked
+      # Official release ZIP with a pinned SHA-256 (same hash as the taiki-e/install-action
+      # manifest): install-action does not work on windows-2025, whose image has no `unzip`.
+      - name: Install cargo-audit
+        shell: pwsh
+        env:
+          CARGO_AUDIT_VERSION: '0.23.0'
+          CARGO_AUDIT_SHA256: 'aafeb61206730029601a72e669a12231f8674427e6248d02f6cb382cb36d56b4'
+        run: |
+          $name = "cargo-audit-x86_64-pc-windows-msvc-v$env:CARGO_AUDIT_VERSION"
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          $url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$env:CARGO_AUDIT_VERSION/$name.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($hash -ne $env:CARGO_AUDIT_SHA256) { throw "cargo-audit SHA-256 mismatch: $hash" }
+          $dest = Join-Path $env:RUNNER_TEMP 'cargo-audit'
+          Expand-Archive -Path $zip -DestinationPath $dest
+          Join-Path $dest $name | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & (Join-Path $dest $name 'cargo-audit.exe') --version
       # Security: known vulnerabilities in the locked dependencies (RustSec advisory database).
       # Fails on a vulnerability; "unmaintained" notices are only warnings.
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
       - name: Dependency audit
         run: cargo audit
       # Same check as .githooks/pre-commit, for clones without the hook. git grep exits 1 when

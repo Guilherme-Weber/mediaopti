@@ -8,8 +8,10 @@ updates. Bug reports are the most useful contribution; see [Reporting a problem]
 Requirements:
 
 - Windows 10 or 11, 64-bit (the crate refuses to build elsewhere).
-- [Rust](https://rustup.rs) 1.99 or newer with the MSVC toolchain and Visual Studio C++ build
-  tools.
+- [Rust](https://rustup.rs) with the MSVC toolchain and Visual Studio C++ build tools.
+  `rust-toolchain.toml` pins the version (1.100.1, with clippy and rustfmt): rustup installs
+  it on the first `cargo` command. A newer Rust comes in only by an explicit change to that
+  file and `rust-version` in `Cargo.toml`, after Clippy and the tests pass on it.
 - [Scoop](https://scoop.sh) for the open-source media tools.
 - An NVIDIA GPU with NVENC for the video tests.
 

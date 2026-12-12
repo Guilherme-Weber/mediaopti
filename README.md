@@ -8,7 +8,7 @@
     <a href="https://github.com/Guilherme-Weber/mediaopti/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Guilherme-Weber/mediaopti/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/Guilherme-Weber/mediaopti?style=flat-square" alt="MIT license" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square" alt="Windows 10/11 x64" />
-    <img src="https://img.shields.io/badge/rust-1.99%2B-orange?style=flat-square" alt="Rust 1.99+" />
+    <img src="https://img.shields.io/badge/rust-1.100-orange?style=flat-square" alt="Rust 1.100" />
   </p>
 
   <p>
@@ -131,7 +131,7 @@ Settings, history, journal, and logs live in `%APPDATA%\mediaopti`. The app cont
 
 ## Building from source
 
-Requires Windows 10/11 x64, Rust 1.99+ (MSVC), Visual Studio C++ build tools, and Scoop. Full instructions, tool setup, and opt-in tests are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Requires Windows 10/11 x64, Rust (MSVC; `rust-toolchain.toml` pins the version), Visual Studio C++ build tools, and Scoop. Full instructions, tool setup, and opt-in tests are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1
