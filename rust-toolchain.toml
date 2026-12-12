@@ -1,0 +1,5 @@
+# Pinned toolchain: a new Rust release (with new clippy lints) comes in only by explicit
+# decision, after running clippy and the tests. Update together with rust-version in Cargo.toml.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
