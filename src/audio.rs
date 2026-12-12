@@ -80,13 +80,19 @@ type Art = (Vec<u8>, Vec<String>, Option<f64>);
 
 /// Optimizes an embedded picture.
 fn optimize_art(ctx: &Ctx, data: &[u8], work: &Path) -> Result<Option<Art>, RunError> {
-    let Some(kind) = image::sniff_picture_bytes(data).filter(|_| data.len() >= MIN_ART) else { return Ok(None) };
+    let Some(kind) = image::sniff_picture_bytes(data).filter(|_| data.len() >= MIN_ART) else {
+        return Ok(None);
+    };
     ctx.phase("cover art", &[]);
-    Ok(image::optimize_embedded(&ctx.sub_job(), kind, data, work)?.map(|e| (e.bytes, e.steps, e.lossy_score)))
+    Ok(image::optimize_embedded(&ctx.sub_job(), kind, data, work)?
+        .map(|e| (e.bytes, e.steps, e.lossy_score)))
 }
 
 fn art_label(n: usize, steps: &BTreeSet<String>) -> String {
-    format!("cover-art[{n}: {}]", steps.iter().cloned().collect::<Vec<_>>().join("+"))
+    format!(
+        "cover-art[{n}: {}]",
+        steps.iter().cloned().collect::<Vec<_>>().join("+")
+    )
 }
 
 /// Whether `a` from `a_at` and `b` from `b_at` to their ends are the same bytes.
@@ -133,7 +139,14 @@ fn write_with_tail(out: &Path, head: &[u8], src: &Path, at: u64) -> io::Result<(
 /// SHA-256 of the decoded audio (first audio stream, 32-bit samples: exact for any FLAC).
 pub(crate) fn audio_hash(ctx: &Ctx, path: &Path) -> Result<Option<[u8; 32]>, RunError> {
     let args = crate::os_args!["-v", "error", "-i", path, "-map", "0:a:0", "-f", "s32le", "-"];
-    let ran = tools::run(&ctx.tools.ffmpeg, args, None, Capture::Hash, audio_timeout(ctx, path), &ctx.gate)?;
+    let ran = tools::run(
+        &ctx.tools.ffmpeg,
+        args,
+        None,
+        Capture::Hash,
+        audio_timeout(ctx, path),
+        &ctx.gate,
+    )?;
     Ok(ran.hash.filter(|_| ran.success))
 }
 
@@ -185,7 +198,10 @@ fn flac_read(path: &Path) -> io::Result<Option<Flac>> {
         blocks.push((h[0] & 0x7f, body));
         at += 4 + len as u64;
         if h[0] & 0x80 != 0 {
-            return Ok(Some(Flac { blocks, audio_at: at }));
+            return Ok(Some(Flac {
+                blocks,
+                audio_at: at,
+            }));
         }
     }
 }
@@ -210,7 +226,8 @@ struct Picture<'a> {
 }
 
 fn be32(b: &[u8], at: usize) -> Option<u32> {
-    b.get(at..at + 4).map(|s| u32::from_be_bytes(s.try_into().unwrap()))
+    b.get(at..at + 4)
+        .map(|s| u32::from_be_bytes(s.try_into().unwrap()))
 }
 
 fn picture_parse(b: &[u8]) -> Option<Picture<'_>> {
@@ -224,7 +241,14 @@ fn picture_parse(b: &[u8]) -> Option<Picture<'_>> {
     let (width, height) = (be32(b, i)?, be32(b, i + 4)?);
     let n = be32(b, i + 16)? as usize;
     let data = b.get(i + 20..i + 20 + n)?;
-    Some(Picture { ptype, mime, desc, width, height, data })
+    Some(Picture {
+        ptype,
+        mime,
+        desc,
+        width,
+        height,
+        data,
+    })
 }
 
 /// A PICTURE block with new image data. Colour depth and palette size are written as 0
@@ -273,14 +297,24 @@ fn flac_level(ctx: &Ctx) -> Vec<std::ffi::OsString> {
 /// Time allowed to encode or decode `path`: the usual limit, or more for big files (a
 /// hi-res album as one file can take a long time at `-8 -p -e`).
 fn audio_timeout(ctx: &Ctx, path: &Path) -> std::time::Duration {
-    let bytes_per_sec: u64 = if ctx.max.flac_e { 256 * 1024 } else { 1024 * 1024 };
+    let bytes_per_sec: u64 = if ctx.max.flac_e {
+        256 * 1024
+    } else {
+        1024 * 1024
+    };
     let size = std::fs::metadata(path).map_or(0, |m| m.len());
-    ctx.timeout.max(std::time::Duration::from_secs(size / bytes_per_sec))
+    ctx.timeout
+        .max(std::time::Duration::from_secs(size / bytes_per_sec))
 }
 
 /// Whether `out` decodes to the same audio as `src`. The original's decode (kept in `slot`) and
 /// the candidate's run at the same time: each is one core, and a long album takes a while.
-fn same_audio(ctx: &Ctx, src: &Path, slot: &mut Option<Option<[u8; 32]>>, out: &Path) -> Result<bool, RunError> {
+fn same_audio(
+    ctx: &Ctx,
+    src: &Path,
+    slot: &mut Option<Option<[u8; 32]>>,
+    out: &Path,
+) -> Result<bool, RunError> {
     let (want, got) = if let Some(cached) = *slot {
         ctx.phase("verifying", &[out]);
         (cached, audio_hash(ctx, out)?)
@@ -300,13 +334,24 @@ fn same_audio(ctx: &Ctx, src: &Path, slot: &mut Option<Option<[u8; 32]>>, out: &
 
 /// Written by libFLAC 1.4 or later: re-encoding gains almost nothing (about 0.1%).
 fn is_modern(f: &Flac) -> bool {
-    [b"reference libFLAC 1.4".as_slice(), b"reference libFLAC 1.5"].iter().any(|v| vendor(&f.blocks).starts_with(v))
+    [
+        b"reference libFLAC 1.4".as_slice(),
+        b"reference libFLAC 1.5",
+    ]
+    .iter()
+    .any(|v| vendor(&f.blocks).starts_with(v))
 }
 
 /// A cheap look at the original's header: is there anything to try? Most music files have
 /// no cover art (or a tiny one) and a modern encoder; they are not copied or decoded.
 pub fn worth_trying(ctx: &Ctx, kind: Kind, path: &Path) -> bool {
-    let has_art = |data: &[u8]| data.len() >= MIN_ART && matches!(image::sniff_picture_bytes(data), Some(Kind::Png | Kind::Jpg));
+    let has_art = |data: &[u8]| {
+        data.len() >= MIN_ART
+            && matches!(
+                image::sniff_picture_bytes(data),
+                Some(Kind::Png | Kind::Jpg)
+            )
+    };
     match kind {
         Kind::Flac => flac_read(path).ok().flatten().is_some_and(|f| {
             ((ctx.max.flac_all || !is_modern(&f)) && ctx.tools.has("flac"))
@@ -394,12 +439,19 @@ fn ogg_info(path: &Path) -> io::Result<Option<OggInfo>> {
             }
         }
     }
-    let [ident, comment] = &packets[..] else { return Ok(None) };
-    if !ident.starts_with(b"\x01vorbis") || ident.len() < 16 || !comment.starts_with(b"\x03vorbis") {
+    let [ident, comment] = &packets[..] else {
+        return Ok(None);
+    };
+    if !ident.starts_with(b"\x01vorbis") || ident.len() < 16 || !comment.starts_with(b"\x03vorbis")
+    {
         return Ok(None);
     }
-    let vendor_len = comment.get(7..11).map_or(usize::MAX, |b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
-    let Some(comments) = comment.get(11usize.saturating_add(vendor_len)..) else { return Ok(None) };
+    let vendor_len = comment.get(7..11).map_or(usize::MAX, |b| {
+        u32::from_le_bytes(b.try_into().unwrap()) as usize
+    });
+    let Some(comments) = comment.get(11usize.saturating_add(vendor_len)..) else {
+        return Ok(None);
+    };
     Ok(Some(OggInfo {
         channels: ident[11],
         sample_rate: u32::from_le_bytes(ident[12..16].try_into().unwrap()),
@@ -410,30 +462,58 @@ fn ogg_info(path: &Path) -> io::Result<Option<OggInfo>> {
 
 /// SHA-256 and byte count of the decoded audio (32-bit float), optionally cut after
 /// `end_sample` samples.
-fn decoded(ctx: &Ctx, path: &Path, end_sample: Option<u64>) -> Result<Option<([u8; 32], u64)>, RunError> {
+fn decoded(
+    ctx: &Ctx,
+    path: &Path,
+    end_sample: Option<u64>,
+) -> Result<Option<([u8; 32], u64)>, RunError> {
     let mut args = crate::os_args!["-v", "error", "-i", path, "-map", "0:a:0"];
     if let Some(n) = end_sample {
         args.extend(crate::os_args!["-af", format!("atrim=end_sample={n}")]);
     }
     args.extend(crate::os_args!["-f", "f32le", "-"]);
-    let ran = tools::run(&ctx.tools.ffmpeg, args, None, Capture::Hash, ctx.timeout, &ctx.gate)?;
-    Ok(ran.hash.filter(|_| ran.success).map(|h| (h, ran.stdout_len)))
+    let ran = tools::run(
+        &ctx.tools.ffmpeg,
+        args,
+        None,
+        Capture::Hash,
+        ctx.timeout,
+        &ctx.gate,
+    )?;
+    Ok(ran
+        .hash
+        .filter(|_| ran.success)
+        .map(|h| (h, ran.stdout_len)))
 }
 
 /// Lossless repacking with OptiVorbis (better codebooks, no wasted bits).
 fn ogg(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
-    let Some(optivorbis) = ctx.tools.get("optivorbis") else { return skip("optivorbis is missing") };
-    let Some(info) = ogg_info(src)? else { return skip("not a single Vorbis stream (Opus, FLAC, video or chained Ogg): skipped") };
+    let Some(optivorbis) = ctx.tools.get("optivorbis") else {
+        return skip("optivorbis is missing");
+    };
+    let Some(info) = ogg_info(src)? else {
+        return skip("not a single Vorbis stream (Opus, FLAC, video or chained Ogg): skipped");
+    };
     let out = work.join("out.ogg");
     ctx.phase("optimizing", &[src]);
-    let ran = tools::run(optivorbis, crate::os_args!["-q", src, &out], Some(work), Capture::None, ctx.timeout, &ctx.gate)?;
+    let ran = tools::run(
+        optivorbis,
+        crate::os_args!["-q", src, &out],
+        Some(work),
+        Capture::None,
+        ctx.timeout,
+        &ctx.gate,
+    )?;
     let before = std::fs::metadata(src).map_or(0, |s| s.len());
-    let smaller = ran.success && std::fs::metadata(&out).is_ok_and(|m| worth_keeping(before, m.len()));
+    let smaller =
+        ran.success && std::fs::metadata(&out).is_ok_and(|m| worth_keeping(before, m.len()));
     if !smaller || ogg_info(&out)?.as_ref() != Some(&info) {
         return Ok(Optimized::nothing());
     }
     ctx.phase("verifying", &[src, &out]);
-    let (Some((want, want_len)), Some((got, got_len))) = (decoded(ctx, src, None)?, decoded(ctx, &out, None)?) else {
+    let (Some((want, want_len)), Some((got, got_len))) =
+        (decoded(ctx, src, None)?, decoded(ctx, &out, None)?)
+    else {
         return Ok(Optimized::nothing());
     };
     // OptiVorbis drops samples past the declared end (the last granule position) that ffmpeg
@@ -442,9 +522,15 @@ fn ogg(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     let same = got == want
         || (got_len < want_len && want_len - got_len <= MAX_TAIL && {
             let frame = 4 * u64::from(info.channels.max(1));
-            got_len % frame == 0 && decoded(ctx, src, Some(got_len / frame))?.is_some_and(|(h, n)| h == got && n == got_len)
+            got_len % frame == 0
+                && decoded(ctx, src, Some(got_len / frame))?
+                    .is_some_and(|(h, n)| h == got && n == got_len)
         });
-    Ok(if same { Optimized::found(Some(out), vec!["optivorbis".into()]) } else { Optimized::nothing() })
+    Ok(if same {
+        Optimized::found(Some(out), vec!["optivorbis".into()])
+    } else {
+        Optimized::nothing()
+    })
 }
 
 // ---------------------------------------------------------------- Ogg Opus (cover art)
@@ -456,7 +542,11 @@ fn ogg_crc32(data: &[u8]) -> u32 {
         for (i, slot) in t.iter_mut().enumerate() {
             let mut r = (i as u32) << 24;
             for _ in 0..8 {
-                r = if r & 0x8000_0000 != 0 { (r << 1) ^ 0x04C1_1DB7 } else { r << 1 };
+                r = if r & 0x8000_0000 != 0 {
+                    (r << 1) ^ 0x04C1_1DB7
+                } else {
+                    r << 1
+                };
             }
             *slot = r;
         }
@@ -520,8 +610,16 @@ fn base64_encode(data: &[u8]) -> Vec<u8> {
         let b2 = *chunk.get(2).unwrap_or(&0);
         out.push(ALPHA[(b0 >> 2) as usize]);
         out.push(ALPHA[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize]);
-        out.push(if chunk.len() > 1 { ALPHA[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] } else { b'=' });
-        out.push(if chunk.len() > 2 { ALPHA[(b2 & 0x3f) as usize] } else { b'=' });
+        out.push(if chunk.len() > 1 {
+            ALPHA[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize]
+        } else {
+            b'='
+        });
+        out.push(if chunk.len() > 2 {
+            ALPHA[(b2 & 0x3f) as usize]
+        } else {
+            b'='
+        });
     }
     out
 }
@@ -529,7 +627,9 @@ fn base64_encode(data: &[u8]) -> Vec<u8> {
 /// If `comment` is `METADATA_BLOCK_PICTURE=<base64>` (case-insensitive key), returns the base64 slice.
 fn opus_picture_b64(comment: &[u8]) -> Option<&[u8]> {
     let eq = comment.iter().position(|&b| b == b'=')?;
-    comment[..eq].eq_ignore_ascii_case(b"METADATA_BLOCK_PICTURE").then_some(&comment[eq + 1..])
+    comment[..eq]
+        .eq_ignore_ascii_case(b"METADATA_BLOCK_PICTURE")
+        .then_some(&comment[eq + 1..])
 }
 
 struct OpusHeaders {
@@ -568,8 +668,14 @@ fn opus_read_headers(path: &Path) -> io::Result<Option<OpusHeaders>> {
     };
 
     // Page 0: BOS with a single OpusHead packet.
-    let Some((h0, l0, b0)) = read_page(&mut f)? else { return Ok(None) };
-    if h0[5] & 0x02 == 0 || !b0.starts_with(b"OpusHead") || b0.len() < 19 || l0.last().is_none_or(|&l| l == 255) {
+    let Some((h0, l0, b0)) = read_page(&mut f)? else {
+        return Ok(None);
+    };
+    if h0[5] & 0x02 == 0
+        || !b0.starts_with(b"OpusHead")
+        || b0.len() < 19
+        || l0.last().is_none_or(|&l| l == 255)
+    {
         return Ok(None);
     }
     // Must hold exactly one packet on Page 0.
@@ -586,7 +692,9 @@ fn opus_read_headers(path: &Path) -> io::Result<Option<OpusHeaders>> {
     let mut tags_pkt = Vec::new();
     let mut first = true;
     loop {
-        let Some((h, lacing, body)) = read_page(&mut f)? else { return Ok(None) };
+        let Some((h, lacing, body)) = read_page(&mut f)? else {
+            return Ok(None);
+        };
         let page_serial = u32::from_le_bytes(h[14..18].try_into().unwrap());
         if page_serial != serial || h[5] & 0x02 != 0 {
             return Ok(None);
@@ -617,18 +725,36 @@ fn opus_read_headers(path: &Path) -> io::Result<Option<OpusHeaders>> {
         return Ok(None);
     }
     let vl = u32::from_le_bytes(tags_pkt[8..12].try_into().unwrap()) as usize;
-    let Some(mut pos) = 12usize.checked_add(vl) else { return Ok(None) };
-    let Some(vendor) = tags_pkt.get(12..pos).map(<[u8]>::to_vec) else { return Ok(None) };
-    let Some(count_bytes) = tags_pkt.get(pos..pos + 4).and_then(|s| <[u8; 4]>::try_from(s).ok()) else { return Ok(None) };
+    let Some(mut pos) = 12usize.checked_add(vl) else {
+        return Ok(None);
+    };
+    let Some(vendor) = tags_pkt.get(12..pos).map(<[u8]>::to_vec) else {
+        return Ok(None);
+    };
+    let Some(count_bytes) = tags_pkt
+        .get(pos..pos + 4)
+        .and_then(|s| <[u8; 4]>::try_from(s).ok())
+    else {
+        return Ok(None);
+    };
     let count = u32::from_le_bytes(count_bytes) as usize;
     pos += 4;
     let mut comments = Vec::with_capacity(count.min(4096));
     for _ in 0..count {
-        let Some(cl_bytes) = tags_pkt.get(pos..pos + 4).and_then(|s| <[u8; 4]>::try_from(s).ok()) else { return Ok(None) };
+        let Some(cl_bytes) = tags_pkt
+            .get(pos..pos + 4)
+            .and_then(|s| <[u8; 4]>::try_from(s).ok())
+        else {
+            return Ok(None);
+        };
         let cl = u32::from_le_bytes(cl_bytes) as usize;
         pos += 4;
-        let Some(end) = pos.checked_add(cl) else { return Ok(None) };
-        let Some(entry) = tags_pkt.get(pos..end) else { return Ok(None) };
+        let Some(end) = pos.checked_add(cl) else {
+            return Ok(None);
+        };
+        let Some(entry) = tags_pkt.get(pos..end) else {
+            return Ok(None);
+        };
         comments.push(entry.to_vec());
         pos = end;
     }
@@ -636,11 +762,22 @@ fn opus_read_headers(path: &Path) -> io::Result<Option<OpusHeaders>> {
     if pos != tags_pkt.len() {
         return Ok(None);
     }
-    Ok(Some(OpusHeaders { serial, head_page, vendor, comments, audio_at }))
+    Ok(Some(OpusHeaders {
+        serial,
+        head_page,
+        vendor,
+        comments,
+        audio_at,
+    }))
 }
 
 /// Writes a single Ogg packet across 1+ pages with sequential `seq`, returning the next `seq`.
-fn write_ogg_packet(w: &mut impl Write, serial: u32, mut seq: u32, packet: &[u8]) -> io::Result<u32> {
+fn write_ogg_packet(
+    w: &mut impl Write,
+    serial: u32,
+    mut seq: u32,
+    packet: &[u8],
+) -> io::Result<u32> {
     // Each page carries up to 255 segments (max 255 * 255 = 65025 bytes).
     let mut segs: Vec<u8> = Vec::with_capacity(packet.len() / 255 + 1);
     let mut rem = packet.len();
@@ -680,7 +817,13 @@ fn write_ogg_packet(w: &mut impl Write, serial: u32, mut seq: u32, packet: &[u8]
 /// Streams remaining Ogg audio pages from `src` at `audio_at` to `out`, renumbering
 /// `page_sequence_number` from `seq` and updating each page's CRC-32. Returns `false` if a
 /// chained stream or corrupt page is found.
-fn copy_ogg_audio_pages(src: &Path, audio_at: u64, serial: u32, mut seq: u32, out: &mut impl Write) -> io::Result<bool> {
+fn copy_ogg_audio_pages(
+    src: &Path,
+    audio_at: u64,
+    serial: u32,
+    mut seq: u32,
+    out: &mut impl Write,
+) -> io::Result<bool> {
     let mut f = BufReader::new(File::open(src)?);
     f.seek(SeekFrom::Start(audio_at))?;
     let mut page = Vec::new();
@@ -730,9 +873,15 @@ fn opus(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     let mut new_comments = orig.comments.clone();
     let (mut n_art, mut art_steps, mut lossy_score) = (0usize, BTreeSet::new(), None);
     for (k, comment) in new_comments.iter_mut().enumerate() {
-        let Some(b64) = opus_picture_b64(comment) else { continue };
-        let Some(raw) = base64_decode(b64) else { continue };
-        let Some(pic) = picture_parse(&raw) else { continue };
+        let Some(b64) = opus_picture_b64(comment) else {
+            continue;
+        };
+        let Some(raw) = base64_decode(b64) else {
+            continue;
+        };
+        let Some(pic) = picture_parse(&raw) else {
+            continue;
+        };
         if pic.data.len() < MIN_ART {
             continue;
         }
@@ -775,20 +924,30 @@ fn opus(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     if std::fs::metadata(&out)?.len() >= std::fs::metadata(src)?.len() {
         return Ok(Optimized::nothing());
     }
-    let Some(re) = opus_read_headers(&out)? else { return Ok(Optimized::nothing()) };
+    let Some(re) = opus_read_headers(&out)? else {
+        return Ok(Optimized::nothing());
+    };
     let headers_ok = re.head_page == orig.head_page
         && re.vendor == orig.vendor
         && re.comments.len() == orig.comments.len()
-        && re.comments.iter().zip(&orig.comments).all(|(a, b)| match (opus_picture_b64(a), opus_picture_b64(b)) {
-            (Some(ba), Some(bb)) => match (base64_decode(ba), base64_decode(bb)) {
-                (Some(ra), Some(rb)) => match (picture_parse(&ra), picture_parse(&rb)) {
-                    (Some(pa), Some(pb)) => pa.ptype == pb.ptype && pa.mime == pb.mime && pa.desc == pb.desc && pa.width == pb.width && pa.height == pb.height,
+        && re.comments.iter().zip(&orig.comments).all(|(a, b)| {
+            match (opus_picture_b64(a), opus_picture_b64(b)) {
+                (Some(ba), Some(bb)) => match (base64_decode(ba), base64_decode(bb)) {
+                    (Some(ra), Some(rb)) => match (picture_parse(&ra), picture_parse(&rb)) {
+                        (Some(pa), Some(pb)) => {
+                            pa.ptype == pb.ptype
+                                && pa.mime == pb.mime
+                                && pa.desc == pb.desc
+                                && pa.width == pb.width
+                                && pa.height == pb.height
+                        }
+                        _ => a == b,
+                    },
                     _ => a == b,
                 },
-                _ => a == b,
-            },
-            (None, None) => a == b,
-            _ => false,
+                (None, None) => a == b,
+                _ => false,
+            }
         });
     if !headers_ok {
         return Ok(Optimized::nothing());
@@ -797,7 +956,10 @@ fn opus(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     if !same_audio(ctx, src, &mut orig_audio, &out)? {
         return Ok(Optimized::nothing());
     }
-    Ok(Optimized::found(Some(out), vec![art_label(n_art, &art_steps)]).with_lossy_score(lossy_score))
+    Ok(
+        Optimized::found(Some(out), vec![art_label(n_art, &art_steps)])
+            .with_lossy_score(lossy_score),
+    )
 }
 
 // ---------------------------------------------------------------- other lossless -> FLAC
@@ -820,19 +982,48 @@ struct StreamInfo {
 
 /// Codecs whose samples FLAC holds exactly.
 const LOSSLESS_CODECS: &[&str] = &[
-    "alac", "ape", "wavpack", "tta", "pcm_s16be", "pcm_s16le", "pcm_s24be", "pcm_s24le", "pcm_s32be", "pcm_s32le", "pcm_s8", "pcm_u8",
+    "alac",
+    "ape",
+    "wavpack",
+    "tta",
+    "pcm_s16be",
+    "pcm_s16le",
+    "pcm_s24be",
+    "pcm_s24le",
+    "pcm_s32be",
+    "pcm_s32le",
+    "pcm_s8",
+    "pcm_u8",
 ];
 
 fn parse_stream_info(text: &str) -> StreamInfo {
     let mut info = StreamInfo::default();
-    for line in text.lines().filter(|l| l.trim_start().starts_with("Stream #")) {
+    for line in text
+        .lines()
+        .filter(|l| l.trim_start().starts_with("Stream #"))
+    {
         if let Some(rest) = line.split("Audio: ").nth(1) {
             info.audio_streams += 1;
             let parts: Vec<&str> = rest.split(", ").collect();
-            info.codec = parts.first().and_then(|c| c.split_whitespace().next()).unwrap_or_default().to_string();
-            info.rate_layout = parts.iter().skip(1).take(2).copied().collect::<Vec<_>>().join(", ");
+            info.codec = parts
+                .first()
+                .and_then(|c| c.split_whitespace().next())
+                .unwrap_or_default()
+                .to_string();
+            info.rate_layout = parts
+                .iter()
+                .skip(1)
+                .take(2)
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ");
             let fmt = parts.get(3).copied().unwrap_or_default();
-            info.bits = if let Some(b) = fmt.split('(').nth(1).and_then(|b| b.split_whitespace().next()).and_then(|b| b.parse().ok()) {
+            info.bits = if let Some(b) = fmt
+                .split('(')
+                .nth(1)
+                .and_then(|b| b.split_whitespace().next())
+                .and_then(|b| b.parse().ok())
+            {
                 Some(b)
             } else if fmt.starts_with("s16") {
                 Some(16)
@@ -856,14 +1047,29 @@ fn parse_stream_info(text: &str) -> StreamInfo {
 
 fn stream_info(ctx: &Ctx, path: &Path) -> Result<StreamInfo, RunError> {
     // Without an output ffmpeg exits with an error after describing the input: expected.
-    let ran = tools::run(&ctx.tools.ffmpeg, crate::os_args!["-hide_banner", "-i", path], None, Capture::None, ctx.timeout, &ctx.gate)?;
+    let ran = tools::run(
+        &ctx.tools.ffmpeg,
+        crate::os_args!["-hide_banner", "-i", path],
+        None,
+        Capture::None,
+        ctx.timeout,
+        &ctx.gate,
+    )?;
     Ok(parse_stream_info(&String::from_utf8_lossy(&ran.stderr)))
 }
 
 /// Parses ffmpeg `-f ffmetadata` stdout into lower-case `(key, value)` pairs, excluding
 /// container bookkeeping that FLAC does not carry.
 fn parse_ffmetadata_tags(text: &str) -> BTreeSet<(String, String)> {
-    const CONTAINER: &[&str] = &["major_brand", "minor_version", "compatible_brands", "encoder", "handler_name", "vendor_id", "creation_time"];
+    const CONTAINER: &[&str] = &[
+        "major_brand",
+        "minor_version",
+        "compatible_brands",
+        "encoder",
+        "handler_name",
+        "vendor_id",
+        "creation_time",
+    ];
     text.lines()
         .filter(|l| !l.starts_with(';') && !l.starts_with('['))
         .filter_map(|l| l.split_once('='))
@@ -875,11 +1081,20 @@ fn parse_ffmetadata_tags(text: &str) -> BTreeSet<(String, String)> {
 /// The tags of a file as ffmpeg reads them (lower-case keys), without the container's own
 /// fields that a FLAC doesn't have.
 fn tags(ctx: &Ctx, path: &Path) -> Result<Option<BTreeSet<(String, String)>>, RunError> {
-    let ran = tools::run(&ctx.tools.ffmpeg, crate::os_args!["-v", "error", "-i", path, "-f", "ffmetadata", "-"], None, Capture::BytesUpTo(4 << 20), ctx.timeout, &ctx.gate)?;
+    let ran = tools::run(
+        &ctx.tools.ffmpeg,
+        crate::os_args!["-v", "error", "-i", path, "-f", "ffmetadata", "-"],
+        None,
+        Capture::BytesUpTo(4 << 20),
+        ctx.timeout,
+        &ctx.gate,
+    )?;
     if !ran.success {
         return Ok(None);
     }
-    Ok(Some(parse_ffmetadata_tags(&String::from_utf8_lossy(&ran.stdout))))
+    Ok(Some(parse_ffmetadata_tags(&String::from_utf8_lossy(
+        &ran.stdout,
+    ))))
 }
 
 /// ALAC, AIFF, APE, WavPack or TTA -> FLAC, kept only when the FLAC decodes to the same
@@ -891,23 +1106,72 @@ fn lossless_to_flac(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Aud
         return skip("not a single audio stream (or has video): left alone");
     }
     if !LOSSLESS_CODECS.contains(&info.codec.as_str()) {
-        return skip(&format!("{} is not lossless: left alone", if info.codec.is_empty() { "the audio" } else { &info.codec }));
+        return skip(&format!(
+            "{} is not lossless: left alone",
+            if info.codec.is_empty() {
+                "the audio"
+            } else {
+                &info.codec
+            }
+        ));
     }
-    let Some(bits) = info.bits.filter(|b| (8..=32).contains(b)) else { return skip("unknown bit depth: left alone") };
+    let Some(bits) = info.bits.filter(|b| (8..=32).contains(b)) else {
+        return skip("unknown bit depth: left alone");
+    };
     let out = work.join("conv.flac");
-    let mut args = crate::os_args!["-v", "error", "-y", "-i", src, "-map", "0:a:0", "-map", "0:v?", "-map_metadata", "0", "-c:a", "flac", "-compression_level", "12"];
-    args.extend(crate::os_args!["-sample_fmt", if bits <= 16 { "s16" } else { "s32" }]);
+    let mut args = crate::os_args![
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        src,
+        "-map",
+        "0:a:0",
+        "-map",
+        "0:v?",
+        "-map_metadata",
+        "0",
+        "-c:a",
+        "flac",
+        "-compression_level",
+        "12"
+    ];
+    args.extend(crate::os_args![
+        "-sample_fmt",
+        if bits <= 16 { "s16" } else { "s32" }
+    ]);
     if bits > 16 && bits < 32 {
         args.extend(crate::os_args!["-bits_per_raw_sample", bits.to_string()]);
     }
-    args.extend(crate::os_args!["-c:v", "copy", "-disposition:v", "attached_pic", &out]);
+    args.extend(crate::os_args![
+        "-c:v",
+        "copy",
+        "-disposition:v",
+        "attached_pic",
+        &out
+    ]);
     ctx.phase("converting", &[src]);
-    if !tools::run(&ctx.tools.ffmpeg, args, None, Capture::None, audio_timeout(ctx, src), &ctx.gate)?.success || !out.is_file() {
+    if !tools::run(
+        &ctx.tools.ffmpeg,
+        args,
+        None,
+        Capture::None,
+        audio_timeout(ctx, src),
+        &ctx.gate,
+    )?
+    .success
+        || !out.is_file()
+    {
         return skip("could not convert it to FLAC");
     }
     let got = stream_info(ctx, &out)?;
-    let same_format = got.codec == "flac" && got.rate_layout == info.rate_layout && got.pictures == info.pictures
-        && flac_read(&out)?.as_ref().and_then(flac_format).is_some_and(|f| f.bits == bits);
+    let same_format = got.codec == "flac"
+        && got.rate_layout == info.rate_layout
+        && got.pictures == info.pictures
+        && flac_read(&out)?
+            .as_ref()
+            .and_then(flac_format)
+            .is_some_and(|f| f.bits == bits);
     if !same_format {
         return skip("the FLAC would not have the same format or cover art: kept");
     }
@@ -933,8 +1197,13 @@ fn lossless_to_flac(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Aud
     } else {
         (out, Vec::new())
     };
-    let steps = std::iter::once(format!("{}->flac", info.codec)).chain(extra).collect();
-    Ok(Optimized { new_ext: Some("flac"), ..Optimized::found(Some(best), steps) })
+    let steps = std::iter::once(format!("{}->flac", info.codec))
+        .chain(extra)
+        .collect();
+    Ok(Optimized {
+        new_ext: Some("flac"),
+        ..Optimized::found(Some(best), steps)
+    })
 }
 
 // ---------------------------------------------------------------- WAV -> FLAC
@@ -974,13 +1243,20 @@ fn wav_format(path: &Path) -> io::Result<Option<PcmFormat>> {
             return Ok(None);
         }
         let le16 = |i: usize| u32::from(u16::from_le_bytes([b[i], b[i + 1]]));
-        let tag = if le16(0) == 0xfffe && b.len() >= 26 { le16(24) } else { le16(0) };
+        let tag = if le16(0) == 0xfffe && b.len() >= 26 {
+            le16(24)
+        } else {
+            le16(0)
+        };
         let fmt = PcmFormat {
             channels: le16(2),
             sample_rate: u32::from_le_bytes(b[4..8].try_into().unwrap()),
             bits: le16(14),
         };
-        let ok = tag == 1 && (1..=8).contains(&fmt.channels) && (4..=32).contains(&fmt.bits) && fmt.sample_rate > 0;
+        let ok = tag == 1
+            && (1..=8).contains(&fmt.channels)
+            && (4..=32).contains(&fmt.bits)
+            && fmt.sample_rate > 0;
         return Ok(ok.then_some(fmt));
     }
     Ok(None)
@@ -998,7 +1274,10 @@ fn wav_extra_chunks(path: &Path) -> io::Result<Vec<[u8; 4]>> {
             break;
         }
         let id: [u8; 4] = ch[..4].try_into().unwrap();
-        if !matches!(&id, b"fmt " | b"data" | b"fact" | b"JUNK" | b"junk" | b"PAD ") {
+        if !matches!(
+            &id,
+            b"fmt " | b"data" | b"fact" | b"JUNK" | b"junk" | b"PAD "
+        ) {
             extra.push(id);
         }
         let size = u64::from(u32::from_le_bytes(ch[4..].try_into().unwrap()));
@@ -1012,13 +1291,19 @@ fn wav_extra_chunks(path: &Path) -> io::Result<Vec<[u8; 4]>> {
 fn flac_format(f: &Flac) -> Option<PcmFormat> {
     let b = f.blocks.first().filter(|b| b.0 == 0)?.1.get(10..14)?;
     let v = u32::from_be_bytes(b.try_into().ok()?);
-    Some(PcmFormat { sample_rate: v >> 12, channels: ((v >> 9) & 7) + 1, bits: ((v >> 4) & 31) + 1 })
+    Some(PcmFormat {
+        sample_rate: v >> 12,
+        channels: ((v >> 9) & 7) + 1,
+        bits: ((v >> 4) & 31) + 1,
+    })
 }
 
 /// Integer PCM WAV -> FLAC, keeping the other RIFF chunks (`--keep-foreign-metadata`) when
 /// flac can. Accepted only when the FLAC decodes to the same samples, in the same format.
 fn wav(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
-    let Some(flac) = ctx.tools.get("flac") else { return skip("flac is missing") };
+    let Some(flac) = ctx.tools.get("flac") else {
+        return skip("flac is missing");
+    };
     let Some(format) = wav_format(src)? else {
         return skip("not integer PCM (float, ADPCM or another codec): not convertible losslessly");
     };
@@ -1029,15 +1314,29 @@ fn wav(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     let plain_ok = wav_extra_chunks(src)?.is_empty();
     for keep in [true, false] {
         if !keep && !plain_ok {
-            return skip("flac could not keep its extra RIFF chunks (tags, cue or loop points): kept as WAV");
+            return skip(
+                "flac could not keep its extra RIFF chunks (tags, cue or loop points): kept as WAV",
+            );
         }
         let mut args = flac_level(ctx);
         if keep {
             args.push("--keep-foreign-metadata-if-present".into());
         }
-        args.extend(crate::os_args!["--verify", "--silent", "-f", "-o", &out, src]);
+        args.extend(crate::os_args![
+            "--verify", "--silent", "-f", "-o", &out, src
+        ]);
         ctx.phase("converting", &[src]);
-        if tools::run(flac, args, Some(work), Capture::None, audio_timeout(ctx, src), &ctx.gate)?.success && out.is_file() {
+        if tools::run(
+            flac,
+            args,
+            Some(work),
+            Capture::None,
+            audio_timeout(ctx, src),
+            &ctx.gate,
+        )?
+        .success
+            && out.is_file()
+        {
             encoded = true;
             break;
         }
@@ -1045,13 +1344,19 @@ fn wav(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     if !encoded {
         return skip("flac could not encode it");
     }
-    let same_format = flac_read(&out)?.as_ref().and_then(flac_format).is_some_and(|f| f == format);
+    let same_format = flac_read(&out)?
+        .as_ref()
+        .and_then(flac_format)
+        .is_some_and(|f| f == format);
     ctx.phase("verifying", &[src, &out]);
     let reference = audio_hash(ctx, src)?;
     if !same_format || reference.is_none() || audio_hash(ctx, &out)? != reference {
         return skip("the FLAC does not decode to the same audio: kept as WAV");
     }
-    Ok(Optimized { new_ext: Some("flac"), ..Optimized::found(Some(out), vec!["wav->flac".into()]) })
+    Ok(Optimized {
+        new_ext: Some("flac"),
+        ..Optimized::found(Some(out), vec!["wav->flac".into()])
+    })
 }
 
 /// Cover-art and padding pass on a native FLAC: the audio frames are copied byte for byte
@@ -1059,8 +1364,15 @@ fn wav(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
 /// does not need to be decoded twice.
 type CoverPassResult = (std::path::PathBuf, u64, String, Option<f64>);
 
-fn flac_cover_pass(ctx: &Ctx, orig: &Flac, src: &Path, work: &Path, best_size: u64) -> Result<Option<CoverPassResult>, AudioError> {
-    let (mut new_blocks, mut n_art, mut art_steps, mut lossy_score) = (Vec::new(), 0, BTreeSet::new(), None);
+fn flac_cover_pass(
+    ctx: &Ctx,
+    orig: &Flac,
+    src: &Path,
+    work: &Path,
+    best_size: u64,
+) -> Result<Option<CoverPassResult>, AudioError> {
+    let (mut new_blocks, mut n_art, mut art_steps, mut lossy_score) =
+        (Vec::new(), 0, BTreeSet::new(), None);
     for (i, (typ, body)) in orig.blocks.iter().enumerate() {
         if *typ == PADDING && ctx.strip {
             continue;
@@ -1068,7 +1380,9 @@ fn flac_cover_pass(ctx: &Ctx, orig: &Flac, src: &Path, work: &Path, best_size: u
         let mut body = body.clone();
         if *typ == PICTURE {
             if let Some(p) = picture_parse(&body) {
-                if let Some((img, s, sc)) = optimize_art(ctx, p.data, &work.join(format!("art{i}")))? {
+                if let Some((img, s, sc)) =
+                    optimize_art(ctx, p.data, &work.join(format!("art{i}")))?
+                {
                     body = picture_build(&p, &img);
                     n_art += 1;
                     art_steps.extend(s);
@@ -1086,7 +1400,11 @@ fn flac_cover_pass(ctx: &Ctx, orig: &Flac, src: &Path, work: &Path, best_size: u
     write_with_tail(&out, &flac_header(&new_blocks), src, orig.audio_at)?;
     let size = std::fs::metadata(&out)?.len();
     if worth_keeping(best_size, size) && flac_art_same_layout(orig, src, &out, ctx.strip)? {
-        let step = if n_art > 0 { art_label(n_art, &art_steps) } else { "no-padding".into() };
+        let step = if n_art > 0 {
+            art_label(n_art, &art_steps)
+        } else {
+            "no-padding".into()
+        };
         return Ok(Some((out, size, step, lossy_score)));
     }
     Ok(None)
@@ -1095,7 +1413,9 @@ fn flac_cover_pass(ctx: &Ctx, orig: &Flac, src: &Path, work: &Path, best_size: u
 /// Cover-art-only pass for a freshly converted FLAC (`lossless_to_flac`), never re-encoding
 /// the audio frames a second time.
 fn flac_cover_only(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
-    let Some(orig) = flac_read(src)? else { return Ok(Optimized::nothing()) };
+    let Some(orig) = flac_read(src)? else {
+        return Ok(Optimized::nothing());
+    };
     let before = std::fs::metadata(src)?.len();
     Ok(match flac_cover_pass(ctx, &orig, src, work, before)? {
         Some((out, _, step, sc)) => Optimized::found(Some(out), vec![step]).with_lossy_score(sc),
@@ -1129,15 +1449,35 @@ fn flac(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
             if ctx.strip {
                 args.push("--no-padding".into());
             }
-            args.extend(crate::os_args!["--verify", "--silent", "-f", "-o", &out, &best]);
+            args.extend(crate::os_args![
+                "--verify", "--silent", "-f", "-o", &out, &best
+            ]);
             ctx.phase("re-encoding", &[&best]);
-            let ran =tools::run(flac, args, Some(work), Capture::None, audio_timeout(ctx, src), &ctx.gate)?;
+            let ran = tools::run(
+                flac,
+                args,
+                Some(work),
+                Capture::None,
+                audio_timeout(ctx, src),
+                &ctx.gate,
+            )?;
             if ran.success {
                 let size = std::fs::metadata(&out).map_or(u64::MAX, |m| m.len());
                 let original = std::fs::metadata(src)?.len();
-                if size < best_size && worth_keeping(original, size) && flac_encode_same_tags(&best, &out)? && same_audio(ctx, src, &mut orig_audio, &out)? {
+                if size < best_size
+                    && worth_keeping(original, size)
+                    && flac_encode_same_tags(&best, &out)?
+                    && same_audio(ctx, src, &mut orig_audio, &out)?
+                {
                     best = out;
-                    steps.push(if ctx.max.flac_e { "flac-8pe" } else { "flac-8p" }.to_string());
+                    steps.push(
+                        if ctx.max.flac_e {
+                            "flac-8pe"
+                        } else {
+                            "flac-8p"
+                        }
+                        .to_string(),
+                    );
                 }
             }
         }
@@ -1159,15 +1499,32 @@ fn tag_at_end(path: &Path) -> io::Result<bool> {
 
 /// The new file has the same blocks except for picture data (and padding, when `strip`), and
 /// the same audio bytes (the decode check follows separately).
-fn flac_art_same_layout(orig: &Flac, src: &Path, out: &Path, strip: bool) -> Result<bool, AudioError> {
-    let Some(new) = flac_read(out)? else { return Ok(false) };
-    let kept: Vec<&(u8, Vec<u8>)> = orig.blocks.iter().filter(|b| !(strip && b.0 == PADDING)).collect();
+fn flac_art_same_layout(
+    orig: &Flac,
+    src: &Path,
+    out: &Path,
+    strip: bool,
+) -> Result<bool, AudioError> {
+    let Some(new) = flac_read(out)? else {
+        return Ok(false);
+    };
+    let kept: Vec<&(u8, Vec<u8>)> = orig
+        .blocks
+        .iter()
+        .filter(|b| !(strip && b.0 == PADDING))
+        .collect();
     let same_blocks = new.blocks.len() == kept.len()
         && new.blocks.iter().zip(kept).all(|(n, o)| {
             n.0 == o.0
                 && if n.0 == PICTURE {
                     match (picture_parse(&n.1), picture_parse(&o.1)) {
-                        (Some(a), Some(b)) => a.ptype == b.ptype && a.mime == b.mime && a.desc == b.desc && a.width == b.width && a.height == b.height,
+                        (Some(a), Some(b)) => {
+                            a.ptype == b.ptype
+                                && a.mime == b.mime
+                                && a.desc == b.desc
+                                && a.width == b.width
+                                && a.height == b.height
+                        }
                         _ => n.1 == o.1,
                     }
                 } else {
@@ -1180,10 +1537,21 @@ fn flac_art_same_layout(orig: &Flac, src: &Path, out: &Path, strip: bool) -> Res
 /// A re-encoded file must keep the tags and the CUESHEET, APPLICATION and PICTURE blocks
 /// exactly (the decode check follows separately).
 fn flac_encode_same_tags(before: &Path, out: &Path) -> Result<bool, AudioError> {
-    let (Some(a), Some(b)) = (flac_read(before)?, flac_read(out)?) else { return Ok(false) };
-    let kept = |f: &Flac| -> Vec<(u8, Vec<u8>)> { f.blocks.iter().filter(|b| matches!(b.0, 2 | 5 | 6)).cloned().collect() };
+    let (Some(a), Some(b)) = (flac_read(before)?, flac_read(out)?) else {
+        return Ok(false);
+    };
+    let kept = |f: &Flac| -> Vec<(u8, Vec<u8>)> {
+        f.blocks
+            .iter()
+            .filter(|b| matches!(b.0, 2 | 5 | 6))
+            .cloned()
+            .collect()
+    };
     let tags = |f: &Flac| -> Option<Vec<u8>> {
-        f.blocks.iter().find(|b| b.0 == VORBIS_COMMENT).map(|b| vorbis_comments(&b.1).unwrap_or_default().to_vec())
+        f.blocks
+            .iter()
+            .find(|b| b.0 == VORBIS_COMMENT)
+            .map(|b| vorbis_comments(&b.1).unwrap_or_default().to_vec())
     };
     Ok(kept(&a) == kept(&b) && tags(&a) == tags(&b))
 }
@@ -1195,7 +1563,12 @@ fn syncsafe(b: &[u8]) -> u32 {
 }
 
 fn to_syncsafe(n: u32) -> [u8; 4] {
-    [(n >> 21) as u8 & 0x7f, (n >> 14) as u8 & 0x7f, (n >> 7) as u8 & 0x7f, n as u8 & 0x7f]
+    [
+        (n >> 21) as u8 & 0x7f,
+        (n >> 14) as u8 & 0x7f,
+        (n >> 7) as u8 & 0x7f,
+        n as u8 & 0x7f,
+    ]
 }
 
 /// Cover art (APIC frames) in an ID3v2.3/2.4 tag. The MP3 audio stream and all other tag
@@ -1212,7 +1585,11 @@ struct Id3 {
 fn mp3_tag(path: &Path) -> io::Result<Option<Id3>> {
     let mut f = File::open(path)?;
     let mut head = [0u8; 10];
-    if read_full(&mut f, &mut head)? != 10 || &head[..3] != b"ID3" || !matches!(head[3], 3 | 4) || head[5] & 0xd0 != 0 {
+    if read_full(&mut f, &mut head)? != 10
+        || &head[..3] != b"ID3"
+        || !matches!(head[3], 3 | 4)
+        || head[5] & 0xd0 != 0
+    {
         return Ok(None);
     }
     let size = u64::from(syncsafe(&head[6..10]));
@@ -1223,11 +1600,20 @@ fn mp3_tag(path: &Path) -> io::Result<Option<Id3>> {
     if read_full(&mut f, &mut body)? != body.len() {
         return Ok(None);
     }
-    Ok(Some(Id3 { head, ver: head[3], body }))
+    Ok(Some(Id3 {
+        head,
+        ver: head[3],
+        body,
+    }))
 }
 
 fn mp3(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
-    let Some(Id3 { head, ver, body: tag }) = mp3_tag(src)? else {
+    let Some(Id3 {
+        head,
+        ver,
+        body: tag,
+    }) = mp3_tag(src)?
+    else {
         return Ok(Optimized::nothing()); // no plain ID3v2.3/2.4 tag
     };
     let tag_end = 10 + tag.len() as u64;
@@ -1235,15 +1621,25 @@ fn mp3(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     let mut frames: Vec<(&[u8], &[u8], Vec<u8>)> = Vec::new();
     let mut i = 0;
     while i + 10 <= tag.len() && tag[i..i + 4] != [0, 0, 0, 0] {
-        let fs = if ver == 4 { syncsafe(&tag[i + 4..i + 8]) } else { u32::from_be_bytes(tag[i + 4..i + 8].try_into().unwrap()) } as usize;
+        let fs = if ver == 4 {
+            syncsafe(&tag[i + 4..i + 8])
+        } else {
+            u32::from_be_bytes(tag[i + 4..i + 8].try_into().unwrap())
+        } as usize;
         // Frame ids are A-Z/0-9; v2.4 sizes are syncsafe (some taggers write plain sizes,
         // which would be misread here). Anything unusual is left alone.
-        let id_ok = tag[i..i + 4].iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+        let id_ok = tag[i..i + 4]
+            .iter()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
         let size_ok = ver != 4 || tag[i + 4..i + 8].iter().all(|b| b & 0x80 == 0);
         if fs == 0 || i + 10 + fs > tag.len() || !id_ok || !size_ok {
             return skip("unusual or damaged ID3 tag: skipped");
         }
-        frames.push((&tag[i..i + 4], &tag[i + 8..i + 10], tag[i + 10..i + 10 + fs].to_vec()));
+        frames.push((
+            &tag[i..i + 4],
+            &tag[i + 8..i + 10],
+            tag[i + 10..i + 10 + fs].to_vec(),
+        ));
         i += 10 + fs;
     }
     let padding = tag.len() - i;
@@ -1253,8 +1649,12 @@ fn mp3(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
         if *fid != b"APIC" || *fflags != [0, 0] || body.len() <= MIN_ART {
             continue;
         }
-        let Some(start) = apic_data_start(body) else { continue };
-        if let Some((img, s, sc)) = optimize_art(ctx, &body[start..], &work.join(format!("art{k}")))? {
+        let Some(start) = apic_data_start(body) else {
+            continue;
+        };
+        if let Some((img, s, sc)) =
+            optimize_art(ctx, &body[start..], &work.join(format!("art{k}")))?
+        {
             body.truncate(start);
             body.extend_from_slice(&img);
             n_art += 1;
@@ -1269,7 +1669,11 @@ fn mp3(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
     for (fid, fflags, body) in &frames {
         new_tag.extend_from_slice(fid);
         let n = body.len() as u32;
-        new_tag.extend_from_slice(&if ver == 4 { to_syncsafe(n) } else { n.to_be_bytes() });
+        new_tag.extend_from_slice(&if ver == 4 {
+            to_syncsafe(n)
+        } else {
+            n.to_be_bytes()
+        });
         new_tag.extend_from_slice(fflags);
         new_tag.extend_from_slice(body);
     }
@@ -1285,7 +1689,11 @@ fn mp3(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, AudioError> {
         && same_tail(src, tag_end, &out, header.len() as u64)?
         && mp3_frames_match(&tag, &new_tag, ver);
     let best = ok.then_some(out);
-    let steps = if ok { vec![art_label(n_art, &art_steps)] } else { Vec::new() };
+    let steps = if ok {
+        vec![art_label(n_art, &art_steps)]
+    } else {
+        Vec::new()
+    };
     Ok(Optimized::found(best, steps).with_lossy_score(lossy_score.filter(|_| ok)))
 }
 
@@ -1315,7 +1723,11 @@ fn id3_frames(tag: &[u8], ver: u8) -> Vec<(&[u8], &[u8])> {
     let mut out = Vec::new();
     let mut i = 0;
     while i + 10 <= tag.len() && tag[i..i + 4] != [0, 0, 0, 0] {
-        let fs = if ver == 4 { syncsafe(&tag[i + 4..i + 8]) } else { u32::from_be_bytes(tag[i + 4..i + 8].try_into().unwrap()) } as usize;
+        let fs = if ver == 4 {
+            syncsafe(&tag[i + 4..i + 8])
+        } else {
+            u32::from_be_bytes(tag[i + 4..i + 8].try_into().unwrap())
+        } as usize;
         if i + 10 + fs > tag.len() {
             break;
         }
@@ -1332,7 +1744,11 @@ fn mp3_frames_match(old: &[u8], new: &[u8], ver: u8) -> bool {
             fa == fb
                 && if *fa == b"APIC" {
                     match (apic_data_start(ba), apic_data_start(bb)) {
-                        (Some(x), Some(y)) => ba[..x] == bb[..y] && image::sniff_picture_bytes(&ba[x..]) == image::sniff_picture_bytes(&bb[y..]),
+                        (Some(x), Some(y)) => {
+                            ba[..x] == bb[..y]
+                                && image::sniff_picture_bytes(&ba[x..])
+                                    == image::sniff_picture_bytes(&bb[y..])
+                        }
                         _ => ba == bb,
                     }
                 } else {
@@ -1347,13 +1763,21 @@ mod tests {
     use crate::tools::Tools;
 
     fn ctx() -> Option<Ctx> {
-        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
+        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("bin")
+            .join("ffmpeg.exe");
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
-        (ffmpeg.exists() && ["oxipng", "flac"].iter().all(|n| t.has(n))).then(|| image::test_ctx(t, false))
+        (ffmpeg.exists() && ["oxipng", "flac"].iter().all(|n| t.has(n)))
+            .then(|| image::test_ctx(t, false))
     }
 
     fn ff(ctx: &Ctx, args: &[&str]) {
-        let ok = std::process::Command::new(&ctx.tools.ffmpeg).args(["-v", "error", "-y"]).args(args).status().unwrap().success();
+        let ok = std::process::Command::new(&ctx.tools.ffmpeg)
+            .args(["-v", "error", "-y"])
+            .args(args)
+            .status()
+            .unwrap()
+            .success();
         assert!(ok, "ffmpeg {args:?}");
     }
 
@@ -1369,30 +1793,107 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let p = |n: &str| dir.join(n).to_string_lossy().into_owned();
-        ff(&c, &["-f", "lavfi", "-i", "testsrc=s=300x300", "-frames:v", "1", "-q:v", "2", &p("cover.jpg")]);
+        ff(
+            &c,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=s=300x300",
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                &p("cover.jpg"),
+            ],
+        );
         let tone = ["-f", "lavfi", "-i", "sine=f=440:d=3"];
-        ff(&c, &[&tone[..], &["-i", &p("cover.jpg"), "-map", "0:a", "-map", "1:v", "-c:a", "alac", "-c:v", "copy", "-disposition:v", "attached_pic",
-            "-metadata", "title=Song", "-metadata", "artist=Band", "-metadata", "album=LP", "-metadata", "track=3", &p("a.m4a")]].concat());
-        ff(&c, &[&tone[..], &["-c:a", "pcm_s24be", "-metadata", "title=T", &p("b.aiff")]].concat());
+        ff(
+            &c,
+            &[
+                &tone[..],
+                &[
+                    "-i",
+                    &p("cover.jpg"),
+                    "-map",
+                    "0:a",
+                    "-map",
+                    "1:v",
+                    "-c:a",
+                    "alac",
+                    "-c:v",
+                    "copy",
+                    "-disposition:v",
+                    "attached_pic",
+                    "-metadata",
+                    "title=Song",
+                    "-metadata",
+                    "artist=Band",
+                    "-metadata",
+                    "album=LP",
+                    "-metadata",
+                    "track=3",
+                    &p("a.m4a"),
+                ],
+            ]
+            .concat(),
+        );
+        ff(
+            &c,
+            &[
+                &tone[..],
+                &["-c:a", "pcm_s24be", "-metadata", "title=T", &p("b.aiff")],
+            ]
+            .concat(),
+        );
         ff(&c, &[&tone[..], &["-c:a", "wavpack", &p("c.wv")]].concat());
         ff(&c, &[&tone[..], &["-c:a", "tta", &p("d.tta")]].concat());
         ff(&c, &[&tone[..], &["-c:a", "aac", &p("e.m4a")]].concat());
-        for (name, converted) in [("a.m4a", true), ("b.aiff", true), ("c.wv", true), ("d.tta", true), ("e.m4a", false)] {
+        for (name, converted) in [
+            ("a.m4a", true),
+            ("b.aiff", true),
+            ("c.wv", true),
+            ("d.tta", true),
+            ("e.m4a", false),
+        ] {
             let src = dir.join(name);
             let work = dir.join(format!("w-{name}"));
             std::fs::create_dir_all(&work).unwrap();
             let r = optimize(&c, Kind::LosslessAudio, &src, &work).unwrap();
             if !converted {
-                assert!(r.best.is_none() && r.note.as_deref().is_some_and(|n| n.contains("not lossless")), "{name}: {:?}", r.note);
+                assert!(
+                    r.best.is_none()
+                        && r.note
+                            .as_deref()
+                            .is_some_and(|n| n.contains("not lossless")),
+                    "{name}: {:?}",
+                    r.note
+                );
                 continue;
             }
-            let out = r.best.unwrap_or_else(|| panic!("{name} not converted: {:?}", r.note));
+            let out = r
+                .best
+                .unwrap_or_else(|| panic!("{name} not converted: {:?}", r.note));
             assert_eq!(r.new_ext, Some("flac"));
-            assert_eq!(audio_hash(&c, &out).unwrap(), audio_hash(&c, &src).unwrap(), "{name}: samples");
-            let (a, b) = (tags(&c, &src).unwrap().unwrap(), tags(&c, &out).unwrap().unwrap());
+            assert_eq!(
+                audio_hash(&c, &out).unwrap(),
+                audio_hash(&c, &src).unwrap(),
+                "{name}: samples"
+            );
+            let (a, b) = (
+                tags(&c, &src).unwrap().unwrap(),
+                tags(&c, &out).unwrap().unwrap(),
+            );
             assert!(a.is_subset(&b), "{name}: tags {a:?} vs {b:?}");
-            let (si, so) = (stream_info(&c, &src).unwrap(), stream_info(&c, &out).unwrap());
-            assert_eq!((si.bits, si.pictures, &si.rate_layout), (so.bits, so.pictures, &so.rate_layout), "{name}: format and art");
+            let (si, so) = (
+                stream_info(&c, &src).unwrap(),
+                stream_info(&c, &out).unwrap(),
+            );
+            assert_eq!(
+                (si.bits, si.pictures, &si.rate_layout),
+                (so.bits, so.pictures, &so.rate_layout),
+                "{name}: format and art"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1410,14 +1911,67 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let p = |n: &str| dir.join(n).to_string_lossy().into_owned();
-        ff(&c, &["-f", "lavfi", "-i", "testsrc=s=300x300", "-frames:v", "1", "-q:v", "2", &p("cover.jpg")]);
+        ff(
+            &c,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=s=300x300",
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                &p("cover.jpg"),
+            ],
+        );
         let tone = ["-f", "lavfi", "-i", "sine=f=440:d=2"];
         let tags = ["-metadata", "title=Song", "-metadata", "artist=Band"];
-        ff(&c, &[&tone[..], &["-i", &p("cover.jpg"), "-map", "0:a", "-map", "1:v", "-c:a", "alac", "-c:v", "copy", "-disposition:v", "attached_pic"], &tags[..], &[&p("with.m4a")]].concat());
-        ff(&c, &[&tone[..], &["-c:a", "flac"], &tags[..], &[&p("without.flac")]].concat());
-        ff(&c, &[&tone[..], &["-c:a", "alac"], &tags[..], &[&p("plain.m4a")]].concat());
-        assert!(!same_tags_and_art(&c, &dir.join("with.m4a"), &dir.join("without.flac")).unwrap(), "the .m4a has a cover the FLAC lacks");
-        assert!(same_tags_and_art(&c, &dir.join("plain.m4a"), &dir.join("without.flac")).unwrap(), "no cover either way");
+        ff(
+            &c,
+            &[
+                &tone[..],
+                &[
+                    "-i",
+                    &p("cover.jpg"),
+                    "-map",
+                    "0:a",
+                    "-map",
+                    "1:v",
+                    "-c:a",
+                    "alac",
+                    "-c:v",
+                    "copy",
+                    "-disposition:v",
+                    "attached_pic",
+                ],
+                &tags[..],
+                &[&p("with.m4a")],
+            ]
+            .concat(),
+        );
+        ff(
+            &c,
+            &[
+                &tone[..],
+                &["-c:a", "flac"],
+                &tags[..],
+                &[&p("without.flac")],
+            ]
+            .concat(),
+        );
+        ff(
+            &c,
+            &[&tone[..], &["-c:a", "alac"], &tags[..], &[&p("plain.m4a")]].concat(),
+        );
+        assert!(
+            !same_tags_and_art(&c, &dir.join("with.m4a"), &dir.join("without.flac")).unwrap(),
+            "the .m4a has a cover the FLAC lacks"
+        );
+        assert!(
+            same_tags_and_art(&c, &dir.join("plain.m4a"), &dir.join("without.flac")).unwrap(),
+            "no cover either way"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1433,7 +1987,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let plain = dir.join("plain.wav");
-        ff(&c, &["-f", "lavfi", "-i", "sine=f=440:d=2", "-c:a", "pcm_s16le", "-ar", "44100", plain.to_str().unwrap()]);
+        ff(
+            &c,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=f=440:d=2",
+                "-c:a",
+                "pcm_s16le",
+                "-ar",
+                "44100",
+                plain.to_str().unwrap(),
+            ],
+        );
         // Append a smpl chunk (loop points) and fix the RIFF size.
         let mut wav = std::fs::read(&plain).unwrap();
         let mut smpl = b"smpl".to_vec();
@@ -1445,12 +2012,20 @@ mod tests {
         let src = dir.join("loop.wav");
         std::fs::write(&src, &wav).unwrap();
         assert!(wav_extra_chunks(&src).unwrap().contains(b"smpl"));
-        assert!(wav_extra_chunks(&plain).unwrap().iter().all(|c| c == b"LIST"), "ffmpeg adds only LIST");
+        assert!(
+            wav_extra_chunks(&plain)
+                .unwrap()
+                .iter()
+                .all(|c| c == b"LIST"),
+            "ffmpeg adds only LIST"
+        );
 
         let work = dir.join("w");
         std::fs::create_dir_all(&work).unwrap();
         let r = optimize(&c, Kind::Wav, &src, &work).unwrap();
-        let flac = r.best.unwrap_or_else(|| panic!("not converted: {:?}", r.note));
+        let flac = r
+            .best
+            .unwrap_or_else(|| panic!("not converted: {:?}", r.note));
         let back = dir.join("back.wav");
         let ok = std::process::Command::new(c.tools.get("flac").unwrap())
             .args(["-d", "--keep-foreign-metadata", "--silent", "-f", "-o"])
@@ -1460,7 +2035,11 @@ mod tests {
             .unwrap()
             .success();
         assert!(ok);
-        assert_eq!(std::fs::read(&back).unwrap(), wav, "loop points and audio restored exactly");
+        assert_eq!(
+            std::fs::read(&back).unwrap(),
+            wav,
+            "loop points and audio restored exactly"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1477,27 +2056,92 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let cover = dir.join("cover.png");
-        ff(&c, &["-f", "lavfi", "-i", "mandelbrot=s=300x300", "-frames:v", "1", "-compression_level", "0", &s(&cover)]);
+        ff(
+            &c,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "mandelbrot=s=300x300",
+                "-frames:v",
+                "1",
+                "-compression_level",
+                "0",
+                &s(&cover),
+            ],
+        );
         let tone = ["-f", "lavfi", "-i", "sine=frequency=440:duration=5"];
         let flac = dir.join("song.flac");
         // ffmpeg's encoder (vendor "Lavf"), level 0: an "older encoder" the re-encode targets.
-        ff(&c, &[&tone[..], &["-i", &s(&cover), "-map", "0:a", "-map", "1:v", "-c:a", "flac", "-compression_level", "0",
-            "-c:v", "copy", "-disposition:v", "attached_pic", "-metadata", "title=Test", &s(&flac)]].concat());
+        ff(
+            &c,
+            &[
+                &tone[..],
+                &[
+                    "-i",
+                    &s(&cover),
+                    "-map",
+                    "0:a",
+                    "-map",
+                    "1:v",
+                    "-c:a",
+                    "flac",
+                    "-compression_level",
+                    "0",
+                    "-c:v",
+                    "copy",
+                    "-disposition:v",
+                    "attached_pic",
+                    "-metadata",
+                    "title=Test",
+                    &s(&flac),
+                ],
+            ]
+            .concat(),
+        );
         let mp3 = dir.join("song.mp3");
-        ff(&c, &[&tone[..], &["-i", &s(&cover), "-map", "0:a", "-map", "1:v", "-c:a", "libmp3lame", "-c:v", "copy",
-            "-id3v2_version", "3", "-metadata", "title=Test", &s(&mp3)]].concat());
+        ff(
+            &c,
+            &[
+                &tone[..],
+                &[
+                    "-i",
+                    &s(&cover),
+                    "-map",
+                    "0:a",
+                    "-map",
+                    "1:v",
+                    "-c:a",
+                    "libmp3lame",
+                    "-c:v",
+                    "copy",
+                    "-id3v2_version",
+                    "3",
+                    "-metadata",
+                    "title=Test",
+                    &s(&mp3),
+                ],
+            ]
+            .concat(),
+        );
 
         for (src, kind) in [(&flac, Kind::Flac), (&mp3, Kind::Mp3)] {
             let work = dir.join(format!("w-{kind:?}"));
             std::fs::create_dir_all(&work).unwrap();
             let before = std::fs::metadata(src).unwrap().len();
             let r = optimize(&c, kind, src, &work).unwrap();
-            let best = r.best.unwrap_or_else(|| panic!("{kind:?}: no gain ({:?})", r.note));
+            let best = r
+                .best
+                .unwrap_or_else(|| panic!("{kind:?}: no gain ({:?})", r.note));
             let after = std::fs::metadata(&best).unwrap().len();
             println!("{kind:?}: {before} -> {after} {:?}", r.steps);
             assert!(after < before);
             assert!(r.steps[0].starts_with("cover-art[1:"), "{:?}", r.steps);
-            assert_eq!(audio_hash(&c, src).unwrap(), audio_hash(&c, &best).unwrap(), "{kind:?}: audio changed");
+            assert_eq!(
+                audio_hash(&c, src).unwrap(),
+                audio_hash(&c, &best).unwrap(),
+                "{kind:?}: audio changed"
+            );
             if kind == Kind::Flac {
                 assert!(r.steps.iter().any(|s| s == "flac-8p"), "{:?}", r.steps);
             }
@@ -1517,36 +2161,84 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join("tone.wav");
-        ff(&c, &["-f", "lavfi", "-i", "sine=f=440:d=2", "-ac", "1", "-c:a", "pcm_s16le", wav.to_str().unwrap()]);
+        ff(
+            &c,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=f=440:d=2",
+                "-ac",
+                "1",
+                "-c:a",
+                "pcm_s16le",
+                wav.to_str().unwrap(),
+            ],
+        );
         let flac = dir.join("tone.flac");
         let ok = std::process::Command::new(c.tools.get("flac").unwrap())
-            .args(["-8", "--padding=65536", "-T", "TITLE=Kept", "--silent", "-f", "-o"])
+            .args([
+                "-8",
+                "--padding=65536",
+                "-T",
+                "TITLE=Kept",
+                "--silent",
+                "-f",
+                "-o",
+            ])
             .arg(&flac)
             .arg(&wav)
             .status()
             .unwrap()
             .success();
         assert!(ok);
-        assert!(flac_read(&flac).unwrap().unwrap().blocks.iter().any(|b| b.0 == PADDING));
+        assert!(flac_read(&flac)
+            .unwrap()
+            .unwrap()
+            .blocks
+            .iter()
+            .any(|b| b.0 == PADDING));
 
         let work = dir.join("keep");
         std::fs::create_dir_all(&work).unwrap();
         let r = optimize(&c, Kind::Flac, &flac, &work).unwrap();
-        assert!(r.best.is_none(), "nothing to do without strip: {:?}", r.steps);
+        assert!(
+            r.best.is_none(),
+            "nothing to do without strip: {:?}",
+            r.steps
+        );
         // The engine's cheap look first: a modern FLAC without cover art was never tried,
         // so its padding stayed even with "Remove metadata" on.
-        assert!(!worth_trying(&c, Kind::Flac, &flac), "nothing to try without strip");
-        assert!(worth_trying(&Ctx { strip: true, ..c.clone() }, Kind::Flac, &flac), "padding to remove");
+        assert!(
+            !worth_trying(&c, Kind::Flac, &flac),
+            "nothing to try without strip"
+        );
+        assert!(
+            worth_trying(
+                &Ctx {
+                    strip: true,
+                    ..c.clone()
+                },
+                Kind::Flac,
+                &flac
+            ),
+            "padding to remove"
+        );
 
         let c = Ctx { strip: true, ..c };
         let work = dir.join("strip");
         std::fs::create_dir_all(&work).unwrap();
         let r = optimize(&c, Kind::Flac, &flac, &work).unwrap();
-        let best = r.best.unwrap_or_else(|| panic!("padding not removed: {:?}", r.note));
+        let best = r
+            .best
+            .unwrap_or_else(|| panic!("padding not removed: {:?}", r.note));
         assert_eq!(r.steps, ["no-padding"]);
         let out = flac_read(&best).unwrap().unwrap();
         assert!(out.blocks.iter().all(|b| b.0 != PADDING));
-        assert_eq!(audio_hash(&c, &best).unwrap(), audio_hash(&c, &flac).unwrap());
+        assert_eq!(
+            audio_hash(&c, &best).unwrap(),
+            audio_hash(&c, &flac).unwrap()
+        );
         assert_eq!(tags(&c, &best).unwrap(), tags(&c, &flac).unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1564,11 +2256,39 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let ogg = dir.join("song.ogg");
-        ff(&c, &["-f", "lavfi", "-i", "sine=frequency=440:duration=8", "-c:a", "libvorbis", "-q:a", "5",
-            "-metadata", "title=Test", &s(&ogg)]);
+        ff(
+            &c,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=8",
+                "-c:a",
+                "libvorbis",
+                "-q:a",
+                "5",
+                "-metadata",
+                "title=Test",
+                &s(&ogg),
+            ],
+        );
         let opus = dir.join("opus.ogg");
-        ff(&c, &["-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "libopus", &s(&opus)]);
-        assert!(ogg_info(&opus).unwrap().is_none() && !worth_trying(&c, Kind::Ogg, &opus), "Opus must be skipped");
+        ff(
+            &c,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-c:a",
+                "libopus",
+                &s(&opus),
+            ],
+        );
+        assert!(
+            ogg_info(&opus).unwrap().is_none() && !worth_trying(&c, Kind::Ogg, &opus),
+            "Opus must be skipped"
+        );
 
         let info = ogg_info(&ogg).unwrap().expect("a Vorbis stream");
         assert_eq!((info.channels, info.sample_rate), (1, 44100));
@@ -1576,8 +2296,17 @@ mod tests {
         std::fs::create_dir_all(&work).unwrap();
         let r = optimize(&c, Kind::Ogg, &ogg, &work).unwrap();
         let best = r.best.unwrap_or_else(|| panic!("no gain ({:?})", r.note));
-        println!("Ogg: {} -> {} {:?}", std::fs::metadata(&ogg).unwrap().len(), std::fs::metadata(&best).unwrap().len(), r.steps);
-        assert_eq!(ogg_info(&best).unwrap(), Some(info), "format or tags changed");
+        println!(
+            "Ogg: {} -> {} {:?}",
+            std::fs::metadata(&ogg).unwrap().len(),
+            std::fs::metadata(&best).unwrap().len(),
+            r.steps
+        );
+        assert_eq!(
+            ogg_info(&best).unwrap(),
+            Some(info),
+            "format or tags changed"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1595,15 +2324,51 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let plain = dir.join("plain.opus");
-        ff(&c, &["-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:a", "libopus", "-metadata", "title=OpusTrack", &s(&plain)]);
-        assert!(!worth_trying(&c, Kind::Opus, &plain), "no cover art -> skipped cheaply");
+        ff(
+            &c,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=3",
+                "-c:a",
+                "libopus",
+                "-metadata",
+                "title=OpusTrack",
+                &s(&plain),
+            ],
+        );
+        assert!(
+            !worth_trying(&c, Kind::Opus, &plain),
+            "no cover art -> skipped cheaply"
+        );
 
         // Build a valid Opus file carrying an uncompressed PNG in METADATA_BLOCK_PICTURE.
         let cover = dir.join("cover.png");
-        ff(&c, &["-f", "lavfi", "-i", "mandelbrot=s=300x300", "-frames:v", "1", "-compression_level", "0", &s(&cover)]);
+        ff(
+            &c,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "mandelbrot=s=300x300",
+                "-frames:v",
+                "1",
+                "-compression_level",
+                "0",
+                &s(&cover),
+            ],
+        );
         let png_data = std::fs::read(&cover).unwrap();
         let orig = opus_read_headers(&plain).unwrap().expect("opus headers");
-        let pic = Picture { ptype: 3, mime: b"image/png", desc: b"Front", width: 300, height: 300, data: &png_data };
+        let pic = Picture {
+            ptype: 3,
+            mime: b"image/png",
+            desc: b"Front",
+            width: 300,
+            height: 300,
+            data: &png_data,
+        };
         let mut comments = orig.comments.clone();
         let mut pic_comment = b"METADATA_BLOCK_PICTURE=".to_vec();
         pic_comment.extend_from_slice(&base64_encode(&picture_build(&pic, &png_data)));
@@ -1624,7 +2389,10 @@ mod tests {
             assert!(copy_ogg_audio_pages(&plain, orig.audio_at, orig.serial, seq, &mut w).unwrap());
             w.flush().unwrap();
         }
-        assert!(worth_trying(&c, Kind::Opus, &with_cover), "cover art detected");
+        assert!(
+            worth_trying(&c, Kind::Opus, &with_cover),
+            "cover art detected"
+        );
         let before = std::fs::metadata(&with_cover).unwrap().len();
         let work = dir.join("w");
         std::fs::create_dir_all(&work).unwrap();
@@ -1633,7 +2401,11 @@ mod tests {
         let after = std::fs::metadata(&best).unwrap().len();
         assert!(after < before, "{before} -> {after}");
         assert!(r.steps[0].starts_with("cover-art[1:"), "{:?}", r.steps);
-        assert_eq!(audio_hash(&c, &with_cover).unwrap(), audio_hash(&c, &best).unwrap(), "decoded audio changed");
+        assert_eq!(
+            audio_hash(&c, &with_cover).unwrap(),
+            audio_hash(&c, &best).unwrap(),
+            "decoded audio changed"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1649,7 +2421,8 @@ mod tests {
         assert_eq!(info.bits, Some(24));
         assert_eq!((info.pictures, info.other_video), (1, 0));
 
-        let with_video = "  Stream #0:0: Audio: pcm_s16le, 44100 Hz, mono, s16\n  Stream #0:1: Video: h264\n";
+        let with_video =
+            "  Stream #0:0: Audio: pcm_s16le, 44100 Hz, mono, s16\n  Stream #0:1: Video: h264\n";
         let v = parse_stream_info(with_video);
         assert_eq!((v.bits, v.other_video), (Some(16), 1));
     }
@@ -1661,6 +2434,8 @@ mod tests {
         assert!(got.contains(&("title".into(), "Track One".into())));
         assert!(got.contains(&("artist".into(), "Someone".into())));
         assert!(got.contains(&("timebase".into(), "1/1000".into())));
-        assert!(!got.iter().any(|(k, _)| k == "encoder" || k == "major_brand"));
+        assert!(!got
+            .iter()
+            .any(|(k, _)| k == "encoder" || k == "major_brand"));
     }
 }

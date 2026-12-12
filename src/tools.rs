@@ -12,7 +12,21 @@ use tokio_util::sync::CancellationToken;
 
 /// Image optimizers used when present. ffmpeg (bundled) is always used for verification.
 pub const NAMES: &[&str] = &[
-    "beeim", "pingo", "oxipng", "ect", "jpegtran", "djpeg", "cjpeg", "cjpegli", "gifsicle", "ssimulacra2", "flac", "optivorbis", "7z", "qpdf", "mutool",
+    "beeim",
+    "pingo",
+    "oxipng",
+    "ect",
+    "jpegtran",
+    "djpeg",
+    "cjpeg",
+    "cjpegli",
+    "gifsicle",
+    "ssimulacra2",
+    "flac",
+    "optivorbis",
+    "7z",
+    "qpdf",
+    "mutool",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +65,9 @@ fn shim_target(exe: &Path) -> Option<PathBuf> {
     if text.lines().any(|l| l.trim_start().starts_with("args")) {
         return None;
     }
-    let line = text.lines().find_map(|l| l.trim().strip_prefix("path").map(str::trim))?;
+    let line = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("path").map(str::trim))?;
     let target = PathBuf::from(line.strip_prefix('=')?.trim().trim_matches('"'));
     target.is_file().then_some(target)
 }
@@ -61,18 +77,25 @@ impl Tools {
     /// a `tools` folder next to the executable, `<data_dir>\tools` (pingo and beeim, which
     /// the app downloads), the project's `bin` folder (tests and debug builds only), then PATH.
     pub fn discover(ffmpeg: PathBuf, data_dir: &Path) -> Self {
-        let overrides: HashMap<String, PathBuf> = std::fs::read_to_string(data_dir.join("tools.json"))
+        let overrides: HashMap<String, PathBuf> =
+            std::fs::read_to_string(data_dir.join("tools.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+        let exe_dir = std::env::current_exe()
             .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+            .and_then(|p| p.parent().map(Path::to_path_buf));
         let included_dir = exe_dir.as_ref().map(|d| d.join("tools"));
         let downloaded_dir = data_dir.join("tools");
         let mut dirs: Vec<PathBuf> = Vec::new();
         if let Some(tools) = &included_dir {
             // The release zip keeps each tool in its own folder (with its DLLs and licence).
-            let mut sub: Vec<PathBuf> = std::fs::read_dir(tools)
-                .map_or_default(|r| r.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect());
+            let mut sub: Vec<PathBuf> = std::fs::read_dir(tools).map_or_default(|r| {
+                r.filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect()
+            });
             sub.sort();
             dirs.push(tools.clone());
             dirs.extend(sub);
@@ -90,7 +113,11 @@ impl Tools {
         let mut sources = HashMap::new();
         let mut behind_shims = Vec::new();
         for name in NAMES {
-            let file = if cfg!(windows) { format!("{name}.exe") } else { (*name).to_string() };
+            let file = if cfg!(windows) {
+                format!("{name}.exe")
+            } else {
+                (*name).to_string()
+            };
             let found = overrides
                 .get(*name)
                 .filter(|p| p.is_file())
@@ -102,7 +129,10 @@ impl Tools {
                     behind_shims.push(*name);
                 }
                 let resolved = target.unwrap_or(p);
-                let src = if included_dir.as_ref().is_some_and(|d| resolved.starts_with(d)) {
+                let src = if included_dir
+                    .as_ref()
+                    .is_some_and(|d| resolved.starts_with(d))
+                {
                     ToolSource::Included
                 } else if resolved.starts_with(&downloaded_dir) {
                     ToolSource::Downloaded
@@ -114,7 +144,9 @@ impl Tools {
             }
         }
         let ffmpeg_included = included_dir.as_ref().is_some_and(|d| ffmpeg.starts_with(d))
-            || exe_dir.as_ref().is_some_and(|d| ffmpeg.parent() == Some(d.as_path()));
+            || exe_dir
+                .as_ref()
+                .is_some_and(|d| ffmpeg.parent() == Some(d.as_path()));
         let ffmpeg_source = Some(if ffmpeg_included {
             ToolSource::Included
         } else if ffmpeg.starts_with(&downloaded_dir) {
@@ -122,7 +154,13 @@ impl Tools {
         } else {
             ToolSource::System
         });
-        Self { paths, sources, ffmpeg, ffmpeg_source, behind_shims }
+        Self {
+            paths,
+            sources,
+            ffmpeg,
+            ffmpeg_source,
+            behind_shims,
+        }
     }
 
     pub fn get(&self, name: &str) -> Option<&Path> {
@@ -137,14 +175,21 @@ impl Tools {
         if name == "ffmpeg" {
             self.ffmpeg_source.unwrap_or(ToolSource::System)
         } else {
-            self.sources.get(name).copied().unwrap_or(ToolSource::System)
+            self.sources
+                .get(name)
+                .copied()
+                .unwrap_or(ToolSource::System)
         }
     }
 
     /// The required tool `kind` cannot do without if missing; skipping silently would record the
     /// file as processed instead of flagging a tool problem.
     pub fn missing_for(&self, kind: crate::format::Kind) -> Option<&'static str> {
-        kind.spec().required_tools.iter().copied().find(|t| !self.has(t))
+        kind.spec()
+            .required_tools
+            .iter()
+            .copied()
+            .find(|t| !self.has(t))
     }
 
     /// The same tools without `names` (tests: a machine missing them).
@@ -159,7 +204,10 @@ impl Tools {
     pub fn supports_lossy(&self, kind: crate::format::Kind) -> bool {
         use crate::format::LossyTools;
         let jpeg_encoder = self.has("djpeg") && (self.has("cjpegli") || self.has("cjpeg"));
-        let (png, jpg) = (self.has("beeim") || self.has("pingo"), jpeg_encoder || self.has("pingo"));
+        let (png, jpg) = (
+            self.has("beeim") || self.has("pingo"),
+            jpeg_encoder || self.has("pingo"),
+        );
         self.has("ssimulacra2")
             && match kind.spec().lossy_tools {
                 LossyTools::Png => png,
@@ -173,7 +221,14 @@ impl Tools {
     /// e.g. "found: beeim, oxipng, ... | missing: pingo, ect"
     pub fn summary(&self) -> String {
         let (found, missing): (Vec<&str>, Vec<&str>) = NAMES.iter().partition(|n| self.has(n));
-        let mut s = format!("Image tools found: {}", if found.is_empty() { "none".into() } else { found.join(", ") });
+        let mut s = format!(
+            "Image tools found: {}",
+            if found.is_empty() {
+                "none".into()
+            } else {
+                found.join(", ")
+            }
+        );
         if !missing.is_empty() {
             s.push_str(&format!(" | missing: {}", missing.join(", ")));
         }
@@ -200,7 +255,10 @@ impl Tools {
 
 /// Tools that may not be redistributed (free for private use, by Cedric Louvrier): never
 /// bundled, downloaded from the author's site by the app when missing.
-pub const DOWNLOADED: &[(&str, &str)] = &[("pingo", "https://css-ig.net/bin/pingo.zip"), ("beeim", "https://css-ig.net/bin/beeim.zip")];
+pub const DOWNLOADED: &[(&str, &str)] = &[
+    ("pingo", "https://css-ig.net/bin/pingo.zip"),
+    ("beeim", "https://css-ig.net/bin/beeim.zip"),
+];
 
 /// Downloads the `DOWNLOADED` tools that `found` lacks into `<data_dir>\tools`, with Windows'
 /// own downloader (no extra program) and the zip reader the app already has. Returns one
@@ -211,13 +269,18 @@ pub fn download_missing(found: &Tools, data_dir: &Path) -> Vec<String> {
     for (name, url) in DOWNLOADED.iter().filter(|(n, _)| !found.has(n)) {
         lines.push(match download_tool(name, url, &dir) {
             Ok(path) => format!("Downloaded {name} from css-ig.net to {}", path.display()),
-            Err(why) => format!("Could not download {name} ({why}); its steps are skipped (other tools are used)"),
+            Err(why) => format!(
+                "Could not download {name} ({why}); its steps are skipped (other tools are used)"
+            ),
         });
     }
     lines
 }
 
-#[expect(clippy::disallowed_methods, reason = "downloads into the app's tools folder and swaps its own files")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "downloads into the app's tools folder and swaps its own files"
+)]
 pub(crate) fn download_tool(name: &str, url: &str, dir: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let zip_path = dir.join(format!("{name}.download.zip"));
@@ -225,12 +288,17 @@ pub(crate) fn download_tool(name: &str, url: &str, dir: &Path) -> Result<PathBuf
     let result = (|| {
         url_download(url, &zip_path)?;
         let file = std::fs::File::open(&zip_path).map_err(|e| e.to_string())?;
-        let mut archive = zip::ZipArchive::new(file).map_err(|_| "the download is not a zip file".to_string())?;
+        let mut archive =
+            zip::ZipArchive::new(file).map_err(|_| "the download is not a zip file".to_string())?;
         let wanted = format!("{name}.exe");
         let index = (0..archive.len())
             .find(|&i| {
                 archive.name_for_index(i).is_some_and(|n| {
-                    n.as_ref().is_ok_and(|n| Path::new(n.as_ref()).file_name().is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(&wanted)))
+                    n.as_ref().is_ok_and(|n| {
+                        Path::new(n.as_ref())
+                            .file_name()
+                            .is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(&wanted))
+                    })
                 })
             })
             .ok_or_else(|| format!("{wanted} is not in the download"))?;
@@ -258,19 +326,32 @@ pub(crate) fn url_download(url: &str, to: &Path) -> Result<(), String> {
 }
 
 /// [`url_download`] with a time limit in seconds (curl only).
-#[expect(clippy::disallowed_methods, reason = "curl with its own time limit, outside any job")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "curl with its own time limit, outside any job"
+)]
 pub(crate) fn url_download_within(url: &str, to: &Path, max_secs: u32) -> Result<(), String> {
-    let curl = std::env::var_os("SystemRoot").map(|r| Path::new(&r).join("System32").join("curl.exe")).filter(|p| p.is_file());
+    let curl = std::env::var_os("SystemRoot")
+        .map(|r| Path::new(&r).join("System32").join("curl.exe"))
+        .filter(|p| p.is_file());
     if let Some(curl) = curl {
         let mut cmd = Command::new(curl);
-        cmd.args(["--fail", "--location", "--silent", "--show-error", "--proto", "=https", "--max-time"])
-            .arg(max_secs.to_string())
-            .arg("--output")
-            .arg(to)
-            .arg(url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
+        cmd.args([
+            "--fail",
+            "--location",
+            "--silent",
+            "--show-error",
+            "--proto",
+            "=https",
+            "--max-time",
+        ])
+        .arg(max_secs.to_string())
+        .arg("--output")
+        .arg(to)
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -281,7 +362,11 @@ pub(crate) fn url_download_within(url: &str, to: &Path, max_secs: u32) -> Result
             return Ok(());
         }
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err.is_empty() { "the download failed".into() } else { err });
+        return Err(if err.is_empty() {
+            "the download failed".into()
+        } else {
+            err
+        });
     }
     url_moniker_download(url, to)
 }
@@ -290,13 +375,30 @@ fn url_moniker_download(url: &str, to: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
-        let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let wide = |s: &std::ffi::OsStr| {
+            s.encode_wide()
+                .chain(std::iter::once(0))
+                .collect::<Vec<u16>>()
+        };
         let (u, t) = (wide(std::ffi::OsStr::new(url)), wide(to.as_os_str()));
         // urlmon needs COM on the calling thread (a background thread here).
         // SAFETY: plain COM set-up for this thread; undone below when it succeeded.
-        let com = unsafe { windows_sys::Win32::System::Com::CoInitializeEx(std::ptr::null(), windows_sys::Win32::System::Com::COINIT_APARTMENTTHREADED as u32) };
+        let com = unsafe {
+            windows_sys::Win32::System::Com::CoInitializeEx(
+                std::ptr::null(),
+                windows_sys::Win32::System::Com::COINIT_APARTMENTTHREADED as u32,
+            )
+        };
         // SAFETY: both strings are NUL-terminated and live through the call; no callback.
-        let hr = unsafe { windows_sys::Win32::System::Com::Urlmon::URLDownloadToFileW(std::ptr::null_mut(), u.as_ptr(), t.as_ptr(), 0, std::ptr::null_mut()) };
+        let hr = unsafe {
+            windows_sys::Win32::System::Com::Urlmon::URLDownloadToFileW(
+                std::ptr::null_mut(),
+                u.as_ptr(),
+                t.as_ptr(),
+                0,
+                std::ptr::null_mut(),
+            )
+        };
         if com >= 0 {
             // SAFETY: balances the successful CoInitializeEx above.
             unsafe { windows_sys::Win32::System::Com::CoUninitialize() };
@@ -304,7 +406,9 @@ fn url_moniker_download(url: &str, to: &Path) -> Result<(), String> {
         if hr == 0 {
             Ok(())
         } else {
-            Err(format!("no connection or the site refused it, code {hr:#010x}"))
+            Err(format!(
+                "no connection or the site refused it, code {hr:#010x}"
+            ))
         }
     }
 }
@@ -348,8 +452,16 @@ pub struct Gate {
 }
 
 impl Gate {
-    pub fn new(cancel: CancellationToken, paused: Option<tokio::sync::watch::Receiver<bool>>) -> Self {
-        Self { cancel, paused, progress: None, short_of_memory: std::sync::Arc::default() }
+    pub fn new(
+        cancel: CancellationToken,
+        paused: Option<tokio::sync::watch::Receiver<bool>>,
+    ) -> Self {
+        Self {
+            cancel,
+            paused,
+            progress: None,
+            short_of_memory: std::sync::Arc::default(),
+        }
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -387,23 +499,36 @@ impl Progress {
     /// A new step: `expect` is how many bytes its tools will read (0: unknown). Its parts
     /// start again from none.
     pub fn begin(&self, phase: &'static str, expect: u64) {
-        *self.phase.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = phase;
+        *self
+            .phase
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = phase;
         self.read.store(0, std::sync::atomic::Ordering::Relaxed);
-        self.expect.store(expect, std::sync::atomic::Ordering::Relaxed);
+        self.expect
+            .store(expect, std::sync::atomic::Ordering::Relaxed);
         self.done.store(0, std::sync::atomic::Ordering::Relaxed);
         self.total.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn add_read(&self, bytes: u64) {
-        self.read.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+        self.read
+            .fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The step running now, and its share done (at most 99%) when its size is known.
     pub fn phase(&self) -> Option<(&'static str, Option<f32>)> {
-        let phase = *self.phase.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let phase = *self
+            .phase
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let expect = self.expect.load(std::sync::atomic::Ordering::Relaxed);
         let read = self.read.load(std::sync::atomic::Ordering::Relaxed);
-        (!phase.is_empty()).then(|| (phase, (expect > 0).then(|| (read as f32 / expect as f32).min(0.99))))
+        (!phase.is_empty()).then(|| {
+            (
+                phase,
+                (expect > 0).then(|| (read as f32 / expect as f32).min(0.99)),
+            )
+        })
     }
 
     pub fn set_total(&self, n: usize) {
@@ -417,7 +542,14 @@ impl Progress {
     /// (done, total), or `None` before a total is known.
     pub fn get(&self) -> Option<(usize, usize)> {
         let total = self.total.load(std::sync::atomic::Ordering::Relaxed);
-        (total > 0).then(|| (self.done.load(std::sync::atomic::Ordering::Relaxed).min(total), total))
+        (total > 0).then(|| {
+            (
+                self.done
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    .min(total),
+                total,
+            )
+        })
     }
 }
 
@@ -433,7 +565,10 @@ pub enum RunError {
 
 /// Runs a tool to completion, killing it on Stop or after `timeout`, suspending it while
 /// paused.
-#[expect(clippy::disallowed_methods, reason = "the tool runner itself (Gate: Stop kills, Pause suspends)")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the tool runner itself (Gate: Stop kills, Pause suspends)"
+)]
 pub fn run(
     program: &Path,
     args: Vec<OsString>,
@@ -449,7 +584,11 @@ pub fn run(
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
-        .stdout(if capture_stdout { Stdio::piped() } else { Stdio::null() })
+        .stdout(if capture_stdout {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stderr(Stdio::piped());
     if let Some(d) = cwd {
         cmd.current_dir(d);
@@ -464,7 +603,8 @@ pub fn run(
     let mut child = cmd.spawn().map_err(|e| {
         // ERROR_NOT_ENOUGH_MEMORY, ERROR_COMMITMENT_LIMIT
         if matches!(e.raw_os_error(), Some(8 | 1455)) {
-            gate.short_of_memory.store(true, std::sync::atomic::Ordering::Relaxed);
+            gate.short_of_memory
+                .store(true, std::sync::atomic::Ordering::Relaxed);
         }
         RunError::Unavailable(format!("could not start {}: {e}", program.display()))
     })?;
@@ -536,7 +676,14 @@ pub fn run(
                 let _ = t.join();
             }
             let _ = err_thread.join();
-            return Ok(Ran { success: false, stdout: Vec::new(), hash: None, stdout_len: 0, code: None, stderr: Vec::new() });
+            return Ok(Ran {
+                success: false,
+                stdout: Vec::new(),
+                hash: None,
+                stdout_len: 0,
+                code: None,
+                stderr: Vec::new(),
+            });
         }
         if gate.is_cancelled() || active > timeout {
             let _ = child.kill();
@@ -548,19 +695,31 @@ pub fn run(
             return if gate.is_cancelled() {
                 Err(RunError::Cancelled)
             } else {
-                Err(RunError::Unavailable(format!("{} timed out", program.display())))
+                Err(RunError::Unavailable(format!(
+                    "{} timed out",
+                    program.display()
+                )))
             };
         }
         wait_child(&child, 50);
     };
     let (stdout, hash, stdout_len) = out_thread.and_then(|t| t.join().ok()).unwrap_or_default();
     let stderr = err_thread.join().unwrap_or_default();
-    let success = status.is_some_and(|s| s.success()) && !overflow.load(std::sync::atomic::Ordering::Relaxed);
+    let success =
+        status.is_some_and(|s| s.success()) && !overflow.load(std::sync::atomic::Ordering::Relaxed);
     let code = status.and_then(|s| s.code());
     if ran_out_of_memory(success, code, &stderr) {
-        gate.short_of_memory.store(true, std::sync::atomic::Ordering::Relaxed);
+        gate.short_of_memory
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    Ok(Ran { success, stdout, hash, stdout_len, code, stderr })
+    Ok(Ran {
+        success,
+        stdout,
+        hash,
+        stdout_len,
+        code,
+        stderr,
+    })
 }
 
 /// Waits up to `ms` milliseconds for `child` to exit, waking immediately when it does
@@ -615,12 +774,27 @@ mod tests {
     fn running_out_of_memory_is_recognised() {
         use super::ran_out_of_memory as oom;
         assert!(oom(false, Some(1), b"[h264 @ 0] get_buffer() failed\n"));
-        assert!(oom(true, Some(0), b"[dec:h264] get_buffer() failed\n"), "ffmpeg drops frames and exits 0");
+        assert!(
+            oom(true, Some(0), b"[dec:h264] get_buffer() failed\n"),
+            "ffmpeg drops frames and exits 0"
+        );
         assert!(oom(false, Some(0xC000_0017_u32 as i32), b""));
-        assert!(oom(false, Some(1), b"terminate called after throwing an instance of 'std::bad_alloc'"));
-        assert!(!oom(false, Some(1), b"Invalid data found when processing input"));
+        assert!(oom(
+            false,
+            Some(1),
+            b"terminate called after throwing an instance of 'std::bad_alloc'"
+        ));
+        assert!(!oom(
+            false,
+            Some(1),
+            b"Invalid data found when processing input"
+        ));
         assert!(!oom(true, Some(0), b""));
-        assert!(!oom(true, Some(0), b"libpng warning: iTXt: out of memory\n"));
+        assert!(!oom(
+            true,
+            Some(0),
+            b"libpng warning: iTXt: out of memory\n"
+        ));
         assert!(oom(false, Some(1), b"libpng error: Out of memory\n"));
     }
 
@@ -634,9 +808,17 @@ mod tests {
         std::fs::write(&shim, b"").unwrap();
         std::fs::write(&real, b"").unwrap();
         assert_eq!(shim_target(&shim), None, "no .shim file");
-        std::fs::write(dir.join("x.shim"), format!("path = \"{}\"\r\n", real.display())).unwrap();
+        std::fs::write(
+            dir.join("x.shim"),
+            format!("path = \"{}\"\r\n", real.display()),
+        )
+        .unwrap();
         assert_eq!(shim_target(&shim), Some(real.clone()));
-        std::fs::write(dir.join("x.shim"), format!("path = \"{}\"\r\nargs = -q\r\n", real.display())).unwrap();
+        std::fs::write(
+            dir.join("x.shim"),
+            format!("path = \"{}\"\r\nargs = -q\r\n", real.display()),
+        )
+        .unwrap();
         assert_eq!(shim_target(&shim), None, "extra arguments: keep the shim");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -651,10 +833,17 @@ mod tests {
         let real = data.join("real.exe");
         std::fs::write(&real, b"").unwrap();
         std::fs::write(tools.join("gifsicle.exe"), b"").unwrap();
-        std::fs::write(tools.join("gifsicle.shim"), format!("path = \"{}\"\r\nargs = --no-warnings\r\n", real.display())).unwrap();
+        std::fs::write(
+            tools.join("gifsicle.shim"),
+            format!("path = \"{}\"\r\nargs = --no-warnings\r\n", real.display()),
+        )
+        .unwrap();
         let found = Tools::discover(PathBuf::from("ffmpeg.exe"), &data);
         let summary = found.summary();
-        assert!(found.get("gifsicle").is_some_and(|p| p.starts_with(&tools)), "the data folder's tools come before PATH");
+        assert!(
+            found.get("gifsicle").is_some_and(|p| p.starts_with(&tools)),
+            "the data folder's tools come before PATH"
+        );
         assert!(summary.contains("only the shim): gifsicle"), "{summary}");
         let _ = std::fs::remove_dir_all(&data);
     }
@@ -662,7 +851,9 @@ mod tests {
     /// Cancelling the gate ends a running tool promptly instead of waiting for its timeout.
     #[test]
     fn cancel_ends_running_tool_promptly() {
-        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
+        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("bin")
+            .join("ffmpeg.exe");
         if !ffmpeg.exists() {
             skip_test!("bundled ffmpeg not found");
             return;
@@ -674,11 +865,33 @@ mod tests {
             token.cancel();
         });
         let t = Instant::now();
-        let args = crate::os_args!["-v", "error", "-re", "-f", "lavfi", "-i", "anullsrc=d=10", "-f", "null", "-"];
-        let ran = run(&ffmpeg, args, None, Capture::None, Duration::from_secs(30), &gate);
+        let args = crate::os_args![
+            "-v",
+            "error",
+            "-re",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=d=10",
+            "-f",
+            "null",
+            "-"
+        ];
+        let ran = run(
+            &ffmpeg,
+            args,
+            None,
+            Capture::None,
+            Duration::from_secs(30),
+            &gate,
+        );
         cancel_thread.join().unwrap();
         assert!(matches!(ran, Err(RunError::Cancelled)), "{ran:?}");
-        assert!(t.elapsed() < Duration::from_secs(5), "took {:?}", t.elapsed());
+        assert!(
+            t.elapsed() < Duration::from_secs(5),
+            "took {:?}",
+            t.elapsed()
+        );
     }
 
     /// Downloads pingo and beeim from css-ig.net into a temp folder (network).
@@ -690,15 +903,27 @@ mod tests {
         let lines = download_missing(&Tools::default(), &dir);
         println!("{lines:#?}");
         for (name, _) in DOWNLOADED {
-            let got = std::fs::read(dir.join("tools").join(format!("{name}.exe"))).expect("downloaded");
-            let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join(format!("{name}.exe"));
+            let got =
+                std::fs::read(dir.join("tools").join(format!("{name}.exe"))).expect("downloaded");
+            let dev = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("bin")
+                .join(format!("{name}.exe"));
             if let Ok(known) = std::fs::read(dev) {
-                assert_eq!(got, known, "{name}: same file as the one fetch-tools.ps1 got");
+                assert_eq!(
+                    got, known,
+                    "{name}: same file as the one fetch-tools.ps1 got"
+                );
             }
         }
         let found = Tools::discover(PathBuf::from("ffmpeg"), &dir);
-        assert!(found.has("pingo") && found.has("beeim"), "found where the app looks");
-        assert!(download_missing(&found, &dir).is_empty(), "nothing to do once present");
+        assert!(
+            found.has("pingo") && found.has("beeim"),
+            "found where the app looks"
+        );
+        assert!(
+            download_missing(&found, &dir).is_empty(),
+            "nothing to do once present"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

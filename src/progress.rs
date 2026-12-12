@@ -25,7 +25,8 @@ static OUT_OF_MEMORY: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// The frame size or format changed mid-stream and ffmpeg rebuilt the filters (only
 /// allowed on the GPU path; the CPU path runs with `-reinit_filter 0`).
-static RECONFIGURED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Reconfiguring filter graph").unwrap());
+static RECONFIGURED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"Reconfiguring filter graph").unwrap());
 static CORRUPT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)Invalid data found when processing input|Error opening input files: End of file|moov atom not found").unwrap()
 });
@@ -96,7 +97,13 @@ impl Diagnostics {
     /// e.g. "[indeo5] Corrupted tile data encountered!; [indeo5] Error while decoding band:
     /// 0, plane: 0". `None` when it printed none.
     pub fn reason(&self) -> Option<String> {
-        let text = self.messages.iter().take(2).cloned().collect::<Vec<_>>().join("; ");
+        let text = self
+            .messages
+            .iter()
+            .take(2)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("; ");
         (!text.is_empty()).then(|| text.chars().take(300).collect())
     }
 }
@@ -199,10 +206,28 @@ mod tests {
     fn parses_progress_across_split_chunks() {
         let mut p = WorkerProgress::new("a.mp4");
         let mut d = Diagnostics::default();
-        parse_chunk(&mut p, &mut d, 1, "a.mp4", "  Duration: 00:00:10.00, start: 0\n");
+        parse_chunk(
+            &mut p,
+            &mut d,
+            1,
+            "a.mp4",
+            "  Duration: 00:00:10.00, start: 0\n",
+        );
         assert_eq!(p.duration_sec, 10.0);
-        assert!(!parse_chunk(&mut p, &mut d, 1, "a.mp4", "frame=  120 fps= 60 q=30.0 size=  1kB time=00:00:0"));
-        assert!(parse_chunk(&mut p, &mut d, 1, "a.mp4", "5.00 bitrate=1k speed=2.5x\r"));
+        assert!(!parse_chunk(
+            &mut p,
+            &mut d,
+            1,
+            "a.mp4",
+            "frame=  120 fps= 60 q=30.0 size=  1kB time=00:00:0"
+        ));
+        assert!(parse_chunk(
+            &mut p,
+            &mut d,
+            1,
+            "a.mp4",
+            "5.00 bitrate=1k speed=2.5x\r"
+        ));
         assert_eq!(p.fps, 60.0);
         assert_eq!(p.speed, 2.5);
         assert_eq!(p.percent, 50.0);
@@ -213,12 +238,33 @@ mod tests {
         // FreeYourself.wmv froze at 5% while ffmpeg kept printing the same time=.
         let mut p = WorkerProgress::new("a.wmv");
         let mut d = Diagnostics::default();
-        parse_chunk(&mut p, &mut d, 1, "a.wmv", "frame=  140 fps= 12 time=00:00:05.80 speed=0.5x\r");
+        parse_chunk(
+            &mut p,
+            &mut d,
+            1,
+            "a.wmv",
+            "frame=  140 fps= 12 time=00:00:05.80 speed=0.5x\r",
+        );
         let first = p.last_progress_at;
         std::thread::sleep(std::time::Duration::from_millis(20));
-        parse_chunk(&mut p, &mut d, 1, "a.wmv", "frame=  140 fps= 12 time=00:00:05.80 speed=0.5x\r");
-        assert_eq!(p.last_progress_at, first, "a frozen timestamp must not count as progress");
-        parse_chunk(&mut p, &mut d, 1, "a.wmv", "frame=  150 fps= 12 time=00:00:06.20 speed=0.5x\r");
+        parse_chunk(
+            &mut p,
+            &mut d,
+            1,
+            "a.wmv",
+            "frame=  140 fps= 12 time=00:00:05.80 speed=0.5x\r",
+        );
+        assert_eq!(
+            p.last_progress_at, first,
+            "a frozen timestamp must not count as progress"
+        );
+        parse_chunk(
+            &mut p,
+            &mut d,
+            1,
+            "a.wmv",
+            "frame=  150 fps= 12 time=00:00:06.20 speed=0.5x\r",
+        );
         assert!(p.last_progress_at > first);
     }
 
@@ -226,7 +272,13 @@ mod tests {
     fn detects_diagnostics() {
         let mut p = WorkerProgress::new("a.mp4");
         let mut d = Diagnostics::default();
-        parse_chunk(&mut p, &mut d, 2, "a.mp4", "[mov] moov atom not found\nError opening input file\n");
+        parse_chunk(
+            &mut p,
+            &mut d,
+            2,
+            "a.mp4",
+            "[mov] moov atom not found\nError opening input file\n",
+        );
         assert!(d.corrupt_input);
         assert_eq!(d.error_lines.len(), 1);
         assert!(d.error_lines[0].starts_with("[W2: a.mp4] Error opening"));
@@ -253,11 +305,23 @@ mod tests {
         }
 
         let mut d = Diagnostics::default();
-        parse_chunk(&mut p, &mut d, 1, "a", "Stream map '0:V:0' matches no streams.\n");
+        parse_chunk(
+            &mut p,
+            &mut d,
+            1,
+            "a",
+            "Stream map '0:V:0' matches no streams.\n",
+        );
         assert!(d.no_video_stream);
 
         let mut d = Diagnostics::default();
-        parse_chunk(&mut p, &mut d, 1, "a", "[av1_nvenc] InitializeEncoder failed: invalid param (8)\n");
+        parse_chunk(
+            &mut p,
+            &mut d,
+            1,
+            "a",
+            "[av1_nvenc] InitializeEncoder failed: invalid param (8)\n",
+        );
         assert!(d.nvenc_unsupported);
     }
 }

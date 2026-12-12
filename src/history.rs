@@ -67,7 +67,14 @@ pub enum Pass {
 
 impl Pass {
     pub const fn image(lossy: bool, strip: bool, target: u32) -> Self {
-        Self::Image { floor: if lossy { Some(QualityFloor::from_target(target)) } else { None }, strip }
+        Self::Image {
+            floor: if lossy {
+                Some(QualityFloor::from_target(target))
+            } else {
+                None
+            },
+            strip,
+        }
     }
 
     /// Exact wire string stored in `processedFiles.txt` keys and `processed-content.tsv`
@@ -75,14 +82,38 @@ impl Pass {
     const fn as_wire_str(self) -> &'static str {
         match self {
             Self::Video => VIDEO_MODE,
-            Self::Image { floor: None, strip: false } => "lossless-normal",
-            Self::Image { floor: None, strip: true } => "lossless-normal-strip",
-            Self::Image { floor: Some(QualityFloor::Q85), strip: false } => "lossy-normal-t85",
-            Self::Image { floor: Some(QualityFloor::Q85), strip: true } => "lossy-normal-t85-strip",
-            Self::Image { floor: Some(QualityFloor::Q80), strip: false } => "lossy-normal-t80",
-            Self::Image { floor: Some(QualityFloor::Q80), strip: true } => "lossy-normal-t80-strip",
-            Self::Image { floor: Some(QualityFloor::Q93), strip: false } => "lossy-normal-t93",
-            Self::Image { floor: Some(QualityFloor::Q93), strip: true } => "lossy-normal-t93-strip",
+            Self::Image {
+                floor: None,
+                strip: false,
+            } => "lossless-normal",
+            Self::Image {
+                floor: None,
+                strip: true,
+            } => "lossless-normal-strip",
+            Self::Image {
+                floor: Some(QualityFloor::Q85),
+                strip: false,
+            } => "lossy-normal-t85",
+            Self::Image {
+                floor: Some(QualityFloor::Q85),
+                strip: true,
+            } => "lossy-normal-t85-strip",
+            Self::Image {
+                floor: Some(QualityFloor::Q80),
+                strip: false,
+            } => "lossy-normal-t80",
+            Self::Image {
+                floor: Some(QualityFloor::Q80),
+                strip: true,
+            } => "lossy-normal-t80-strip",
+            Self::Image {
+                floor: Some(QualityFloor::Q93),
+                strip: false,
+            } => "lossy-normal-t93",
+            Self::Image {
+                floor: Some(QualityFloor::Q93),
+                strip: true,
+            } => "lossy-normal-t93-strip",
         }
     }
 
@@ -94,8 +125,13 @@ impl Pass {
             // Only a video pass: a big GIF optimized as an image (imageopti's history) is
             // still to be made a video. (`gif_as_image` marks its result as tried too.)
             Self::Video => flags & F_VIDEO != 0,
-            Self::Image { floor: None, strip } => flags & (F_LOSSLESS | ANY_LOSSY) != 0 && (!strip || flags & F_STRIP != 0),
-            Self::Image { floor: Some(target), strip } => flags & lossy_flag(target.as_u32()) != 0 && (!strip || flags & F_STRIP != 0),
+            Self::Image { floor: None, strip } => {
+                flags & (F_LOSSLESS | ANY_LOSSY) != 0 && (!strip || flags & F_STRIP != 0)
+            }
+            Self::Image {
+                floor: Some(target),
+                strip,
+            } => flags & lossy_flag(target.as_u32()) != 0 && (!strip || flags & F_STRIP != 0),
         }
     }
 }
@@ -361,7 +397,13 @@ impl History {
     /// If `hash` satisfies `want`, records `file` in the location history under the strongest
     /// matching pass (and, for a GIF recognized as video, also records its image pass when
     /// `gif_image` is covered). Returns true when recognized.
-    pub fn recognise_content(&mut self, file: &Path, hash: &ContentHash, want: Pass, gif_image: Option<Pass>) -> bool {
+    pub fn recognise_content(
+        &mut self,
+        file: &Path,
+        hash: &ContentHash,
+        want: Pass,
+        gif_image: Option<Pass>,
+    ) -> bool {
         if !self.contains_content(hash, want) {
             return false;
         }
@@ -404,7 +446,9 @@ impl History {
     /// Takes and writes a save at once (tests; the engine writes outside its lock).
     #[cfg(test)]
     pub fn save(&mut self) -> std::io::Result<()> {
-        let Some(job) = self.take_save() else { return Ok(()) };
+        let Some(job) = self.take_save() else {
+            return Ok(());
+        };
         job.write().inspect_err(|_| self.give_back(job))
     }
 
@@ -415,7 +459,8 @@ impl History {
         if !self.needs_rewrite && self.unsaved.is_empty() && self.unsaved_content.is_empty() {
             return None;
         }
-        let rewrite = std::mem::take(&mut self.needs_rewrite).then(|| self.hashes.iter().copied().collect());
+        let rewrite =
+            std::mem::take(&mut self.needs_rewrite).then(|| self.hashes.iter().copied().collect());
         Some(SaveJob {
             path: self.path.clone(),
             content_path: self.content_path.clone(),
@@ -468,7 +513,10 @@ impl SaveJob {
                 }
                 data.push_str(&hex::encode(h));
             }
-            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&self.path)?;
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.path)?;
             file.write_all(data.as_bytes())?;
         }
         if !self.content.is_empty() {
@@ -483,10 +531,14 @@ impl SaveJob {
 }
 
 impl History {
-
     /// Adds content now and returns where and what to append so the caller can write it
     /// durably outside its lock ([`append_lines`]); `None` if it was already known.
-    pub fn add_content_now(&mut self, hash: ContentHash, size: u64, done: Pass) -> Option<(PathBuf, String)> {
+    pub fn add_content_now(
+        &mut self,
+        hash: ContentHash,
+        size: u64,
+        done: Pass,
+    ) -> Option<(PathBuf, String)> {
         let mode = done.as_wire_str();
         let flag = mode_flag(mode);
         let flags = self.content.entry(hash).or_insert(0);
@@ -509,12 +561,18 @@ fn content_line(hash: &ContentHash, size: u64, mode: &str) -> String {
 /// before returning.
 pub fn append_lines(path: &Path, lines: &str, durable: bool) -> std::io::Result<()> {
     static APPENDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _one_at_a_time = APPENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _one_at_a_time = APPENDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     use std::io::{Read, Seek};
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut file = std::fs::OpenOptions::new().create(true).read(true).append(true).open(path)?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(path)?;
     let len = file.metadata()?.len();
     let mut last = *b"\n";
     if len > 0 {
@@ -532,7 +590,10 @@ pub fn append_lines(path: &Path, lines: &str, durable: bool) -> std::io::Result<
 }
 
 /// Replaces a file's content so that a crash leaves either the old or the new one whole.
-#[expect(clippy::disallowed_methods, reason = "atomic rewrite of the app's own history file")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "atomic rewrite of the app's own history file"
+)]
 pub fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("saving");
     {
@@ -545,7 +606,10 @@ pub fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> {
 
 /// One-time migration from batchviproc: copies its processed-files list and UI settings
 /// into this app's data folder if this app has none yet. The path-hash format is the same.
-#[expect(clippy::disallowed_methods, reason = "one-time copy into the app's data folder, only when the target does not exist")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "one-time copy into the app's data folder, only when the target does not exist"
+)]
 pub fn import_batchviproc(old_dir: &Path, data_dir: &Path) {
     for name in ["processedFiles.txt", "ui-settings.json"] {
         let (from, to) = (old_dir.join(name), data_dir.join(name));
@@ -563,7 +627,9 @@ pub fn import_imageopti(imageopti_dir: &Path, data_dir: &Path) {
     if marker.exists() || !from.is_file() {
         return;
     }
-    let Ok(data) = std::fs::read_to_string(&from) else { return };
+    let Ok(data) = std::fs::read_to_string(&from) else {
+        return;
+    };
     let lines: String = data
         .lines()
         .filter(|l| parse_content_line(l).is_some())
@@ -590,23 +656,48 @@ mod tests {
         let file = Path::new(r"F:\Pictures\Á pasta\foto 1.png");
         for lossy in [false, true] {
             for strip in [false, true] {
-                let mut h = History::load(temp(&format!("modes-{lossy}-{strip}")).join("processedFiles.txt"));
+                let mut h = History::load(
+                    temp(&format!("modes-{lossy}-{strip}")).join("processedFiles.txt"),
+                );
                 let done = Pass::image(lossy, strip, 93);
                 h.hashes.insert(hash_image_path(file, done.as_wire_str()));
                 // A lossy entry covers both requests; a stripped one covers any.
                 assert!(h.contains_pass(file, done), "{lossy} {strip}");
-                assert_eq!(h.contains_pass(file, Pass::image(true, strip, 93)), lossy, "{lossy} {strip}");
-                assert_eq!(h.contains_pass(file, Pass::image(lossy, true, 93)), strip, "{lossy} {strip}");
+                assert_eq!(
+                    h.contains_pass(file, Pass::image(true, strip, 93)),
+                    lossy,
+                    "{lossy} {strip}"
+                );
+                assert_eq!(
+                    h.contains_pass(file, Pass::image(lossy, true, 93)),
+                    strip,
+                    "{lossy} {strip}"
+                );
                 assert!(!h.contains_pass(Path::new(r"F:\other.png"), Pass::image(false, false, 93)));
             }
         }
         // Wire strings stay bit-for-bit compatible with imageopti and earlier mediaopti versions.
         assert_eq!(Pass::Video.as_wire_str(), "video");
-        assert_eq!(Pass::image(false, false, 93).as_wire_str(), "lossless-normal");
-        assert_eq!(Pass::image(false, true, 93).as_wire_str(), "lossless-normal-strip");
-        assert_eq!(Pass::image(true, false, 93).as_wire_str(), "lossy-normal-t93");
-        assert_eq!(Pass::image(true, true, 85).as_wire_str(), "lossy-normal-t85-strip");
-        assert_eq!(Pass::image(true, false, 80).as_wire_str(), "lossy-normal-t80");
+        assert_eq!(
+            Pass::image(false, false, 93).as_wire_str(),
+            "lossless-normal"
+        );
+        assert_eq!(
+            Pass::image(false, true, 93).as_wire_str(),
+            "lossless-normal-strip"
+        );
+        assert_eq!(
+            Pass::image(true, false, 93).as_wire_str(),
+            "lossy-normal-t93"
+        );
+        assert_eq!(
+            Pass::image(true, true, 85).as_wire_str(),
+            "lossy-normal-t85-strip"
+        );
+        assert_eq!(
+            Pass::image(true, false, 80).as_wire_str(),
+            "lossy-normal-t80"
+        );
     }
 
     /// A save is taken under the engine's lock and written outside it; one that can't be
@@ -622,7 +713,9 @@ mod tests {
         job.write().unwrap();
         h.save().unwrap();
         let again = History::load(dir.join("processedFiles.txt"));
-        assert!(again.contains(Path::new(r"C:\v\a.mp4")) && again.contains(Path::new(r"C:\v\b.mp4")));
+        assert!(
+            again.contains(Path::new(r"C:\v\a.mp4")) && again.contains(Path::new(r"C:\v\b.mp4"))
+        );
 
         // Its folder is a file: the save fails and the entry stays to be saved.
         let blocked = dir.join("blocked");
@@ -648,15 +741,25 @@ mod tests {
     fn damaged_history_keeps_every_whole_line() {
         let dir = temp("damaged");
         let path = dir.join("processedFiles.txt");
-        let (a, b) = (hash_path(Path::new(r"C:\a.mp4")), hash_path(Path::new(r"C:\b.mp4")));
+        let (a, b) = (
+            hash_path(Path::new(r"C:\a.mp4")),
+            hash_path(Path::new(r"C:\b.mp4")),
+        );
         let mut data = hex::encode(a).into_bytes();
         data.extend_from_slice(b"\n\xff\xfe\x00garbage\n");
         data.extend_from_slice(hex::encode(b).as_bytes());
         std::fs::write(&path, &data).unwrap();
         let (h1, h2) = ([1u8; 16], [2u8; 16]);
-        std::fs::write(dir.join("processed-content.tsv"), format!("{}\t10\tvideo\n{}", hex::encode(h1), &hex::encode(h2)[..10])).unwrap();
+        std::fs::write(
+            dir.join("processed-content.tsv"),
+            format!("{}\t10\tvideo\n{}", hex::encode(h1), &hex::encode(h2)[..10]),
+        )
+        .unwrap();
         let mut h = History::load(path.clone());
-        assert!(h.contains(Path::new(r"C:\a.mp4")) && h.contains(Path::new(r"C:\b.mp4")), "lines lost around unreadable bytes");
+        assert!(
+            h.contains(Path::new(r"C:\a.mp4")) && h.contains(Path::new(r"C:\b.mp4")),
+            "lines lost around unreadable bytes"
+        );
         assert!(h.contains_content(&h1, Pass::Video) && !h.contains_content(&h2, Pass::Video));
         // The cut-off content line is ended before the next one is added.
         let (path3, line) = h.add_content_now([3u8; 16], 30, Pass::Video).unwrap();
@@ -667,9 +770,15 @@ mod tests {
         // (the check took any shared bit as "already known").
         let mut h = History::load(path.clone());
         h.add_content([4u8; 16], 40, Pass::image(true, false, 93));
-        let (p, line) = h.add_content_now([4u8; 16], 40, Pass::image(true, true, 93)).expect("the strip bit is new");
+        let (p, line) = h
+            .add_content_now([4u8; 16], 40, Pass::image(true, true, 93))
+            .expect("the strip bit is new");
         append_lines(&p, &line, true).unwrap();
-        assert!(h.add_content_now([4u8; 16], 40, Pass::image(true, true, 93)).is_none(), "now known");
+        assert!(
+            h.add_content_now([4u8; 16], 40, Pass::image(true, true, 93))
+                .is_none(),
+            "now known"
+        );
         assert!(History::load(path).contains_content(&[4u8; 16], Pass::image(true, true, 93)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -683,7 +792,10 @@ mod tests {
             "11cbc2eadb3d8657eef99470ecdb63e38d06ecbe55aa13689d90912e394d6b81"
         );
         assert_eq!(
-            hex::encode(hash_image_path(Path::new(r"C:\x\b.png"), "lossy-normal-t85")),
+            hex::encode(hash_image_path(
+                Path::new(r"C:\x\b.png"),
+                "lossy-normal-t85"
+            )),
             "5435ad95f5976bc03ae9662a248e95fd2d3baa6a6f153d7364a4a8157fb7ebe0"
         );
     }
@@ -694,7 +806,10 @@ mod tests {
         let dir = temp("blake");
         let f = dir.join("x.bin");
         std::fs::write(&f, b"hello mediaopti").unwrap();
-        assert_eq!(hex::encode(hash_file(&f).unwrap()), "04fec7e7c4008ac37dc243373d9252fe");
+        assert_eq!(
+            hex::encode(hash_file(&f).unwrap()),
+            "04fec7e7c4008ac37dc243373d9252fe"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -741,13 +856,24 @@ mod tests {
         let mut h = History::load(file.clone());
         let img = parse_hex::<16>("e67a4fc97c7ac57455fe91c3a7a91279").unwrap();
         assert!(h.contains_content(&img, Pass::image(false, false, 93)));
-        assert!(!h.contains_content(&img, Pass::image(true, false, 93)), "lossless doesn't cover lossy");
-        assert!(!h.contains_content(&img, Pass::image(false, true, 93)), "not stripped");
+        assert!(
+            !h.contains_content(&img, Pass::image(true, false, 93)),
+            "lossless doesn't cover lossy"
+        );
+        assert!(
+            !h.contains_content(&img, Pass::image(false, true, 93)),
+            "not stripped"
+        );
         // A big GIF imageopti optimized as an image is still to be made a video.
-        assert!(!h.contains_content(&img, Pass::Video), "an image pass is not a video pass");
+        assert!(
+            !h.contains_content(&img, Pass::Video),
+            "an image pass is not a video pass"
+        );
         assert!(h.has_size(336_517, Pass::image(false, false, 93)));
         // Its size was only ever done lossless: a lossy request doesn't hash files of it.
-        assert!(!h.has_size(336_517, Pass::image(true, false, 93)) && !h.has_size(336_517, Pass::Video));
+        assert!(
+            !h.has_size(336_517, Pass::image(true, false, 93)) && !h.has_size(336_517, Pass::Video)
+        );
 
         let vid = [7u8; 16];
         h.add_content(vid, 1234, Pass::Video);
@@ -760,10 +886,19 @@ mod tests {
 
         let mut r = History::load(file);
         assert!(r.contains_content(&vid, Pass::Video));
-        assert!(r.contains_content(&img, Pass::image(true, false, 93)), "lossy pass survives reload");
-        assert!(r.contains_content(&img, Pass::image(true, true, 93)), "stripped pass survives reload");
+        assert!(
+            r.contains_content(&img, Pass::image(true, false, 93)),
+            "lossy pass survives reload"
+        );
+        assert!(
+            r.contains_content(&img, Pass::image(true, true, 93)),
+            "stripped pass survives reload"
+        );
         assert!(r.has_size(1234, Pass::Video) && !r.has_size(1235, Pass::Video));
-        assert!(r.has_size(336_517, Pass::image(true, true, 93)), "the stripped lossy pass reached its size");
+        assert!(
+            r.has_size(336_517, Pass::image(true, true, 93)),
+            "the stripped lossy pass reached its size"
+        );
 
         // Floors in the content history: content done at 93 is not "done" for a request at
         // 80 (it was taken as done, so pictures done at 93 never got the smaller level), and
@@ -771,32 +906,68 @@ mod tests {
         let at = |t| Pass::image(true, false, t);
         let c93 = [5u8; 16];
         r.add_content(c93, 50, at(93));
-        assert!(r.contains_content(&c93, at(93)) && !r.contains_content(&c93, at(85)) && !r.contains_content(&c93, at(80)));
-        assert!(!r.has_size(50, at(80)), "nothing to hash for a request at 80");
-        assert!(r.add_content_now(c93, 50, at(80)).is_some(), "the 80 pass is new");
+        assert!(
+            r.contains_content(&c93, at(93))
+                && !r.contains_content(&c93, at(85))
+                && !r.contains_content(&c93, at(80))
+        );
+        assert!(
+            !r.has_size(50, at(80)),
+            "nothing to hash for a request at 80"
+        );
+        assert!(
+            r.add_content_now(c93, 50, at(80)).is_some(),
+            "the 80 pass is new"
+        );
         assert!(r.contains_content(&c93, at(80)) && r.contains_content(&c93, at(85)));
         let c80 = [6u8; 16];
         r.add_content(c80, 60, at(80));
-        assert!(r.contains_content(&c80, at(93)) && r.contains_content(&c80, Pass::image(false, false, 93)), "a lower floor covers higher ones");
-        assert_eq!(mode_flag("lossy-normal-t85-strip"), F_LOSSY_85 | F_LOSSY | F_STRIP);
-        assert_eq!(r.strongest_image_pass(&c80), Some(at(80)), "the strongest pass it had");
+        assert!(
+            r.contains_content(&c80, at(93))
+                && r.contains_content(&c80, Pass::image(false, false, 93)),
+            "a lower floor covers higher ones"
+        );
+        assert_eq!(
+            mode_flag("lossy-normal-t85-strip"),
+            F_LOSSY_85 | F_LOSSY | F_STRIP
+        );
+        assert_eq!(
+            r.strongest_image_pass(&c80),
+            Some(at(80)),
+            "the strongest pass it had"
+        );
         assert_eq!(r.strongest_image_pass(&[9u8; 16]), None);
 
         // Image location keys are per mode and don't collide with video keys.
         let f = Path::new(r"C:\p\a.png");
         r.add_pass(f, Pass::image(false, false, 93));
-        assert!(r.contains_pass(f, Pass::image(false, false, 93)) && !r.contains_pass(f, at(93)) && !r.contains(f));
-        assert!(!r.contains_pass(f, Pass::image(false, true, 93)), "the redo option asks for a stripped pass");
+        assert!(
+            r.contains_pass(f, Pass::image(false, false, 93))
+                && !r.contains_pass(f, at(93))
+                && !r.contains(f)
+        );
+        assert!(
+            !r.contains_pass(f, Pass::image(false, true, 93)),
+            "the redo option asks for a stripped pass"
+        );
         r.add_pass(f, at(93));
         assert!(r.contains_pass(f, at(93)));
         // Done at 93: a lower floor asks for more and redoes it; done at 80, nothing does.
         assert!(!r.contains_pass(f, at(85)) && !r.contains_pass(f, at(80)));
         let g = Path::new(r"F:\pics\b.png");
         r.add_pass(g, at(80));
-        assert!(r.contains_pass(g, at(80)) && r.contains_pass(g, at(85)) && r.contains_pass(g, at(93)));
-        assert!(r.contains_pass(g, Pass::image(false, false, 93)), "a lossy pass covers a lossless request");
+        assert!(
+            r.contains_pass(g, at(80)) && r.contains_pass(g, at(85)) && r.contains_pass(g, at(93))
+        );
+        assert!(
+            r.contains_pass(g, Pass::image(false, false, 93)),
+            "a lossy pass covers a lossless request"
+        );
         r.add_pass(f, Pass::image(true, true, 93));
-        assert!(r.contains_pass(f, Pass::image(false, true, 93)) && r.contains_pass(f, Pass::image(true, true, 93)));
+        assert!(
+            r.contains_pass(f, Pass::image(false, true, 93))
+                && r.contains_pass(f, Pass::image(true, true, 93))
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -809,10 +980,16 @@ mod tests {
         }
         std::fs::write(old.join("processedFiles.txt"), "aa").unwrap();
         import_batchviproc(&old, &new);
-        assert_eq!(std::fs::read_to_string(new.join("processedFiles.txt")).unwrap(), "aa");
+        assert_eq!(
+            std::fs::read_to_string(new.join("processedFiles.txt")).unwrap(),
+            "aa"
+        );
         std::fs::write(old.join("processedFiles.txt"), "bb").unwrap();
         import_batchviproc(&old, &new); // never overwrites this app's own history
-        assert_eq!(std::fs::read_to_string(new.join("processedFiles.txt")).unwrap(), "aa");
+        assert_eq!(
+            std::fs::read_to_string(new.join("processedFiles.txt")).unwrap(),
+            "aa"
+        );
 
         let line = "e67a4fc97c7ac57455fe91c3a7a91279\t336517\tlossy-normal-t93";
         std::fs::write(io.join("history-hashes.tsv"), format!("{line}\njunk\n")).unwrap();

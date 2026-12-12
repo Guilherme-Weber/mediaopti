@@ -3,7 +3,11 @@
 use super::*;
 
 fn audio_codec(ffmpeg: &Path, file: &Path) -> Option<String> {
-    let out = Command::new(ffmpeg).args(["-hide_banner", "-i"]).arg(file).output().ok()?;
+    let out = Command::new(ffmpeg)
+        .args(["-hide_banner", "-i"])
+        .arg(file)
+        .output()
+        .ok()?;
     let text = String::from_utf8_lossy(&out.stderr);
     let line = text.lines().find(|l| l.contains("Audio:"))?;
     let codec = line.split("Audio:").nth(1)?.split_whitespace().next()?;
@@ -25,19 +29,66 @@ fn historical_problem_files_are_handled() {
     // 1. Old game bonus video: WMV container with WMA audio (can't be stream-copied to MP4).
     make(
         &ff,
-        &["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=4", "-f", "lavfi", "-i",
-          "sine=duration=4", "-c:v", "wmv2", "-q:v", "2", "-c:a", "wmav2", "-b:a", "128k", "-shortest"],
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=30:duration=4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=4",
+            "-c:v",
+            "wmv2",
+            "-q:v",
+            "2",
+            "-c:a",
+            "wmav2",
+            "-b:a",
+            "128k",
+            "-shortest",
+        ],
         &videos.join("Developer Diary.wmv"),
     );
     // 2. Small animated sticker GIF (above the 16x16 skip threshold).
-    make(&ff, &["-f", "lavfi", "-i", "testsrc2=size=40x40:rate=10:duration=2"], &videos.join("sticker.gif"));
+    make(
+        &ff,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=40x40:rate=10:duration=2",
+        ],
+        &videos.join("sticker.gif"),
+    );
     // 3. "Troll" video that changes resolution mid-stream (two MPEG-TS segments glued together).
     let seg_a = root.join("a.ts");
     let seg_b = root.join("b.ts");
     for (seg, size) in [(&seg_a, "640x360"), (&seg_b, "320x240")] {
         let src = format!("testsrc2=size={size}:rate=30:duration=2");
-        make(&ff, &["-f", "lavfi", "-i", &src, "-f", "lavfi", "-i", "sine=duration=2", "-c:v",
-                    "libx264", "-preset", "ultrafast", "-qp", "0", "-c:a", "aac", "-shortest"], seg);
+        make(
+            &ff,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                &src,
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=duration=2",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-qp",
+                "0",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ],
+            seg,
+        );
     }
     let mut troll = std::fs::read(&seg_a).unwrap();
     troll.extend(std::fs::read(&seg_b).unwrap());
@@ -60,28 +111,61 @@ fn historical_problem_files_are_handled() {
     // WMV: its WMA audio can't go into MP4 as it is, so it becomes an MKV with the audio
     // copied (never re-encoded), original removed.
     let wmv_out = videos.join("Developer Diary.mkv");
-    assert!(wmv_out.exists() && !videos.join("Developer Diary.wmv").exists(), "{logs}");
-    assert!(audio_codec(&ff, &wmv_out).is_some_and(|c| c.starts_with("wma")), "{logs}");
+    assert!(
+        wmv_out.exists() && !videos.join("Developer Diary.wmv").exists(),
+        "{logs}"
+    );
+    assert!(
+        audio_codec(&ff, &wmv_out).is_some_and(|c| c.starts_with("wma")),
+        "{logs}"
+    );
     // Sticker GIF: below NVENC's minimum size, so it must take the CPU fallback and finish
     // cleanly (converted, or kept when the MP4 isn't smaller), never fail.
-    assert!(logs.contains("NVENC hardware limit on sticker.gif"), "{logs}");
-    assert!(!logs.contains("exited with code") , "{logs}");
-    assert!(videos.join("sticker.mp4").exists() != videos.join("sticker.gif").exists(), "{logs}");
+    assert!(
+        logs.contains("NVENC hardware limit on sticker.gif"),
+        "{logs}"
+    );
+    assert!(!logs.contains("exited with code"), "{logs}");
+    assert!(
+        videos.join("sticker.mp4").exists() != videos.join("sticker.gif").exists(),
+        "{logs}"
+    );
     // The fake dup.mp4 is detected as unreadable and remembered, not retried forever.
-    assert!(logs.contains("Failed on dup.mp4: corrupt or unreadable, ffmpeg can't decode it ("), "{logs}");
-    assert!(!logs.contains("(no details)"), "the reason is in ffmpeg's words: {logs}");
+    assert!(
+        logs.contains("Failed on dup.mp4: corrupt or unreadable, ffmpeg can't decode it ("),
+        "{logs}"
+    );
+    assert!(
+        !logs.contains("(no details)"),
+        "the reason is in ffmpeg's words: {logs}"
+    );
     // Resolution change: encoded instead of failing.
-    assert!(videos.join("troll.mp4").exists() && !videos.join("troll.ts").exists(), "{logs}");
+    assert!(
+        videos.join("troll.mp4").exists() && !videos.join("troll.ts").exists(),
+        "{logs}"
+    );
     // Accented name: processed in place and remembered.
     assert!(videos.join("Vídeo Ação.MP4").exists(), "{logs}");
-    assert!(logs.contains("Saved") && logs.contains("Vídeo Ação.MP4"), "{logs}");
+    assert!(
+        logs.contains("Saved") && logs.contains("Vídeo Ação.MP4"),
+        "{logs}"
+    );
     // Existing target with other content: the new version gets a number, the unrelated .mp4
     // stays untouched.
-    assert!(!videos.join("dup.mov").exists() && videos.join("dup (2).mp4").exists(), "{logs}");
-    assert_eq!(std::fs::read(videos.join("dup.mp4")).unwrap(), b"not really a video");
+    assert!(
+        !videos.join("dup.mov").exists() && videos.join("dup (2).mp4").exists(),
+        "{logs}"
+    );
+    assert_eq!(
+        std::fs::read(videos.join("dup.mp4")).unwrap(),
+        b"not really a video"
+    );
     // No temp files left anywhere.
-    let leftovers: Vec<_> = walkdir::WalkDir::new(&videos).into_iter().filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti.")).collect();
+    let leftovers: Vec<_> = walkdir::WalkDir::new(&videos)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti."))
+        .collect();
     assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
 
     // Everything is remembered: a second scan finds nothing new.
@@ -105,22 +189,112 @@ fn videos_keep_audio_tracks_subtitles_attachments_and_chapters() {
     let root = test_dir("keep-streams");
     let media = root.join("media");
     std::fs::create_dir_all(&media).unwrap();
-    let (srt, vtt, chap, font) = (root.join("s.srt"), root.join("s.vtt"), root.join("c.txt"), root.join("f.ttf"));
+    let (srt, vtt, chap, font) = (
+        root.join("s.srt"),
+        root.join("s.vtt"),
+        root.join("c.txt"),
+        root.join("f.ttf"),
+    );
     std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:02,000\nhello\n").unwrap();
     std::fs::write(&vtt, "WEBVTT\n\n00:00.000 --> 00:02.000\nhello\n").unwrap();
     std::fs::write(&chap, ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle=One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=2000\nEND=4000\ntitle=Two\n").unwrap();
     std::fs::write(&font, "not really a font").unwrap();
-    let (src, a1, a2) = ("testsrc2=size=640x360:rate=30:duration=4,noise=alls=30:allf=t", "sine=f=440:d=4", "sine=f=880:d=4");
-    let (s, v, c, f) = (srt.to_str().unwrap(), vtt.to_str().unwrap(), chap.to_str().unwrap(), font.to_str().unwrap());
+    let (src, a1, a2) = (
+        "testsrc2=size=640x360:rate=30:duration=4,noise=alls=30:allf=t",
+        "sine=f=440:d=4",
+        "sine=f=880:d=4",
+    );
+    let (s, v, c, f) = (
+        srt.to_str().unwrap(),
+        vtt.to_str().unwrap(),
+        chap.to_str().unwrap(),
+        font.to_str().unwrap(),
+    );
     // Lossless video so every one gets smaller.
-    make(&ff, &["-f", "lavfi", "-i", src, "-f", "lavfi", "-i", a1, "-f", "lavfi", "-i", a2, "-i", s, "-i", c,
-        "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s", "-map_metadata", "4", "-map_chapters", "4",
-        "-attach", f, "-metadata:s:t", "mimetype=application/x-truetype-font",
-        "-c:v", "libx264", "-qp", "0", "-c:a", "aac", "-c:s", "srt"], &media.join("show.mkv"));
-    make(&ff, &["-f", "lavfi", "-i", src, "-f", "lavfi", "-i", a1, "-f", "lavfi", "-i", a2,
-        "-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "mpeg4", "-q:v", "1", "-c:a", "mp3"], &media.join("old.avi"));
-    make(&ff, &["-f", "lavfi", "-i", src, "-f", "lavfi", "-i", a1, "-i", v,
-        "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "libvpx-vp9", "-lossless", "1", "-c:a", "libopus", "-c:s", "webvtt"], &media.join("clip.webm"));
+    make(
+        &ff,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            src,
+            "-f",
+            "lavfi",
+            "-i",
+            a1,
+            "-f",
+            "lavfi",
+            "-i",
+            a2,
+            "-i",
+            s,
+            "-i",
+            c,
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-map",
+            "2:a",
+            "-map",
+            "3:s",
+            "-map_metadata",
+            "4",
+            "-map_chapters",
+            "4",
+            "-attach",
+            f,
+            "-metadata:s:t",
+            "mimetype=application/x-truetype-font",
+            "-c:v",
+            "libx264",
+            "-qp",
+            "0",
+            "-c:a",
+            "aac",
+            "-c:s",
+            "srt",
+        ],
+        &media.join("show.mkv"),
+    );
+    make(
+        &ff,
+        &[
+            "-f", "lavfi", "-i", src, "-f", "lavfi", "-i", a1, "-f", "lavfi", "-i", a2, "-map",
+            "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "mpeg4", "-q:v", "1", "-c:a", "mp3",
+        ],
+        &media.join("old.avi"),
+    );
+    make(
+        &ff,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            src,
+            "-f",
+            "lavfi",
+            "-i",
+            a1,
+            "-i",
+            v,
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-map",
+            "2:s",
+            "-c:v",
+            "libvpx-vp9",
+            "-lossless",
+            "1",
+            "-c:a",
+            "libopus",
+            "-c:s",
+            "webvtt",
+        ],
+        &media.join("clip.webm"),
+    );
 
     let rt = runtime();
     let (engine, rec) = new_engine(&rt, &root, ff.clone());
@@ -133,16 +307,36 @@ fn videos_keep_audio_tracks_subtitles_attachments_and_chapters() {
     println!("{logs}");
     assert_eq!(engine.snapshot().failed_this_run, 0, "{logs}");
     let probe = |p: &Path| {
-        let out = Command::new(&ff).args(["-hide_banner", "-i"]).arg(p).output().unwrap();
+        let out = Command::new(&ff)
+            .args(["-hide_banner", "-i"])
+            .arg(p)
+            .output()
+            .unwrap();
         crate::video_spec::Streams::parse(&String::from_utf8_lossy(&out.stderr))
     };
     let show = probe(&media.join("show.mkv"));
-    assert_eq!((show.audio, show.subtitles.len(), show.attachments, show.chapters), (2, 1, 1, 2), "{show:?}\n{logs}");
+    assert_eq!(
+        (
+            show.audio,
+            show.subtitles.len(),
+            show.attachments,
+            show.chapters
+        ),
+        (2, 1, 1, 2),
+        "{show:?}\n{logs}"
+    );
     let old = probe(&media.join("old.mp4"));
     assert_eq!(old.audio, 2, "{old:?}\n{logs}");
-    assert!(!media.join("old.avi").exists() && !media.join("clip.webm").exists(), "{logs}");
+    assert!(
+        !media.join("old.avi").exists() && !media.join("clip.webm").exists(),
+        "{logs}"
+    );
     let clip = probe(&media.join("clip.mkv"));
-    assert_eq!((clip.audio, clip.subtitles.as_slice()), (1, ["webvtt".to_string()].as_slice()), "{clip:?}\n{logs}");
+    assert_eq!(
+        (clip.audio, clip.subtitles.as_slice()),
+        (1, ["webvtt".to_string()].as_slice()),
+        "{clip:?}\n{logs}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -161,15 +355,51 @@ fn unfinished_probes_never_decide() {
     let srt = root.join("s.srt");
     std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:02,000\nhello\n").unwrap();
     let two_tracks = |out: &Path| {
-        make(&ff, &["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=3", "-f", "lavfi", "-i", "sine=f=440:d=3",
-            "-f", "lavfi", "-i", "sine=f=880:d=3", "-i", srt.to_str().unwrap(),
-            "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s", "-c:v", "libx264", "-qp", "0", "-c:a", "aac", "-c:s", "srt"], out);
+        make(
+            &ff,
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=640x360:rate=30:duration=3",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=f=440:d=3",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=f=880:d=3",
+                "-i",
+                srt.to_str().unwrap(),
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
+                "-map",
+                "2:a",
+                "-map",
+                "3:s",
+                "-c:v",
+                "libx264",
+                "-qp",
+                "0",
+                "-c:a",
+                "aac",
+                "-c:s",
+                "srt",
+            ],
+            out,
+        );
     };
     // infail: its own probe fails; outfail: the probe of its new version fails.
     let (infail, outfail) = (media.join("infail.mkv"), media.join("outfail.mkv"));
     two_tracks(&infail);
     two_tracks(&outfail);
-    let sizes = [std::fs::metadata(&infail).unwrap().len(), std::fs::metadata(&outfail).unwrap().len()];
+    let sizes = [
+        std::fs::metadata(&infail).unwrap().len(),
+        std::fs::metadata(&outfail).unwrap().len(),
+    ];
     struct FailingProbeRunner {
         prefixes: Vec<&'static str>,
     }
@@ -179,8 +409,13 @@ fn unfinished_probes_never_decide() {
             engine: &'a Engine,
             path: &'a Path,
             cancel: &'a tokio_util::sync::CancellationToken,
-        ) -> crate::engine::ffmpeg::BoxFuture<'a, Result<crate::video_spec::Streams, crate::engine::ffmpeg::Unfinished>> {
-            let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+        ) -> crate::engine::ffmpeg::BoxFuture<
+            'a,
+            Result<crate::video_spec::Streams, crate::engine::ffmpeg::Unfinished>,
+        > {
+            let name = path
+                .file_name()
+                .map_or_default(|n| n.to_string_lossy().into_owned());
             if self.prefixes.iter().any(|p| name.starts_with(p)) {
                 return Box::pin(async { Err(crate::engine::ffmpeg::Unfinished) });
             }
@@ -191,7 +426,10 @@ fn unfinished_probes_never_decide() {
             engine: &'a Engine,
             path: &'a Path,
             cancel: &'a tokio_util::sync::CancellationToken,
-        ) -> crate::engine::ffmpeg::BoxFuture<'a, Result<Option<(u64, f64)>, crate::engine::ffmpeg::Unfinished>> {
+        ) -> crate::engine::ffmpeg::BoxFuture<
+            'a,
+            Result<Option<(u64, f64)>, crate::engine::ffmpeg::Unfinished>,
+        > {
             crate::engine::ffmpeg::FfmpegAdapter.video_timing(engine, path, cancel)
         }
         fn same_audio_track<'a>(
@@ -201,7 +439,8 @@ fn unfinished_probes_never_decide() {
             b: &'a Path,
             index: usize,
             cancel: &'a tokio_util::sync::CancellationToken,
-        ) -> crate::engine::ffmpeg::BoxFuture<'a, Result<bool, crate::engine::ffmpeg::Unfinished>> {
+        ) -> crate::engine::ffmpeg::BoxFuture<'a, Result<bool, crate::engine::ffmpeg::Unfinished>>
+        {
             crate::engine::ffmpeg::FfmpegAdapter.same_audio_track(engine, a, b, index, cancel)
         }
         fn encode<'a>(
@@ -214,7 +453,8 @@ fn unfinished_probes_never_decide() {
             plan: &'a crate::video_spec::EncodePlan,
             cancel: &'a tokio_util::sync::CancellationToken,
         ) -> crate::engine::ffmpeg::BoxFuture<'a, crate::engine::ffmpeg::Attempt> {
-            crate::engine::ffmpeg::FfmpegAdapter.encode(engine, worker_id, input, tmp, display, plan, cancel)
+            crate::engine::ffmpeg::FfmpegAdapter
+                .encode(engine, worker_id, input, tmp, display, plan, cancel)
         }
         fn measure_vmaf<'a>(
             &'a self,
@@ -225,7 +465,14 @@ fn unfinished_probes_never_decide() {
             threads: Option<usize>,
             cancel: &'a tokio_util::sync::CancellationToken,
         ) -> crate::engine::ffmpeg::BoxFuture<'a, crate::engine::ffmpeg::VmafOutcome> {
-            crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(engine, original, encoded, duration_sec, threads, cancel)
+            crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(
+                engine,
+                original,
+                encoded,
+                duration_sec,
+                threads,
+                cancel,
+            )
         }
     }
 
@@ -236,7 +483,9 @@ fn unfinished_probes_never_decide() {
         &root.join("appdata"),
         ff.clone(),
         rt.handle().clone(),
-        Arc::new(FailingProbeRunner { prefixes: vec!["infail.", "outfail.mediaopti."] }),
+        Arc::new(FailingProbeRunner {
+            prefixes: vec!["infail.", "outfail.mediaopti."],
+        }),
     );
     rt.block_on(async {
         engine.apply_options(opts("libx264", 2));
@@ -247,9 +496,19 @@ fn unfinished_probes_never_decide() {
     println!("{logs}");
     let s = engine.snapshot();
     assert_eq!((s.failed_this_run, s.compressed_this_run), (2, 0), "{logs}");
-    assert_eq!([std::fs::metadata(&infail).unwrap().len(), std::fs::metadata(&outfail).unwrap().len()], sizes, "originals untouched: {logs}");
-    let leftovers: Vec<_> = std::fs::read_dir(&media).unwrap().filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti.")).collect();
+    assert_eq!(
+        [
+            std::fs::metadata(&infail).unwrap().len(),
+            std::fs::metadata(&outfail).unwrap().len()
+        ],
+        sizes,
+        "originals untouched: {logs}"
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&media)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti."))
+        .collect();
     assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
     // Not remembered: a new run tries both again.
     let (engine2, _) = new_engine(&rt, &root, ff);
@@ -272,29 +531,81 @@ fn a_new_version_kept_after_a_failed_rename_survives() {
     std::fs::create_dir_all(&media).unwrap();
     // Unique names: the rename hook is shared by the tests running at once.
     let (gif, mp4) = (media.join("kepttemp.gif"), media.join("kepttemp.mp4"));
-    make(&ff, &["-f", "lavfi", "-i", "testsrc=s=320x240:r=10:d=3", "-vf", "split[a][b];[a]palettegen[p];[b][p]paletteuse"], &gif);
-    make(&ff, &["-i", gif.to_str().unwrap(), "-fps_mode", "passthrough", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p"], &mp4);
-    crate::system::RENAME_FAILS_ON.lock().unwrap().push("kepttemp.mp4".to_string());
+    make(
+        &ff,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=s=320x240:r=10:d=3",
+            "-vf",
+            "split[a][b];[a]palettegen[p];[b][p]paletteuse",
+        ],
+        &gif,
+    );
+    make(
+        &ff,
+        &[
+            "-i",
+            gif.to_str().unwrap(),
+            "-fps_mode",
+            "passthrough",
+            "-c:v",
+            "libx264",
+            "-qp",
+            "0",
+            "-pix_fmt",
+            "yuv444p",
+        ],
+        &mp4,
+    );
+    crate::system::RENAME_FAILS_ON
+        .lock()
+        .unwrap()
+        .push("kepttemp.mp4".to_string());
 
     let rt = runtime();
     let (engine, rec) = new_engine(&rt, &root, ff.clone());
-    let raw = || Options { originals: Originals::BackupFolder(None), ..opts("av1_nvenc", 1) };
+    let raw = || Options {
+        originals: Originals::BackupFolder(None),
+        ..opts("av1_nvenc", 1)
+    };
     rt.block_on(async {
         engine.apply_options(raw());
         engine.load_dir(media.clone()).await;
         engine.clone().run_batch(raw()).await;
     });
-    crate::system::RENAME_FAILS_ON.lock().unwrap().retain(|n| n != "kepttemp.mp4");
+    crate::system::RENAME_FAILS_ON
+        .lock()
+        .unwrap()
+        .retain(|n| n != "kepttemp.mp4");
     let logs = rec.logs.lock().unwrap().join("\n");
     println!("{logs}");
     assert_eq!(engine.snapshot().failed_this_run, 1, "{logs}");
-    assert!(root.join("media (originals)").join("kepttemp.mp4").exists(), "the bigger copy was set aside: {logs}");
-    assert!(gif.exists(), "the GIF stays until its video has the name: {logs}");
-    let kept: Vec<_> = std::fs::read_dir(&media).unwrap().filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti.")).collect();
+    assert!(
+        root.join("media (originals)").join("kepttemp.mp4").exists(),
+        "the bigger copy was set aside: {logs}"
+    );
+    assert!(
+        gif.exists(),
+        "the GIF stays until its video has the name: {logs}"
+    );
+    let kept: Vec<_> = std::fs::read_dir(&media)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti."))
+        .collect();
     assert_eq!(kept.len(), 1, "the new version is kept as its temp: {logs}");
-    assert!(logs.contains("Skipped kepttemp.mp4: it is no longer there"), "{logs}");
-    assert_eq!(engine.snapshot().pending_files, 0, "{:?}", engine.queue_preview(5));
+    assert!(
+        logs.contains("Skipped kepttemp.mp4: it is no longer there"),
+        "{logs}"
+    );
+    assert_eq!(
+        engine.snapshot().pending_files,
+        0,
+        "{:?}",
+        engine.queue_preview(5)
+    );
 
     // The next scan gives it the name.
     let (engine2, rec2) = new_engine(&rt, &root, ff);
@@ -317,8 +628,28 @@ fn a_second_video_track_is_never_dropped() {
     let media = root.join("media");
     std::fs::create_dir_all(&media).unwrap();
     let file = media.join("dashcam.mkv");
-    make(&ff, &["-f", "lavfi", "-i", "testsrc2=s=640x360:d=2", "-f", "lavfi", "-i", "testsrc=s=320x240:d=2",
-        "-map", "0", "-map", "1", "-c:v", "libx264", "-qp", "0"], &file);
+    make(
+        &ff,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=640x360:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=s=320x240:d=2",
+            "-map",
+            "0",
+            "-map",
+            "1",
+            "-c:v",
+            "libx264",
+            "-qp",
+            "0",
+        ],
+        &file,
+    );
     let before = std::fs::read(&file).unwrap();
     let rt = runtime();
     let (engine, rec) = new_engine(&rt, &root, ff);
@@ -329,8 +660,14 @@ fn a_second_video_track_is_never_dropped() {
     });
     let logs = rec.logs.lock().unwrap().join("\n");
     println!("{logs}");
-    assert!(logs.contains("Kept dashcam.mkv: it holds more than one video track"), "{logs}");
-    assert!(!logs.contains("Processing: dashcam.mkv"), "never encoded: {logs}");
+    assert!(
+        logs.contains("Kept dashcam.mkv: it holds more than one video track"),
+        "{logs}"
+    );
+    assert!(
+        !logs.contains("Processing: dashcam.mkv"),
+        "never encoded: {logs}"
+    );
     assert_eq!(std::fs::read(&file).unwrap(), before);
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -347,8 +684,28 @@ fn a_camera_timecode_survives_as_an_mkv_tag() {
     let root = test_dir("timecode-mkv");
     let media = root.join("media");
     std::fs::create_dir_all(&media).unwrap();
-    make(&ff, &["-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=2,noise=alls=30:allf=t", "-f", "lavfi", "-i", "sine=d=2",
-        "-c:v", "libx264", "-qp", "0", "-c:a", "pcm_s16le", "-timecode", "01:00:00:00"], &media.join("C0001.MOV"));
+    make(
+        &ff,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=25:duration=2,noise=alls=30:allf=t",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=2",
+            "-c:v",
+            "libx264",
+            "-qp",
+            "0",
+            "-c:a",
+            "pcm_s16le",
+            "-timecode",
+            "01:00:00:00",
+        ],
+        &media.join("C0001.MOV"),
+    );
     let rt = runtime();
     let (engine, rec) = new_engine(&rt, &root, ff.clone());
     rt.block_on(async {
@@ -362,7 +719,11 @@ fn a_camera_timecode_survives_as_an_mkv_tag() {
     assert_eq!(engine.snapshot().failed_this_run, 0, "{logs}");
     let out = media.join("C0001.mkv");
     assert!(out.exists(), "{logs}");
-    let listing = Command::new(&ff).args(["-hide_banner", "-i"]).arg(&out).output().unwrap();
+    let listing = Command::new(&ff)
+        .args(["-hide_banner", "-i"])
+        .arg(&out)
+        .output()
+        .unwrap();
     let after = crate::video_spec::Streams::parse(&String::from_utf8_lossy(&listing.stderr));
     assert_eq!(after.timecode.as_deref(), Some("01:00:00:00"));
     let _ = std::fs::remove_dir_all(&root);
@@ -380,14 +741,78 @@ fn videos_keep_their_tags() {
     let media = root.join("media");
     std::fs::create_dir_all(&media).unwrap();
     let src = "testsrc2=size=640x360:rate=30:duration=2,noise=alls=30:allf=t";
-    let tags = ["-metadata", "creation_time=2024-05-01T10:20:30Z", "-metadata", "com.apple.quicktime.location.ISO6709=+12.3456-045.6789+010.000/",
-        "-metadata", "com.apple.quicktime.make=Apple", "-metadata", "com.apple.quicktime.model=iPhone 13", "-metadata", "title=Viagem"];
-    make(&ff, &[&["-f", "lavfi", "-i", src, "-f", "lavfi", "-i", "sine=d=2", "-c:v", "libx264", "-qp", "0", "-c:a", "aac", "-movflags", "use_metadata_tags"][..], &tags].concat(), &media.join("IMG_0001.MOV"));
+    let tags = [
+        "-metadata",
+        "creation_time=2024-05-01T10:20:30Z",
+        "-metadata",
+        "com.apple.quicktime.location.ISO6709=+12.3456-045.6789+010.000/",
+        "-metadata",
+        "com.apple.quicktime.make=Apple",
+        "-metadata",
+        "com.apple.quicktime.model=iPhone 13",
+        "-metadata",
+        "title=Viagem",
+    ];
+    make(
+        &ff,
+        &[
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                src,
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=d=2",
+                "-c:v",
+                "libx264",
+                "-qp",
+                "0",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "use_metadata_tags",
+            ][..],
+            &tags,
+        ]
+        .concat(),
+        &media.join("IMG_0001.MOV"),
+    );
     // PCM makes the output MKV (with FLAC).
-    make(&ff, &[&["-f", "lavfi", "-i", src, "-f", "lavfi", "-i", "sine=d=2", "-c:v", "libx264", "-qp", "0", "-c:a", "pcm_s16le", "-movflags", "use_metadata_tags"][..], &tags].concat(), &media.join("IMG_0002.MOV"));
+    make(
+        &ff,
+        &[
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                src,
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=d=2",
+                "-c:v",
+                "libx264",
+                "-qp",
+                "0",
+                "-c:a",
+                "pcm_s16le",
+                "-movflags",
+                "use_metadata_tags",
+            ][..],
+            &tags,
+        ]
+        .concat(),
+        &media.join("IMG_0002.MOV"),
+    );
 
     let probe = |p: &Path| {
-        let out = Command::new(&ff).args(["-hide_banner", "-i"]).arg(p).output().unwrap();
+        let out = Command::new(&ff)
+            .args(["-hide_banner", "-i"])
+            .arg(p)
+            .output()
+            .unwrap();
         crate::video_spec::Streams::parse(&String::from_utf8_lossy(&out.stderr))
     };
     let before = probe(&media.join("IMG_0001.MOV"));
@@ -405,9 +830,19 @@ fn videos_keep_their_tags() {
     for out in ["IMG_0001.mp4", "IMG_0002.mkv"] {
         let after = probe(&media.join(out));
         for (k, v) in before.tags.iter().filter(|(k, _)| k != "creation_time") {
-            assert!(after.tags.iter().any(|(ak, av)| ak == k && av == v), "{out}: {k} lost: {:?}\n{logs}", after.tags);
+            assert!(
+                after.tags.iter().any(|(ak, av)| ak == k && av == v),
+                "{out}: {k} lost: {:?}\n{logs}",
+                after.tags
+            );
         }
-        assert!(after.creation_time().is_some_and(|t| t.starts_with("2024-05-01T10:20:30")), "{out}: {:?}", after.tags);
+        assert!(
+            after
+                .creation_time()
+                .is_some_and(|t| t.starts_with("2024-05-01T10:20:30")),
+            "{out}: {:?}",
+            after.tags
+        );
     }
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -425,8 +860,48 @@ fn audio_is_kept_or_made_flac_and_hdr10_is_kept() {
     let media = root.join("media");
     std::fs::create_dir_all(&media).unwrap();
     let src = "testsrc2=size=640x360:rate=30:duration=3,noise=alls=30:allf=t";
-    make(&ff, &["-f", "lavfi", "-i", src, "-f", "lavfi", "-i", "sine=f=440:d=3", "-c:v", "libx264", "-qp", "0", "-c:a", "pcm_s16le"], &media.join("camera.mov"));
-    make(&ff, &["-f", "lavfi", "-i", src, "-f", "lavfi", "-i", "sine=f=440:d=3", "-c:v", "mpeg4", "-q:v", "1", "-af", "aformat=channel_layouts=5.1", "-c:a", "ac3"], &media.join("film.avi"));
+    make(
+        &ff,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            src,
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=440:d=3",
+            "-c:v",
+            "libx264",
+            "-qp",
+            "0",
+            "-c:a",
+            "pcm_s16le",
+        ],
+        &media.join("camera.mov"),
+    );
+    make(
+        &ff,
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            src,
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=440:d=3",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "1",
+            "-af",
+            "aformat=channel_layouts=5.1",
+            "-c:a",
+            "ac3",
+        ],
+        &media.join("film.avi"),
+    );
     make(&ff, &["-f", "lavfi", "-i", src, "-vf", "format=yuv420p10le", "-c:v", "libx265", "-x265-params",
         "log-level=0:lossless=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400:hdr10=1"],
         &media.join("hdr10.mkv"));
@@ -443,13 +918,21 @@ fn audio_is_kept_or_made_flac_and_hdr10_is_kept() {
     assert_eq!(engine.snapshot().failed_this_run, 0, "{logs}");
     assert_eq!(engine.snapshot().compressed_this_run, 3, "{logs}");
     let probe = |p: &Path| {
-        let out = Command::new(&ff).args(["-hide_banner", "-i"]).arg(p).output().unwrap();
+        let out = Command::new(&ff)
+            .args(["-hide_banner", "-i"])
+            .arg(p)
+            .output()
+            .unwrap();
         crate::video_spec::Streams::parse(&String::from_utf8_lossy(&out.stderr))
     };
     let camera = probe(&media.join("camera.mkv"));
     assert_eq!(camera.audio_codecs, ["flac"], "{camera:?}\n{logs}");
     let film = probe(&media.join("film.mp4"));
-    assert_eq!((film.audio_codecs.as_slice(), film.audio_channels.as_slice()), (["ac3".to_string()].as_slice(), [6].as_slice()), "{film:?}\n{logs}");
+    assert_eq!(
+        (film.audio_codecs.as_slice(), film.audio_channels.as_slice()),
+        (["ac3".to_string()].as_slice(), [6].as_slice()),
+        "{film:?}\n{logs}"
+    );
     let hdr = probe(&media.join("hdr10.mkv"));
     assert!(hdr.hdr, "{hdr:?}\n{logs}");
     let _ = std::fs::remove_dir_all(&root);
@@ -461,7 +944,10 @@ fn compressed_h264(ffmpeg: &Path, noise: u32, crf: u32, out: &Path) {
     let crf = crf.to_string();
     make(
         ffmpeg,
-        &["-f", "lavfi", "-i", &src, "-c:v", "libx264", "-preset", "slow", "-crf", &crf, "-pix_fmt", "yuv420p"],
+        &[
+            "-f", "lavfi", "-i", &src, "-c:v", "libx264", "-preset", "slow", "-crf", &crf,
+            "-pix_fmt", "yuv420p",
+        ],
         out,
     );
 }
@@ -485,7 +971,11 @@ fn pause_during_quality_retry_resumes_from_the_last_step() {
         let file = dir.join("light.mp4");
         std::fs::copy(&src, &file).unwrap();
         let (engine, rec) = new_engine(&rt, &root.join(format!("{name}-data")), ff.clone());
-        let raw = || Options { crf: 20, vmaf_floor: Some(93.0), ..opts("av1_nvenc", 1) };
+        let raw = || Options {
+            crf: 20,
+            vmaf_floor: Some(93.0),
+            ..opts("av1_nvenc", 1)
+        };
         rt.block_on(async {
             engine.apply_options(raw());
             engine.load_dir(dir.clone()).await;
@@ -494,7 +984,11 @@ fn pause_during_quality_retry_resumes_from_the_last_step() {
                 // Wait for the first quality measurement (the +4 step is encoded by then).
                 loop {
                     let s = engine.snapshot();
-                    if s.telemetry.workers.iter().any(|w| w.step.starts_with("measuring quality")) {
+                    if s.telemetry
+                        .workers
+                        .iter()
+                        .any(|w| w.step.starts_with("measuring quality"))
+                    {
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(10)).await;
@@ -503,11 +997,18 @@ fn pause_during_quality_retry_resumes_from_the_last_step() {
                 while !engine.snapshot().telemetry.workers.is_empty() {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
-                let parked: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|e| e.file_name()).collect();
+                let parked: Vec<_> = std::fs::read_dir(&dir)
+                    .unwrap()
+                    .filter_map(Result::ok)
+                    .map(|e| e.file_name())
+                    .collect();
                 println!("while paused: {parked:?}");
                 engine.set_paused(false);
             }
-            tokio::time::timeout(Duration::from_secs(300), runner).await.expect("did not finish").unwrap();
+            tokio::time::timeout(Duration::from_secs(300), runner)
+                .await
+                .expect("did not finish")
+                .unwrap();
         });
         let logs = rec.logs.lock().unwrap().join("\n");
         (std::fs::read(&file).unwrap(), logs)
@@ -515,15 +1016,33 @@ fn pause_during_quality_retry_resumes_from_the_last_step() {
     let (plain, plain_logs) = run("plain", false);
     let (paused, logs) = run("paused", true);
     println!("{logs}");
-    assert!(plain_logs.contains("Quality retry for light.mp4"), "{plain_logs}");
-    assert!(logs.contains("continues from its last finished step"), "{logs}");
-    assert!(logs.contains("the preset encode was done before the pause"), "{logs}");
-    assert!(logs.contains("was done before the pause; measuring it"), "{logs}");
+    assert!(
+        plain_logs.contains("Quality retry for light.mp4"),
+        "{plain_logs}"
+    );
+    assert!(
+        logs.contains("continues from its last finished step"),
+        "{logs}"
+    );
+    assert!(
+        logs.contains("the preset encode was done before the pause"),
+        "{logs}"
+    );
+    assert!(
+        logs.contains("was done before the pause; measuring it"),
+        "{logs}"
+    );
     // The measurement Pause ended was waited for: its encode could be parked and removed.
     assert!(!logs.contains("Could not remove temporary file"), "{logs}");
-    assert!(plain == paused, "the paused run's result differs from the plain run's");
-    let leftovers: Vec<_> = walkdir::WalkDir::new(&root).into_iter().filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti.")).collect();
+    assert!(
+        plain == paused,
+        "the paused run's result differs from the plain run's"
+    );
+    let leftovers: Vec<_> = walkdir::WalkDir::new(&root)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti."))
+        .collect();
     assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -544,12 +1063,19 @@ fn quality_retry_accepts_only_above_the_vmaf_floor() {
     // Heavy noise: only CQ 44 gets smaller, at VMAF ~92 -> rejected, original kept.
     let b = bad.join("noisy.mp4");
     compressed_h264(&ff, 12, 30, &b);
-    let (g_before, b_before) = (std::fs::metadata(&g).unwrap().len(), std::fs::metadata(&b).unwrap().len());
+    let (g_before, b_before) = (
+        std::fs::metadata(&g).unwrap().len(),
+        std::fs::metadata(&b).unwrap().len(),
+    );
 
     let rt = runtime();
     let run = |dir: &Path, crf: u32| {
         let (engine, rec) = new_engine(&rt, &root.join(dir.file_name().unwrap()), ff.clone());
-        let raw = || Options { crf, vmaf_floor: Some(93.0), ..opts("av1_nvenc", 1) };
+        let raw = || Options {
+            crf,
+            vmaf_floor: Some(93.0),
+            ..opts("av1_nvenc", 1)
+        };
         rt.block_on(async {
             engine.apply_options(raw());
             engine.load_dir(dir.to_path_buf()).await;
@@ -569,9 +1095,16 @@ fn quality_retry_accepts_only_above_the_vmaf_floor() {
     let (s, logs) = run(&bad, 23);
     assert_eq!(s.compressed_this_run, 0, "{logs}");
     assert!(logs.contains("is below 93"), "{logs}");
-    assert_eq!(std::fs::metadata(&b).unwrap().len(), b_before, "original changed");
-    let leftovers: Vec<_> = walkdir::WalkDir::new(&root).into_iter().filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti.")).collect();
+    assert_eq!(
+        std::fs::metadata(&b).unwrap().len(),
+        b_before,
+        "original changed"
+    );
+    let leftovers: Vec<_> = walkdir::WalkDir::new(&root)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti."))
+        .collect();
     assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -595,12 +1128,43 @@ fn vmaf_pairs_the_same_frames_when_timestamps_are_offset() {
         let src = root.join(format!("src{seconds}.avi"));
         let out = root.join(format!("out{seconds}.mp4"));
         let lavfi = format!("testsrc2=size=320x240:rate=30000/1001:duration={seconds}");
-        make(&ff, &["-f", "lavfi", "-i", &lavfi, "-c:v", "mpeg4", "-bf", "2", "-q:v", "3"], &src);
-        make(&ff, &["-i", src.to_str().unwrap(), "-c:v", "libx264", "-crf", "12", "-fps_mode", "cfr"], &out);
+        make(
+            &ff,
+            &[
+                "-f", "lavfi", "-i", &lavfi, "-c:v", "mpeg4", "-bf", "2", "-q:v", "3",
+            ],
+            &src,
+        );
+        make(
+            &ff,
+            &[
+                "-i",
+                src.to_str().unwrap(),
+                "-c:v",
+                "libx264",
+                "-crf",
+                "12",
+                "-fps_mode",
+                "cfr",
+            ],
+            &out,
+        );
         let cancel = tokio_util::sync::CancellationToken::new();
-        let measured = rt.block_on(crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(&engine, &src, &out, f64::from(seconds), Some(4), &cancel));
-        let Ok(Ok((mean, worst))) = measured else { panic!("{seconds} s: not measured") };
-        assert!(mean > 95.0 && worst > 90.0, "{seconds} s: a near-lossless encode scored {mean:.1} (worst {worst:.1})");
+        let measured = rt.block_on(crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(
+            &engine,
+            &src,
+            &out,
+            f64::from(seconds),
+            Some(4),
+            &cancel,
+        ));
+        let Ok(Ok((mean, worst))) = measured else {
+            panic!("{seconds} s: not measured")
+        };
+        assert!(
+            mean > 95.0 && worst > 90.0,
+            "{seconds} s: a near-lossless encode scored {mean:.1} (worst {worst:.1})"
+        );
     }
     let _ = std::fs::remove_dir_all(&root);
 }

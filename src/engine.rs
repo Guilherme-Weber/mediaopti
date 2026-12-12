@@ -230,7 +230,14 @@ impl Engine {
         ffmpeg_path: PathBuf,
         rt: tokio::runtime::Handle,
     ) -> Arc<Self> {
-        Self::new_with_runners(ui, data_dir, ffmpeg_path, rt, Arc::new(ffmpeg::FfmpegAdapter), Arc::new(images::RealCpuRunner))
+        Self::new_with_runners(
+            ui,
+            data_dir,
+            ffmpeg_path,
+            rt,
+            Arc::new(ffmpeg::FfmpegAdapter),
+            Arc::new(images::RealCpuRunner),
+        )
     }
 
     #[cfg(test)]
@@ -241,7 +248,14 @@ impl Engine {
         rt: tokio::runtime::Handle,
         video_runner: Arc<dyn ffmpeg::VideoRunner>,
     ) -> Arc<Self> {
-        Self::new_with_runners(ui, data_dir, ffmpeg_path, rt, video_runner, Arc::new(images::RealCpuRunner))
+        Self::new_with_runners(
+            ui,
+            data_dir,
+            ffmpeg_path,
+            rt,
+            video_runner,
+            Arc::new(images::RealCpuRunner),
+        )
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -258,7 +272,9 @@ impl Engine {
         let (journal, placeholders) = replace::CommitJournal::open(data_dir);
         let image_tools = crate::tools::Tools::discover(ffmpeg_path.clone(), data_dir);
         if placeholders > 0 {
-            ui.log(format!("Removed {placeholders} empty name placeholder(s) left by an interrupted run"));
+            ui.log(format!(
+                "Removed {placeholders} empty name placeholder(s) left by an interrupted run"
+            ));
         }
         Arc::new(Self {
             ui,
@@ -313,7 +329,9 @@ impl Engine {
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Runs blocking disk work off the async worker threads. A panic in `f` goes on in the
@@ -339,10 +357,11 @@ impl Engine {
     /// Broadcasts state to the UI; non-forced updates are throttled to one per 250 ms.
     pub fn send_state(self: &Arc<Self>, force: bool) {
         {
-            let mut emit = self.emit.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let recent = emit
-                .last_sent
-                .is_some_and(|t| t.elapsed() < STATE_THROTTLE);
+            let mut emit = self
+                .emit
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let recent = emit.last_sent.is_some_and(|t| t.elapsed() < STATE_THROTTLE);
             if !force && recent {
                 if !emit.pending {
                     emit.pending = true;
@@ -366,7 +385,10 @@ impl Engine {
 
     /// The external tools in use.
     pub(crate) fn tools(&self) -> crate::tools::Tools {
-        self.image_tools.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        self.image_tools
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Downloads pingo and beeim if they are missing (they may not be bundled), then looks
@@ -375,7 +397,10 @@ impl Engine {
         let lines = crate::tools::download_missing(&self.tools(), &self.data_dir);
         if !lines.is_empty() {
             let found = crate::tools::Tools::discover(self.ffmpeg_path.clone(), &self.data_dir);
-            *self.image_tools.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = found;
+            *self
+                .image_tools
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = found;
         }
         lines
     }
@@ -383,7 +408,10 @@ impl Engine {
     /// Looks for the tools again (after new versions were put in place).
     pub fn reload_tools(&self) {
         let found = crate::tools::Tools::discover(self.ffmpeg_path.clone(), &self.data_dir);
-        *self.image_tools.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = found;
+        *self
+            .image_tools
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = found;
     }
 
     /// Runs an action of the window's off its thread: it may wait for the engine's lock while
@@ -437,8 +465,12 @@ impl Inner {
 
     /// Root of the backup folder for replaced originals, if that option is chosen.
     pub(super) fn backup_root(&self) -> Option<PathBuf> {
-        let Originals::BackupFolder(chosen) = &self.options.originals else { return None };
-        chosen.clone().or_else(|| self.queue.dir().map(default_backup_root))
+        let Originals::BackupFolder(chosen) = &self.options.originals else {
+            return None;
+        };
+        chosen
+            .clone()
+            .or_else(|| self.queue.dir().map(default_backup_root))
     }
 
     /// What happens to `original` when it is replaced. Backups mirror the scanned folder's
@@ -448,12 +480,17 @@ impl Inner {
             Originals::Delete => system::Disposal::Delete,
             Originals::RecycleBin => system::Disposal::RecycleBin,
             Originals::BackupFolder(_) => {
-                let root = self.backup_root().unwrap_or_else(|| default_backup_root(original));
+                let root = self
+                    .backup_root()
+                    .unwrap_or_else(|| default_backup_root(original));
                 let rel = self
                     .queue
                     .dir()
                     .and_then(|d| original.strip_prefix(d).ok())
-                    .map_or_else(|| PathBuf::from(original.file_name().unwrap_or_default()), Path::to_path_buf);
+                    .map_or_else(
+                        || PathBuf::from(original.file_name().unwrap_or_default()),
+                        Path::to_path_buf,
+                    );
                 system::Disposal::MoveTo(root.join(rel))
             }
         }
@@ -513,7 +550,11 @@ impl Inner {
         let videos_running = self.workers.len();
         let cpu_active = self.queue.cpu_active();
         let type_progress = [
-            (r.completed.saturating_sub(r.images_done), r.total.saturating_sub(r.images_total), videos_running),
+            (
+                r.completed.saturating_sub(r.images_done),
+                r.total.saturating_sub(r.images_total),
+                videos_running,
+            ),
             (r.stage_done[0], r.stage_total[0], cpu_active[0]),
             (r.stage_done[1], r.stage_total[1], cpu_active[1]),
             (r.stage_done[2], r.stage_total[2], cpu_active[2]),

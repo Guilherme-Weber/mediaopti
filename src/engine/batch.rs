@@ -28,7 +28,9 @@ fn mode_label(mode: ImageMode, target: u32) -> String {
     match mode {
         ImageMode::Off => "off".into(),
         ImageMode::Lossless => "lossless".into(),
-        ImageMode::Lossy if target >= crate::image::DEFAULT_TARGET => format!("visually lossless (SSIMULACRA2 >= {target})"),
+        ImageMode::Lossy if target >= crate::image::DEFAULT_TARGET => {
+            format!("visually lossless (SSIMULACRA2 >= {target})")
+        }
         ImageMode::Lossy => format!("lossy (SSIMULACRA2 >= {target})"),
     }
 }
@@ -50,7 +52,10 @@ impl Engine {
     /// without holding the engine lock during disk I/O.
     async fn ensure_gifs_checked(&self, opts: &Options) -> Option<HashSet<PathBuf>> {
         let gifs = unchecked_gifs_if_needed(&self.lock(), opts)?;
-        Some(self.blocking(move || scan::find_static_gifs(&gifs, None)).await)
+        Some(
+            self.blocking(move || scan::find_static_gifs(&gifs, None))
+                .await,
+        )
     }
 
     /// [`Self::apply_options`] off the calling thread (the window's): with a million files,
@@ -58,7 +63,8 @@ impl Engine {
     pub fn apply_options_in_background(self: &Arc<Self>, opts: Options) {
         let generation = self.options_generation.fetch_add(1, Ordering::SeqCst) + 1;
         let engine = Arc::clone(self);
-        self.rt.spawn_blocking(move || engine.apply_options_of(opts, Some(generation)));
+        self.rt
+            .spawn_blocking(move || engine.apply_options_of(opts, Some(generation)));
     }
 
     /// Applies settings outside a run, so the queue shown before Start already reflects
@@ -83,7 +89,9 @@ impl Engine {
         let checked_gifs = need_gifs.map(|gifs| scan::find_static_gifs(&gifs, None));
         {
             let mut inner = self.lock();
-            if generation.is_some_and(|g| self.options_generation.load(Ordering::SeqCst) != g) || inner.working {
+            if generation.is_some_and(|g| self.options_generation.load(Ordering::SeqCst) != g)
+                || inner.working
+            {
                 return;
             }
             finish_options_with_gifs(&mut inner, opts, checked_gifs);
@@ -214,7 +222,9 @@ impl Engine {
                 run.completed, run.total
             ));
         } else if status == Status::Error {
-            self.log(format!("Stopped after an ffmpeg startup error; saved {saved} MB"));
+            self.log(format!(
+                "Stopped after an ffmpeg startup error; saved {saved} MB"
+            ));
         } else {
             self.log(format!(
                 "Done. Made smaller {}, kept as they were {}, skipped for now {}, failed {}. Saved {saved} MB total",
@@ -255,7 +265,12 @@ impl Engine {
             } else if inner.status != Status::Error {
                 inner.status = Status::Done;
             }
-            (was_stopped, inner.status, inner.run, round1(inner.space_saved_mb))
+            (
+                was_stopped,
+                inner.status,
+                inner.run,
+                round1(inner.space_saved_mb),
+            )
         }
     }
 
@@ -270,7 +285,11 @@ impl Engine {
             let id = (1..).find(|i| !inner.video_ids.contains(i)).unwrap_or(1);
             inner.video_ids.insert(id);
             let (engine, fatal) = (Arc::clone(self), Arc::clone(&inner.fatal));
-            inner.handles.push((format!("Worker {id}"), self.rt.spawn(async move { engine.run_worker(id, fatal).await })));
+            inner.handles.push((
+                format!("Worker {id}"),
+                self.rt
+                    .spawn(async move { engine.run_worker(id, fatal).await }),
+            ));
         }
         if videos > 0 && !inner.gpu_polling {
             inner.gpu_polling = true;
@@ -284,7 +303,11 @@ impl Engine {
         } else {
             {
                 let slots = cpu_slot_count();
-                let c = Arc::new(images::CpuCtx::new(self.image_ctx(&inner.options, slots, inner.cancel.clone()), &inner.options, slots));
+                let c = Arc::new(images::CpuCtx::new(
+                    self.image_ctx(&inner.options, slots, inner.cancel.clone()),
+                    &inner.options,
+                    slots,
+                ));
                 inner.cpu = Some(Arc::clone(&c));
                 c
             }
@@ -295,7 +318,11 @@ impl Engine {
             let id = (1..).find(|i| !inner.cpu_ids.contains(i)).unwrap_or(1);
             inner.cpu_ids.insert(id);
             let (engine, cpu) = (Arc::clone(self), Arc::clone(&cpu));
-            inner.handles.push((format!("Image worker {id}"), self.rt.spawn(async move { engine.run_image_worker(id, cpu).await })));
+            inner.handles.push((
+                format!("Image worker {id}"),
+                self.rt
+                    .spawn(async move { engine.run_image_worker(id, cpu).await }),
+            ));
         }
     }
 
@@ -410,7 +437,10 @@ impl Engine {
     /// stopping, or an original is being replaced.
     pub fn busy(&self) -> bool {
         let inner = self.lock();
-        inner.working || inner.running_processes > 0 || inner.queue.active_cpu_total() > 0 || self.journal.in_flight_replacements() > 0
+        inner.working
+            || inner.running_processes > 0
+            || inner.queue.active_cpu_total() > 0
+            || self.journal.in_flight_replacements() > 0
     }
 
     pub fn shutdown(&self) {
@@ -442,7 +472,10 @@ impl Engine {
 
     /// Reads NVENC load and VRAM from one long-running `nvidia-smi -lms` process
     /// (spawning nvidia-smi for every sample cost ~50 ms of CPU each time).
-    #[expect(clippy::disallowed_methods, reason = "the long-running nvidia-smi monitor, killed when polling stops; not an encoder")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the long-running nvidia-smi monitor, killed when polling stops; not an encoder"
+    )]
     pub(super) fn start_gpu_polling_with(self: &Arc<Self>, cancel: CancellationToken) {
         let engine = Arc::clone(self);
         self.rt.spawn(async move {
@@ -499,7 +532,9 @@ impl Engine {
         let started = match inner.worker_files.get(&worker_id) {
             Some((file, t)) if file == display => *t,
             _ => {
-                inner.worker_files.insert(worker_id, (display.to_string(), Instant::now()));
+                inner
+                    .worker_files
+                    .insert(worker_id, (display.to_string(), Instant::now()));
                 Instant::now()
             }
         };
@@ -511,7 +546,10 @@ impl Engine {
 
     /// The worker's step now ("encoding" if it has none).
     pub(super) fn worker_step(&self, worker_id: u32) -> String {
-        self.lock().workers.get(&worker_id).map_or_else(|| "encoding".to_string(), |w| w.step.clone())
+        self.lock()
+            .workers
+            .get(&worker_id)
+            .map_or_else(|| "encoding".to_string(), |w| w.step.clone())
     }
 
     pub(super) fn release_tracking(&self, worker_id: u32, input: &Path) {
@@ -523,9 +561,9 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use super::super::Ui;
     use super::super::StateDto;
+    use super::super::Ui;
+    use super::*;
     use std::path::PathBuf;
 
     /// Two settings changes sent in a row both wait for the engine (a long queue rebuild
@@ -539,8 +577,16 @@ mod tests {
         }
         let rt = tokio::runtime::Runtime::new().unwrap();
         let data = std::env::temp_dir().join(format!("mo-settings-order-{}", std::process::id()));
-        let engine = Engine::new(Box::new(Quiet), &data, PathBuf::from("ffmpeg.exe"), rt.handle().clone());
-        let jobs = |n: u32| Options { concurrency: n, ..Options::default() };
+        let engine = Engine::new(
+            Box::new(Quiet),
+            &data,
+            PathBuf::from("ffmpeg.exe"),
+            rt.handle().clone(),
+        );
+        let jobs = |n: u32| Options {
+            concurrency: n,
+            ..Options::default()
+        };
         // Sent: 1 then 3. Applied: 3 first, then the older 1.
         engine.options_generation.store(2, Ordering::SeqCst);
         engine.apply_options_of(jobs(3), Some(2));

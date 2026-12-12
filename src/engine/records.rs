@@ -22,7 +22,10 @@ pub(super) fn hash_files_parallel(files: &[PathBuf]) -> Vec<(PathBuf, Option<Con
                 })
             })
             .collect();
-        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect()
     })
 }
 
@@ -47,7 +50,10 @@ impl Engine {
     /// take it; the disk writes happen outside (after a clear, a library's whole history is
     /// rewritten). `SAVING` keeps saves in the order they were taken.
     pub fn flush_history(&self) {
-        let _in_order = self.history_save_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _in_order = self
+            .history_save_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let job = {
             let mut inner = self.lock();
             inner.history_save_pending = false;
@@ -55,7 +61,9 @@ impl Engine {
         };
         if let Some(job) = job {
             if let Err(err) = job.write() {
-                self.log(format!("Could not save the processed history (tried again at the next save): {err}"));
+                self.log(format!(
+                    "Could not save the processed history (tried again at the next save): {err}"
+                ));
                 self.lock().history.give_back(job);
             }
         }
@@ -80,7 +88,11 @@ impl Engine {
     /// Records `file`'s content in the history on the disk now (before it replaces an
     /// original: see `replace_original`). Returns `(hash, size)` so callers don't hash the
     /// same file a second time after replacing.
-    pub(super) fn note_content_now(&self, file: &Path, done: history::Pass) -> std::io::Result<(ContentHash, u64)> {
+    pub(super) fn note_content_now(
+        &self,
+        file: &Path,
+        done: history::Pass,
+    ) -> std::io::Result<(ContentHash, u64)> {
         let size = std::fs::metadata(file)?.len();
         let hash = history::hash_file(file)?;
         let line = self.lock().history.add_content_now(hash, size, done);
@@ -100,7 +112,9 @@ impl Engine {
             })
             .await;
         if let Ok((hash, size)) = hashed {
-            self.lock().history.add_content(hash, size, history::Pass::Video);
+            self.lock()
+                .history
+                .add_content(hash, size, history::Pass::Video);
             self.schedule_history_save();
         }
     }
@@ -108,7 +122,11 @@ impl Engine {
     /// Finds files that are new to the location history but whose content was processed
     /// before (moved, renamed or copied), and adds them to the location history.
     /// Only files whose size matches a remembered size are hashed.
-    pub(super) async fn recognise_by_content(self: &Arc<Self>, files: &[PathBuf], sizes: &[u64]) -> usize {
+    pub(super) async fn recognise_by_content(
+        self: &Arc<Self>,
+        files: &[PathBuf],
+        sizes: &[u64],
+    ) -> usize {
         let (candidates, wants): (Vec<PathBuf>, Vec<history::Pass>) = {
             let inner = self.lock();
             files
@@ -119,7 +137,9 @@ impl Engine {
                     let want = match inner.want(f, *s) {
                         // A big GIF known here as a video lacks only its GIF pass (`place` sends
                         // it to the optimizer): that is what its content may already have.
-                        history::Pass::Video if args::is_gif(f) && inner.history.contains(f) => inner.image_pass_for(f),
+                        history::Pass::Video if args::is_gif(f) && inner.history.contains(f) => {
+                            inner.image_pass_for(f)
+                        }
                         w => w,
                     };
                     (f, *s, want)
@@ -135,14 +155,20 @@ impl Engine {
         if candidates.is_empty() {
             return 0;
         }
-        self.log(format!("Checking {} files by content (same size as a processed one)", candidates.len()));
-        let hashed = self.blocking(move || hash_files_parallel(&candidates)).await;
+        self.log(format!(
+            "Checking {} files by content (same size as a processed one)",
+            candidates.len()
+        ));
+        let hashed = self
+            .blocking(move || hash_files_parallel(&candidates))
+            .await;
         let hits = {
             let mut inner = self.lock();
             let mut hits = 0;
             for ((file, hash), want) in hashed.into_iter().zip(wants) {
                 let Some(h) = hash else { continue };
-                let gif_image = (want == history::Pass::Video && args::is_gif(&file)).then(|| inner.image_pass_for(&file));
+                let gif_image = (want == history::Pass::Video && args::is_gif(&file))
+                    .then(|| inner.image_pass_for(&file));
                 if inner.history.recognise_content(&file, &h, want, gif_image) {
                     hits += 1;
                 }

@@ -30,7 +30,10 @@ const MIN_LOSSY_JPEG: u64 = 8192;
 const MIN_LOSSY_QUALITY: f64 = 85.0;
 
 fn qpdf(ctx: &Ctx, args: Vec<OsString>, capture: Capture) -> Result<tools::Ran, RunError> {
-    let program = ctx.tools.get("qpdf").ok_or_else(|| RunError::Unavailable("qpdf is missing".into()))?;
+    let program = ctx
+        .tools
+        .get("qpdf")
+        .ok_or_else(|| RunError::Unavailable("qpdf is missing".into()))?;
     tools::run(program, args, None, capture, ctx.timeout, &ctx.gate)
 }
 
@@ -64,7 +67,9 @@ struct Reference {
 
 impl Reference {
     fn read(ctx: &Ctx, p: &Path) -> Result<Option<Self>, RunError> {
-        let Some(pages) = pages(ctx, p)? else { return Ok(None) };
+        let Some(pages) = pages(ctx, p)? else {
+            return Ok(None);
+        };
         let check_code = qpdf(ctx, crate::os_args!["--check", p], Capture::None)?.code;
         Ok(Some(Self { pages, check_code }))
     }
@@ -73,14 +78,17 @@ impl Reference {
     /// is the same.
     fn accepts(&self, ctx: &Ctx, p: &Path) -> Result<bool, RunError> {
         let code = qpdf(ctx, crate::os_args!["--check", p], Capture::None)?.code;
-        let structure_ok = matches!(code, Some(0 | 3)) && (self.check_code != Some(0) || code == Some(0));
+        let structure_ok =
+            matches!(code, Some(0 | 3)) && (self.check_code != Some(0) || code == Some(0));
         Ok(structure_ok && pages(ctx, p)?.as_deref() == Some(self.pages.as_str()))
     }
 }
 
 fn pages(ctx: &Ctx, p: &Path) -> Result<Option<String>, RunError> {
     let ran = qpdf(ctx, crate::os_args!["--show-npages", p], Capture::Bytes)?;
-    Ok(matches!(ran.code, Some(0 | 3)).then(|| String::from_utf8_lossy(&ran.stdout).trim().to_string()).filter(|s| !s.is_empty()))
+    Ok(matches!(ran.code, Some(0 | 3))
+        .then(|| String::from_utf8_lossy(&ran.stdout).trim().to_string())
+        .filter(|s| !s.is_empty()))
 }
 
 pub fn optimize(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, RunError> {
@@ -94,26 +102,45 @@ pub fn optimize(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, RunErro
         return Ok(Optimized::skipped("digitally signed: skipped"));
     }
     ctx.phase("reading", &[]);
-    let Some(reference) = Reference::read(ctx, src)? else { return Ok(Optimized::skipped("qpdf cannot read it")) };
+    let Some(reference) = Reference::read(ctx, src)? else {
+        return Ok(Optimized::skipped("qpdf cannot read it"));
+    };
     let rewrite = crate::os_args![
-        "--object-streams=generate", "--compress-streams=y", "--recompress-flate", "--compression-level=9",
-        "--decode-level=generalized", "--warning-exit-0"
+        "--object-streams=generate",
+        "--compress-streams=y",
+        "--recompress-flate",
+        "--compression-level=9",
+        "--decode-level=generalized",
+        "--warning-exit-0"
     ];
     let src_size = size(src);
-    let can_render = ctx.tools.has("mutool") && ctx.tools.has("ssimulacra2") && reference.pages.parse::<u64>().is_ok_and(|n| n <= MAX_LOSSY_PAGES);
+    let can_render = ctx.tools.has("mutool")
+        && ctx.tools.has("ssimulacra2")
+        && reference
+            .pages
+            .parse::<u64>()
+            .is_ok_and(|n| n <= MAX_LOSSY_PAGES);
     let lossy_ok = ctx.lossy && ctx.lossy_docs && can_render;
     // A damaged original (qpdf --check reports problems) is rewritten from qpdf's repair,
     // which passes qpdf's own check whatever the repair lost: every page must also render
     // the same, or the file is left as it is.
     let damaged = reference.check_code != Some(0);
     if damaged && !can_render {
-        return Ok(Optimized::skipped("damaged (qpdf reports problems) and its pages can't be checked: left as it is"));
+        return Ok(Optimized::skipped(
+            "damaged (qpdf reports problems) and its pages can't be checked: left as it is",
+        ));
     }
 
     if ctx.tools.has("jpegtran") && ctx.tools.has("djpeg") {
-        for lossy in if lossy_ok { vec![true, false] } else { vec![false] } {
+        for lossy in if lossy_ok {
+            vec![true, false]
+        } else {
+            vec![false]
+        } {
             let dir = work.join(if lossy { "lossy" } else { "lossless" });
-            let Some(update) = optimize_images(ctx, src, &dir, lossy)? else { continue };
+            let Some(update) = optimize_images(ctx, src, &dir, lossy)? else {
+                continue;
+            };
             let out = dir.join("out.pdf");
             let mut args = rewrite.clone();
             let mut u = OsString::from("--update-from-json=");
@@ -133,12 +160,20 @@ pub fn optimize(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, RunErro
                 None
             };
             if let Some(score) = pages {
-                let mut label = if damaged { "qpdf (damaged original, pages checked)" } else { "qpdf" }.to_string();
+                let mut label = if damaged {
+                    "qpdf (damaged original, pages checked)"
+                } else {
+                    "qpdf"
+                }
+                .to_string();
                 if update.lossless > 0 {
                     label += &format!("+{} jpeg", update.lossless);
                 }
                 if update.lossy > 0 {
-                    label += &image::scored_label(&format!("+{} img lossy=ssim{}", update.lossy, ctx.target), score);
+                    label += &image::scored_label(
+                        &format!("+{} img lossy=ssim{}", update.lossy, ctx.target),
+                        score,
+                    );
                 }
                 let lossy_score = (update.lossy > 0).then(|| image::floor_tenth(score));
                 return Ok(Optimized::found(Some(out), vec![label]).with_lossy_score(lossy_score));
@@ -157,17 +192,30 @@ pub fn optimize(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, RunErro
             ctx.phase("checking pages", &[]);
             pages_look_same(ctx, src, &out, &work.join("render"))?.is_some()
         });
-    let label = if damaged { "qpdf (damaged original, pages checked)" } else { "qpdf" };
-    Ok(if ok { Optimized::found(Some(out), vec![label.into()]) } else { Optimized::nothing() })
+    let label = if damaged {
+        "qpdf (damaged original, pages checked)"
+    } else {
+        "qpdf"
+    };
+    Ok(if ok {
+        Optimized::found(Some(out), vec![label.into()])
+    } else {
+        Optimized::nothing()
+    })
 }
 
 /// Renders every page of both PDFs at 96 dpi (screen size); each page of `b` must be
 /// identical or score >= target against `a`: the document must read and look the same,
 /// not just its images. `Some(lowest page score)` (100 when every page is identical) when
 /// they do.
-#[expect(clippy::disallowed_methods, reason = "removes the page renders in the job's own work folder")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "removes the page renders in the job's own work folder"
+)]
 fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<f64>, RunError> {
-    let Some(mutool) = ctx.tools.get("mutool") else { return Ok(None) };
+    let Some(mutool) = ctx.tools.get("mutool") else {
+        return Ok(None);
+    };
     let mut rendered = Vec::new();
     for (name, p) in [("a", a), ("b", b)] {
         let dir = work.join(name);
@@ -175,10 +223,22 @@ fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<
             return Ok(None);
         }
         let args = crate::os_args!["draw", "-q", "-r", "96", "-o", dir.join("p%05d.png"), p];
-        if !tools::run(mutool, args, None, Capture::None, ctx.timeout * 2, &ctx.gate)?.success {
+        if !tools::run(
+            mutool,
+            args,
+            None,
+            Capture::None,
+            ctx.timeout * 2,
+            &ctx.gate,
+        )?
+        .success
+        {
             return Ok(None);
         }
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).map_or_else(|_| Vec::new(), |d| d.filter_map(|e| e.ok().map(|e| e.path())).collect());
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).map_or_else(
+            |_| Vec::new(),
+            |d| d.filter_map(|e| e.ok().map(|e| e.path())).collect(),
+        );
         files.sort();
         rendered.push(files);
     }
@@ -227,8 +287,16 @@ fn sequential(path: &Path) -> bool {
 
 /// JPEG re-encoders for the quality search, from a decoded `pnm`; ICC profiles in `keep` are
 /// carried over.
-fn reencoders<'a>(ctx: &'a Ctx, lw: &Path, pnm: &Path, keep: &jpeg::Segments) -> Vec<(&'static str, u32, u32, Encoder<'a>)> {
-    let wrap = |tag: &'static str, tool: &'static str, args: fn(u32, &Path, &Path) -> Vec<OsString>| -> Encoder<'a> {
+fn reencoders<'a>(
+    ctx: &'a Ctx,
+    lw: &Path,
+    pnm: &Path,
+    keep: &jpeg::Segments,
+) -> Vec<(&'static str, u32, u32, Encoder<'a>)> {
+    let wrap = |tag: &'static str,
+                tool: &'static str,
+                args: fn(u32, &Path, &Path) -> Vec<OsString>|
+     -> Encoder<'a> {
         let (lw, pnm, keep) = (lw.to_path_buf(), pnm.to_path_buf(), keep.clone());
         Box::new(move |n| {
             let out = lw.join(format!("{tag}{n}.jpg"));
@@ -245,23 +313,51 @@ fn reencoders<'a>(ctx: &'a Ctx, lw: &Path, pnm: &Path, keep: &jpeg::Segments) ->
     };
     let mut methods = Vec::new();
     if ctx.tools.has("cjpegli") {
-        methods.push(("jpegli-q", 84, 100, wrap("jl", "cjpegli", |n, i, o| crate::os_args![i, o, "-q", n.to_string(), "-p", "0"])));
+        methods.push((
+            "jpegli-q",
+            84,
+            100,
+            wrap("jl", "cjpegli", |n, i, o| {
+                crate::os_args![i, o, "-q", n.to_string(), "-p", "0"]
+            }),
+        ));
     }
     if ctx.tools.has("cjpeg") {
-        methods.push(("mozjpeg-q", 84, 98, wrap("mz", "cjpeg", |n, i, o| crate::os_args!["-quality", n.to_string(), "-baseline", "-outfile", o, i])));
+        methods.push((
+            "mozjpeg-q",
+            84,
+            98,
+            wrap("mz", "cjpeg", |n, i, o| {
+                crate::os_args!["-quality", n.to_string(), "-baseline", "-outfile", o, i]
+            }),
+        ));
     }
     methods
 }
 
 fn djpeg_hash(ctx: &Ctx, p: &Path) -> Result<Option<[u8; 32]>, RunError> {
-    let Some(djpeg) = ctx.tools.get("djpeg") else { return Ok(None) };
-    let ran = tools::run(djpeg, crate::os_args![p], None, Capture::Hash, ctx.timeout, &ctx.gate)?;
+    let Some(djpeg) = ctx.tools.get("djpeg") else {
+        return Ok(None);
+    };
+    let ran = tools::run(
+        djpeg,
+        crate::os_args![p],
+        None,
+        Capture::Hash,
+        ctx.timeout,
+        &ctx.gate,
+    )?;
     Ok(ran.hash.filter(|_| ran.success))
 }
 
 /// Exports the PDF's streams with qpdf, optimizes the images, and writes the qpdf JSON
 /// update. `None` when no image got smaller.
-fn optimize_images(ctx: &Ctx, src: &Path, work: &Path, lossy: bool) -> Result<Option<Update>, RunError> {
+fn optimize_images(
+    ctx: &Ctx,
+    src: &Path,
+    work: &Path,
+    lossy: bool,
+) -> Result<Option<Update>, RunError> {
     let streams = work.join("streams");
     if std::fs::create_dir_all(&streams).is_err() {
         return Ok(None);
@@ -269,14 +365,33 @@ fn optimize_images(ctx: &Ctx, src: &Path, work: &Path, lossy: bool) -> Result<Op
     let js = work.join("pdf.json");
     let mut prefix = OsString::from("--json-stream-prefix=");
     prefix.push(streams.join("s"));
-    let decode = if lossy { "--decode-level=generalized" } else { "--decode-level=none" };
-    let args = crate::os_args!["--json-output=2", "--json-key=qpdf", "--json-stream-data=file", prefix, decode, src, &js];
+    let decode = if lossy {
+        "--decode-level=generalized"
+    } else {
+        "--decode-level=none"
+    };
+    let args = crate::os_args![
+        "--json-output=2",
+        "--json-key=qpdf",
+        "--json-stream-data=file",
+        prefix,
+        decode,
+        src,
+        &js
+    ];
     let ran = qpdf(ctx, args, Capture::None)?;
     if !matches!(ran.code, Some(0 | 3)) {
         return Ok(None);
     }
-    let Some(doc) = std::fs::read(&js).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return Ok(None) };
-    let Some([header, Value::Object(objects)]) = doc.get("qpdf").and_then(Value::as_array).map(Vec::as_slice) else {
+    let Some(doc) = std::fs::read(&js)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    else {
+        return Ok(None);
+    };
+    let Some([header, Value::Object(objects)]) =
+        doc.get("qpdf").and_then(Value::as_array).map(Vec::as_slice)
+    else {
         return Ok(None);
     };
     let deref = |v: &Value| -> Value {
@@ -298,7 +413,11 @@ fn optimize_images(ctx: &Ctx, src: &Path, work: &Path, lossy: bool) -> Result<Op
     let image_entries: Vec<(usize, &String, &Value)> = objects
         .iter()
         .enumerate()
-        .filter(|(_, (_, obj))| obj.pointer("/stream/dict/~1Subtype").and_then(Value::as_str) == Some("/Image"))
+        .filter(|(_, (_, obj))| {
+            obj.pointer("/stream/dict/~1Subtype")
+                .and_then(Value::as_str)
+                == Some("/Image")
+        })
         .map(|(n, (k, o))| (n, k, o))
         .collect();
     if let Some(p) = &ctx.progress {
@@ -310,8 +429,14 @@ fn optimize_images(ctx: &Ctx, src: &Path, work: &Path, lossy: bool) -> Result<Op
 
     // Optimize PDF images in parallel on borrowed idle CPU slots (like `archive::optimize_pages`).
     // When running one image at a time (`single_slot`), allow side-by-side lossy methods (`threads: 0`).
-    let single_ctx = Ctx { threads: 0, ..ctx.sub_job() };
-    let multi_ctx = Ctx { threads: 1, ..ctx.sub_job() };
+    let single_ctx = Ctx {
+        threads: 0,
+        ..ctx.sub_job()
+    };
+    let multi_ctx = Ctx {
+        threads: 1,
+        ..ctx.sub_job()
+    };
     let (mut items, _) = ctx.budget.parallel_on_slots(
         ctx.slots.as_ref(),
         image_entries,
@@ -320,10 +445,22 @@ fn optimize_images(ctx: &Ctx, src: &Path, work: &Path, lossy: bool) -> Result<Op
         ctx.progress.as_deref(),
         |(n, key, obj), single_slot| {
             let img_ctx = if single_slot { &single_ctx } else { &multi_ctx };
-            Ok(match optimize_pdf_image(img_ctx, n, key, obj, &deref, &soft_masks, work, lossy, keep_ratio)? {
-                Some(item) => SlotStep::Item(item),
-                None => SlotStep::Skip,
-            })
+            Ok(
+                match optimize_pdf_image(
+                    img_ctx,
+                    n,
+                    key,
+                    obj,
+                    &deref,
+                    &soft_masks,
+                    work,
+                    lossy,
+                    keep_ratio,
+                )? {
+                    Some(item) => SlotStep::Item(item),
+                    None => SlotStep::Skip,
+                },
+            )
         },
     )?;
     let (mut update, mut n_lossless, mut n_lossy) = (Map::new(), 0, 0);
@@ -344,7 +481,11 @@ fn optimize_images(ctx: &Ctx, src: &Path, work: &Path, lossy: bool) -> Result<Op
     if std::fs::write(&json_path, body.to_string()).is_err() {
         return Ok(None);
     }
-    Ok(Some(Update { json: json_path, lossless: n_lossless, lossy: n_lossy }))
+    Ok(Some(Update {
+        json: json_path,
+        lossless: n_lossless,
+        lossy: n_lossy,
+    }))
 }
 
 fn single_filter(dict: &Map<String, Value>) -> Option<&str> {
@@ -357,22 +498,31 @@ fn single_filter(dict: &Map<String, Value>) -> Option<&str> {
 
 /// Validates a decoded 8-bit unmasked RGB/gray `/Image` dictionary whose raw size matches
 /// `width * height * components` and meets the minimum pixel count (`64 * 64`).
-fn parse_raw_image_spec(dict: &Map<String, Value>, file_size: u64, deref: &impl Fn(&Value) -> Value) -> Option<(u64, u64, u64)> {
+fn parse_raw_image_spec(
+    dict: &Map<String, Value>,
+    file_size: u64,
+    deref: &impl Fn(&Value) -> Value,
+) -> Option<(u64, u64, u64)> {
     let num = |k: &str| dict.get(k).map(deref).and_then(|v| v.as_u64());
-    let (Some(w), Some(h), Some(8)) = (num("/Width"), num("/Height"), num("/BitsPerComponent")) else {
+    let (Some(w), Some(h), Some(8)) = (num("/Width"), num("/Height"), num("/BitsPerComponent"))
+    else {
         return None;
     };
     let cs = dict.get("/ColorSpace").map_or(Value::Null, deref);
     let comps = match &cs {
         Value::String(s) if s == "/DeviceRGB" => Some(3),
         Value::String(s) if s == "/DeviceGray" => Some(1),
-        Value::Array(a) if a.len() == 2 && a[0] == "/ICCBased" => deref(&a[1]).get("/N").and_then(Value::as_u64),
+        Value::Array(a) if a.len() == 2 && a[0] == "/ICCBased" => {
+            deref(&a[1]).get("/N").and_then(Value::as_u64)
+        }
         _ => None,
     }?;
     if !matches!(comps, 1 | 3) {
         return None;
     }
-    let masked = ["/ImageMask", "/Decode", "/Mask", "/SMask"].iter().any(|k| dict.contains_key(*k));
+    let masked = ["/ImageMask", "/Decode", "/Mask", "/SMask"]
+        .iter()
+        .any(|k| dict.contains_key(*k));
     if masked || w * h < 64 * 64 || file_size != w * h * comps {
         return None;
     }
@@ -381,7 +531,10 @@ fn parse_raw_image_spec(dict: &Map<String, Value>, file_size: u64, deref: &impl 
 
 /// Optimizes a single `/Image` stream object from a qpdf JSON export.
 #[allow(clippy::too_many_arguments)]
-#[expect(clippy::disallowed_methods, reason = "copies a picture into the job's own work folder")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "copies a picture into the job's own work folder"
+)]
 fn optimize_pdf_image(
     ctx: &Ctx,
     n: usize,
@@ -395,11 +548,15 @@ fn optimize_pdf_image(
 ) -> Result<Option<(String, Value, bool)>, RunError> {
     let (Some(dict), Some(file)) = (
         obj.pointer("/stream/dict").and_then(Value::as_object),
-        obj.pointer("/stream/datafile").and_then(Value::as_str).map(PathBuf::from),
+        obj.pointer("/stream/datafile")
+            .and_then(Value::as_str)
+            .map(PathBuf::from),
     ) else {
         return Ok(None);
     };
-    if dict.get("/Subtype").and_then(Value::as_str) != Some("/Image") || soft_masks.contains(key.trim_start_matches("obj:")) {
+    if dict.get("/Subtype").and_then(Value::as_str) != Some("/Image")
+        || soft_masks.contains(key.trim_start_matches("obj:"))
+    {
         return Ok(None);
     }
     let file_size = size(&file);
@@ -415,7 +572,15 @@ fn optimize_pdf_image(
     if filter == Some("/DCTDecode") {
         // Lossless: Huffman tables optimized, written sequential, same decoded pixels.
         let out = lw.join("lossless.jpg");
-        let args = crate::os_args!["-copy", "all", "-revert", "-optimize", "-outfile", &out, &file];
+        let args = crate::os_args![
+            "-copy",
+            "all",
+            "-revert",
+            "-optimize",
+            "-outfile",
+            &out,
+            &file
+        ];
         if image::run(ctx, "jpegtran", args, &lw)? && size(&out) < file_size {
             let want = djpeg_hash(ctx, &file)?;
             if want.is_some() && djpeg_hash(ctx, &out)? == want {
@@ -423,7 +588,8 @@ fn optimize_pdf_image(
             }
         }
         let ref_jpg = lw.join("ref.jpg"); // extracted streams have no extension; scorers want one
-        let quality_ok = ctx.max.pdf_any_q || jpeg::quality(&file).is_none_or(|q| q >= MIN_LOSSY_QUALITY);
+        let quality_ok =
+            ctx.max.pdf_any_q || jpeg::quality(&file).is_none_or(|q| q >= MIN_LOSSY_QUALITY);
         // CMYK/YCCK (common in print PDFs) would be re-encoded as RGB under /DeviceCMYK.
         let reencodable = || jpeg::head(&file).is_some_and(|d| jpeg::reencodable(&d));
         // A huge picture searches alone and only with its memory free (`image::lossy_turn`).
@@ -434,14 +600,25 @@ fn optimize_pdf_image(
         };
         if turn.0 && std::fs::copy(&file, &ref_jpg).is_ok() {
             let pnm = lw.join("dec.pnm");
-            if image::run(ctx, "djpeg", crate::os_args!["-outfile", &pnm, &ref_jpg], &lw)? {
+            if image::run(
+                ctx,
+                "djpeg",
+                crate::os_args!["-outfile", &pnm, &ref_jpg],
+                &lw,
+            )? {
                 let keep: jpeg::Segments = jpeg::segments(&ref_jpg)
                     .unwrap_or_default()
                     .into_iter()
                     .filter(|(m, d)| *m == 0xE2 && d.starts_with(b"ICC_PROFILE"))
                     .collect();
                 let limit = (best.as_deref().map_or(file_size, size) as f64 * keep_ratio) as u64;
-                if let Some((cand, _, _)) = image::search_methods(ctx, &ref_jpg, reencoders(ctx, &lw, &pnm, &keep), limit, turn.1.is_some())? {
+                if let Some((cand, _, _)) = image::search_methods(
+                    ctx,
+                    &ref_jpg,
+                    reencoders(ctx, &lw, &pnm, &keep),
+                    limit,
+                    turn.1.is_some(),
+                )? {
                     best = Some(cand);
                     lossy_hit = true;
                 }
@@ -457,23 +634,41 @@ fn optimize_pdf_image(
         if !may {
             return Ok(None);
         }
-        let Ok(data) = std::fs::read(&file) else { return Ok(None) };
+        let Ok(data) = std::fs::read(&file) else {
+            return Ok(None);
+        };
         let pnm = lw.join("img.pnm");
         let mut f = Vec::with_capacity(data.len() + 32);
-        f.extend_from_slice(format!("P{}\n{w} {h}\n255\n", if comps == 3 { 6 } else { 5 }).as_bytes());
+        f.extend_from_slice(
+            format!("P{}\n{w} {h}\n255\n", if comps == 3 { 6 } else { 5 }).as_bytes(),
+        );
         f.extend_from_slice(&data);
         if std::fs::write(&pnm, &f).is_err() {
             return Ok(None);
         }
         // Its size in the PDF now: /Length if direct, else what Flate level 9 gives.
-        let encoded = dict.get("/Length").map(deref).and_then(|v| v.as_u64()).unwrap_or_else(|| {
-            let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
-            let _ = z.write_all(&data);
-            z.finish().map_or(u64::MAX, |v| v.len() as u64)
-        });
+        let encoded = dict
+            .get("/Length")
+            .map(deref)
+            .and_then(|v| v.as_u64())
+            .unwrap_or_else(|| {
+                let mut z =
+                    flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+                let _ = z.write_all(&data);
+                z.finish().map_or(u64::MAX, |v| v.len() as u64)
+            });
         let limit = (encoded as f64 * keep_ratio) as u64;
         drop((data, f)); // the search reads img.pnm
-        let Some((cand, _, _)) = image::search_methods(ctx, &pnm, reencoders(ctx, &lw, &pnm, &Vec::new()), limit, _turn.is_some())? else { return Ok(None) };
+        let Some((cand, _, _)) = image::search_methods(
+            ctx,
+            &pnm,
+            reencoders(ctx, &lw, &pnm, &Vec::new()),
+            limit,
+            _turn.is_some(),
+        )?
+        else {
+            return Ok(None);
+        };
         best = Some(cand);
         lossy_hit = true;
         new_dict.remove("/DecodeParms");
@@ -483,7 +678,11 @@ fn optimize_pdf_image(
     }
     let Some(best) = best else { return Ok(None) };
     new_dict.remove("/Length");
-    Ok(Some((key.to_string(), json!({"stream": {"dict": new_dict, "datafile": best.to_string_lossy()}}), lossy_hit)))
+    Ok(Some((
+        key.to_string(),
+        json!({"stream": {"dict": new_dict, "datafile": best.to_string_lossy()}}),
+        lossy_hit,
+    )))
 }
 
 #[cfg(test)]
@@ -503,22 +702,54 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mo-pdfdamaged-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (ff, mutool) = (c.tools.ffmpeg.clone(), c.tools.get("mutool").unwrap().to_path_buf());
+        let (ff, mutool) = (
+            c.tools.ffmpeg.clone(),
+            c.tools.get("mutool").unwrap().to_path_buf(),
+        );
         let png = dir.join("page.png");
-        run_ok(&ff, &["-v".as_ref(), "error".as_ref(), "-f".as_ref(), "lavfi".as_ref(), "-i".as_ref(), "testsrc2=s=400x300".as_ref(), "-frames:v".as_ref(), "1".as_ref(), png.as_os_str()]);
+        run_ok(
+            &ff,
+            &[
+                "-v".as_ref(),
+                "error".as_ref(),
+                "-f".as_ref(),
+                "lavfi".as_ref(),
+                "-i".as_ref(),
+                "testsrc2=s=400x300".as_ref(),
+                "-frames:v".as_ref(),
+                "1".as_ref(),
+                png.as_os_str(),
+            ],
+        );
         let pdf = dir.join("doc.pdf");
-        run_ok(&mutool, &["convert".as_ref(), "-o".as_ref(), pdf.as_os_str(), png.as_os_str()]);
+        run_ok(
+            &mutool,
+            &[
+                "convert".as_ref(),
+                "-o".as_ref(),
+                pdf.as_os_str(),
+                png.as_os_str(),
+            ],
+        );
         // A wrong cross-reference offset: readers (and qpdf) rebuild it, with a warning.
         let text = std::fs::read(&pdf).unwrap();
         let at = text.windows(9).rposition(|w| w == b"startxref").unwrap() + 10;
         let end = at + text[at..].iter().position(|b| !b.is_ascii_digit()).unwrap();
         let damaged = [&text[..at], b"1", &text[end..]].concat();
         std::fs::write(&pdf, damaged).unwrap();
-        assert_ne!(Reference::read(&c, &pdf).unwrap().unwrap().check_code, Some(0), "damaged");
+        assert_ne!(
+            Reference::read(&c, &pdf).unwrap().unwrap().check_code,
+            Some(0),
+            "damaged"
+        );
         let work = dir.join("w");
         std::fs::create_dir_all(&work).unwrap();
         let r = optimize(&c, &pdf, &work).unwrap();
-        assert!(r.best.is_some(), "the repaired rewrite renders the same and is smaller: {:?}", r.note);
+        assert!(
+            r.best.is_some(),
+            "the repaired rewrite renders the same and is smaller: {:?}",
+            r.note
+        );
         assert!(r.steps[0].contains("pages checked"), "{:?}", r.steps);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -545,7 +776,9 @@ mod tests {
     }
 
     fn ctx(lossy: bool) -> Option<Ctx> {
-        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
+        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("bin")
+            .join("ffmpeg.exe");
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
         let need = ["qpdf", "mutool", "jpegtran", "djpeg", "ssimulacra2"];
         (ffmpeg.exists() && need.iter().all(|n| t.has(n))).then(|| Ctx {
@@ -556,7 +789,12 @@ mod tests {
     }
 
     fn run_ok(program: &Path, args: &[&std::ffi::OsStr]) {
-        let ok = std::process::Command::new(program).args(args).output().unwrap().status.success();
+        let ok = std::process::Command::new(program)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
         assert!(ok, "{} {args:?}", program.display());
     }
 
@@ -572,42 +810,102 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mo-pdf-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (ff, mutool) = (lossless.tools.ffmpeg.clone(), lossless.tools.get("mutool").unwrap().to_path_buf());
+        let (ff, mutool) = (
+            lossless.tools.ffmpeg.clone(),
+            lossless.tools.get("mutool").unwrap().to_path_buf(),
+        );
         let src = "testsrc2=s=800x600,trim=end_frame=1";
         let (jpg, png) = (dir.join("photo.jpg"), dir.join("photo.png"));
         for (out, q) in [(&jpg, ["-q:v", "1"]), (&png, ["-compression_level", "1"])] {
-            run_ok(&ff, &["-v".as_ref(), "error".as_ref(), "-y".as_ref(), "-f".as_ref(), "lavfi".as_ref(), "-i".as_ref(), src.as_ref(), q[0].as_ref(), q[1].as_ref(), out.as_os_str()]);
+            run_ok(
+                &ff,
+                &[
+                    "-v".as_ref(),
+                    "error".as_ref(),
+                    "-y".as_ref(),
+                    "-f".as_ref(),
+                    "lavfi".as_ref(),
+                    "-i".as_ref(),
+                    src.as_ref(),
+                    q[0].as_ref(),
+                    q[1].as_ref(),
+                    out.as_os_str(),
+                ],
+            );
         }
         for img in [&jpg, &png] {
             let pdf = img.with_extension(format!("{}.pdf", crate::args::ext_lower(img)));
-            run_ok(&mutool, &["convert".as_ref(), "-o".as_ref(), pdf.as_os_str(), img.as_os_str()]);
+            run_ok(
+                &mutool,
+                &[
+                    "convert".as_ref(),
+                    "-o".as_ref(),
+                    pdf.as_os_str(),
+                    img.as_os_str(),
+                ],
+            );
             for (name, c) in [("lossless", &lossless), ("lossy", &lossy)] {
-                let work = dir.join(format!("w-{}-{name}", pdf.file_name().unwrap().to_string_lossy()));
+                let work = dir.join(format!(
+                    "w-{}-{name}",
+                    pdf.file_name().unwrap().to_string_lossy()
+                ));
                 std::fs::create_dir_all(&work).unwrap();
                 let r = optimize(c, &pdf, &work).unwrap();
                 let Some(best) = r.best else {
                     println!("{} {name}: no gain ({:?})", pdf.display(), r.note);
                     continue;
                 };
-                println!("{} {name}: {} -> {} {:?}", pdf.file_name().unwrap().to_string_lossy(), size(&pdf), size(&best), r.steps);
+                println!(
+                    "{} {name}: {} -> {} {:?}",
+                    pdf.file_name().unwrap().to_string_lossy(),
+                    size(&pdf),
+                    size(&best),
+                    r.steps
+                );
                 let reference = Reference::read(c, &pdf).unwrap().unwrap();
-                assert!(reference.accepts(c, &best).unwrap(), "{name}: qpdf check failed");
+                assert!(
+                    reference.accepts(c, &best).unwrap(),
+                    "{name}: qpdf check failed"
+                );
                 if name == "lossless" {
                     assert!(!r.steps[0].contains("lossy"), "{:?}", r.steps);
                 }
                 if r.steps[0].contains("lossy") {
-                    assert!(pages_look_same(c, &pdf, &best, &work.join("again")).unwrap().is_some(), "{name}: pages differ");
+                    assert!(
+                        pages_look_same(c, &pdf, &best, &work.join("again"))
+                            .unwrap()
+                            .is_some(),
+                        "{name}: pages differ"
+                    );
                 }
             }
         }
-        assert_eq!(pages_look_same(&lossy, &dir.join("photo.jpg.pdf"), &dir.join("photo.jpg.pdf"), &dir.join("same")).unwrap(), Some(100.0));
+        assert_eq!(
+            pages_look_same(
+                &lossy,
+                &dir.join("photo.jpg.pdf"),
+                &dir.join("photo.jpg.pdf"),
+                &dir.join("same")
+            )
+            .unwrap(),
+            Some(100.0)
+        );
         // Multi-page PDF with borrowed CPU slots: every slot comes back.
         let mut slotted = ctx(true).unwrap();
         let slots = crate::budget::Slots::new(4);
         assert!(slots.acquire(&slotted.gate));
         slotted.slots = Some(slots.clone());
         let multi = dir.join("multi.pdf");
-        run_ok(&mutool, &["convert".as_ref(), "-o".as_ref(), multi.as_os_str(), jpg.as_os_str(), png.as_os_str()]);
+        run_ok(
+            &mutool,
+            &[
+                "convert".as_ref(),
+                "-o".as_ref(),
+                multi.as_os_str(),
+                jpg.as_os_str(),
+                png.as_os_str(),
+            ],
+        );
         let work = dir.join("w-multi");
         std::fs::create_dir_all(&work).unwrap();
         let r = optimize(&slotted, &multi, &work).unwrap();
@@ -620,20 +918,34 @@ mod tests {
     #[test]
     #[ignore = "needs MEDIAOPTI_TEST_PDFS pointing at real PDFs"]
     fn pdf_folder() {
-        let (Some(c), Ok(dir)) = (ctx(true), std::env::var("MEDIAOPTI_TEST_PDFS")) else { return };
+        let (Some(c), Ok(dir)) = (ctx(true), std::env::var("MEDIAOPTI_TEST_PDFS")) else {
+            return;
+        };
         for e in std::fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
             let src = e.path();
             if crate::args::ext_lower(&src) != "pdf" {
                 continue;
             }
-            let work = std::env::temp_dir().join(format!("mo-pdfs-{}-{}", std::process::id(), e.file_name().to_string_lossy()));
+            let work = std::env::temp_dir().join(format!(
+                "mo-pdfs-{}-{}",
+                std::process::id(),
+                e.file_name().to_string_lossy()
+            ));
             let _ = std::fs::remove_dir_all(&work);
             std::fs::create_dir_all(&work).unwrap();
             let t = std::time::Instant::now();
             let r = optimize(&c, &src, &work).unwrap();
             let after = r.best.as_deref().map_or(size(&src), size);
-            println!("{:>10} -> {:>10} ({:5.1}%) {:4.0}s {:?} {:?} {}", size(&src), after,
-                100.0 * (size(&src) - after) as f64 / size(&src) as f64, t.elapsed().as_secs_f64(), r.steps, r.note, e.file_name().to_string_lossy());
+            println!(
+                "{:>10} -> {:>10} ({:5.1}%) {:4.0}s {:?} {:?} {}",
+                size(&src),
+                after,
+                100.0 * (size(&src) - after) as f64 / size(&src) as f64,
+                t.elapsed().as_secs_f64(),
+                r.steps,
+                r.note,
+                e.file_name().to_string_lossy()
+            );
             let _ = std::fs::remove_dir_all(&work);
         }
     }
@@ -650,13 +962,24 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(single_filter(&rgb), Some("/DCTDecode"));
-        assert_eq!(parse_raw_image_spec(&rgb, 100 * 80 * 3, &no_deref), Some((100, 80, 3)));
-        assert_eq!(parse_raw_image_spec(&rgb, 999, &no_deref), None, "size mismatch");
+        assert_eq!(
+            parse_raw_image_spec(&rgb, 100 * 80 * 3, &no_deref),
+            Some((100, 80, 3))
+        );
+        assert_eq!(
+            parse_raw_image_spec(&rgb, 999, &no_deref),
+            None,
+            "size mismatch"
+        );
 
         let masked: Map<String, Value> = serde_json::from_value(json!({
             "/Width": 100, "/Height": 80, "/BitsPerComponent": 8, "/ColorSpace": "/DeviceGray", "/SMask": "9 0 R"
         }))
         .unwrap();
-        assert_eq!(parse_raw_image_spec(&masked, 100 * 80, &no_deref), None, "masked images are left alone");
+        assert_eq!(
+            parse_raw_image_spec(&masked, 100 * 80, &no_deref),
+            None,
+            "masked images are left alone"
+        );
     }
 }

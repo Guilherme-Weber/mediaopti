@@ -36,7 +36,11 @@ pub(crate) struct Unfinished;
 /// Stop or Pause) fires first, or it runs past `limit`; the process is then killed
 /// (`kill_on_drop`). A `None` after a cancel is not the file's fault: callers check
 /// `Engine::is_job_released` before concluding anything from it.
-pub(super) async fn probe_output(cmd: &mut tokio::process::Command, cancel: Option<&CancellationToken>, limit: Duration) -> Option<std::process::Output> {
+pub(super) async fn probe_output(
+    cmd: &mut tokio::process::Command,
+    cancel: Option<&CancellationToken>,
+    limit: Duration,
+) -> Option<std::process::Output> {
     let cancelled = async {
         match cancel {
             Some(token) => token.cancelled().await,
@@ -66,12 +70,20 @@ pub(super) fn spawn_failure(err: &std::io::Error, diag: &mut Diagnostics) -> Att
 /// Finds the ffmpeg binary: next to the executable (release zip), in the project's `bin/`
 /// folder (tests and debug builds only), otherwise on PATH.
 pub fn locate_ffmpeg() -> PathBuf {
-    let exe_name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let exe_name = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
     let beside_exe = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join(exe_name)));
     #[cfg(any(test, debug_assertions))]
-    let dev_copy = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join(exe_name));
+    let dev_copy = Some(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("bin")
+            .join(exe_name),
+    );
     #[cfg(not(any(test, debug_assertions)))]
     let dev_copy: Option<PathBuf> = None;
     beside_exe
@@ -81,15 +93,33 @@ pub fn locate_ffmpeg() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(exe_name))
 }
 
-pub(crate) type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+pub(crate) type BoxFuture<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 pub(crate) type VmafOutcome = Result<Result<(f64, f64), String>, super::vmaf::Stopped>;
 
 /// Coarse seam isolating all FFmpeg process supervision from video job orchestration.
 /// Production uses [`FfmpegAdapter`]; unit tests inject a scripted or decorating adapter.
 pub(crate) trait VideoRunner: Send + Sync {
-    fn probe_streams<'a>(&'a self, engine: &'a Engine, path: &'a Path, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<video_spec::Streams, Unfinished>>;
-    fn video_timing<'a>(&'a self, engine: &'a Engine, path: &'a Path, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Option<(u64, f64)>, Unfinished>>;
-    fn same_audio_track<'a>(&'a self, engine: &'a Engine, a: &'a Path, b: &'a Path, index: usize, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<bool, Unfinished>>;
+    fn probe_streams<'a>(
+        &'a self,
+        engine: &'a Engine,
+        path: &'a Path,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<video_spec::Streams, Unfinished>>;
+    fn video_timing<'a>(
+        &'a self,
+        engine: &'a Engine,
+        path: &'a Path,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<(u64, f64)>, Unfinished>>;
+    fn same_audio_track<'a>(
+        &'a self,
+        engine: &'a Engine,
+        a: &'a Path,
+        b: &'a Path,
+        index: usize,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<bool, Unfinished>>;
     #[allow(clippy::too_many_arguments)]
     fn encode<'a>(
         &'a self,
@@ -116,15 +146,32 @@ pub(crate) trait VideoRunner: Send + Sync {
 pub(crate) struct FfmpegAdapter;
 
 impl VideoRunner for FfmpegAdapter {
-    fn probe_streams<'a>(&'a self, engine: &'a Engine, path: &'a Path, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<video_spec::Streams, Unfinished>> {
+    fn probe_streams<'a>(
+        &'a self,
+        engine: &'a Engine,
+        path: &'a Path,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<video_spec::Streams, Unfinished>> {
         Box::pin(engine.ffmpeg_probe_streams(path, cancel))
     }
 
-    fn video_timing<'a>(&'a self, engine: &'a Engine, path: &'a Path, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Option<(u64, f64)>, Unfinished>> {
+    fn video_timing<'a>(
+        &'a self,
+        engine: &'a Engine,
+        path: &'a Path,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<(u64, f64)>, Unfinished>> {
         Box::pin(engine.ffmpeg_video_timing(path, cancel))
     }
 
-    fn same_audio_track<'a>(&'a self, engine: &'a Engine, a: &'a Path, b: &'a Path, index: usize, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<bool, Unfinished>> {
+    fn same_audio_track<'a>(
+        &'a self,
+        engine: &'a Engine,
+        a: &'a Path,
+        b: &'a Path,
+        index: usize,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<bool, Unfinished>> {
         Box::pin(engine.ffmpeg_same_audio_track(a, b, index, cancel))
     }
 
@@ -157,7 +204,10 @@ impl VideoRunner for FfmpegAdapter {
 impl Engine {
     /// Runs ffmpeg once, streaming its stderr into the worker's progress, with a stall
     /// watchdog and cancellation on Stop.
-    #[expect(clippy::disallowed_methods, reason = "the encoder runner itself: kills only after `ask_to_quit`'s grace period")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the encoder runner itself: kills only after `ask_to_quit`'s grace period"
+    )]
     pub(super) async fn ffmpeg_run_attempt(
         self: &Arc<Self>,
         worker_id: u32,
@@ -205,7 +255,10 @@ impl Engine {
             self.reset_worker(worker_id, display, "paused");
             self.send_state(false);
             if !self.wait_while_paused(cancel).await {
-                return Attempt { status: AttemptStatus::Stopped, diag };
+                return Attempt {
+                    status: AttemptStatus::Stopped,
+                    diag,
+                };
             }
             self.reset_worker(worker_id, display, &step);
         }
@@ -232,7 +285,9 @@ impl Engine {
         // allocated by then) or when ffmpeg exits, so short files keep running in parallel.
         let warmup_done = CancellationToken::new();
         let budget = Arc::clone(&self.budget);
-        let plentiful = self.blocking(move || budget.encoder_has_plenty(encoder, jobs)).await;
+        let plentiful = self
+            .blocking(move || budget.encoder_has_plenty(encoder, jobs))
+            .await;
         if plentiful {
             drop(permit);
         } else {
@@ -327,12 +382,18 @@ impl Engine {
             match exit {
                 // Asked to quit, ffmpeg ends cleanly (exit 0) with a valid but cut-off
                 // output: never a result.
-                Ok(s) if killed_for_stall => AttemptStatus::Exited(s.code().filter(|&c| c != 0).unwrap_or(1)),
+                Ok(s) if killed_for_stall => {
+                    AttemptStatus::Exited(s.code().filter(|&c| c != 0).unwrap_or(1))
+                }
                 Ok(s) => AttemptStatus::Exited(s.code().unwrap_or(1)),
                 Err(err) => AttemptStatus::SpawnError(err.to_string()),
             }
         };
-        diag.duration_sec = self.lock().workers.get(&worker_id).map_or(0.0, |w| w.duration_sec);
+        diag.duration_sec = self
+            .lock()
+            .workers
+            .get(&worker_id)
+            .map_or(0.0, |w| w.duration_sec);
         Attempt { status, diag }
     }
 
@@ -354,7 +415,10 @@ impl Engine {
         }
         let mut memory_retries = 0;
         loop {
-            let mut attempt = self.video_runner.encode(self, worker_id, input, tmp, display, &plan, cancel).await;
+            let mut attempt = self
+                .video_runner
+                .encode(self, worker_id, input, tmp, display, &plan, cancel)
+                .await;
             if attempt.diag.out_of_memory && matches!(attempt.status, AttemptStatus::Exited(0)) {
                 // Frames were dropped for lack of memory: never a result to keep.
                 self.log(format!("[Worker {worker_id}] {display}: ffmpeg ran out of memory mid-encode; discarding its output"));
@@ -362,17 +426,27 @@ impl Engine {
             }
             let (stopping, others) = {
                 let inner = self.lock();
-                (cancel.is_cancelled() || inner.stop_requested || !inner.working, inner.running_processes + inner.queue.active_cpu_total())
+                (
+                    cancel.is_cancelled() || inner.stop_requested || !inner.working,
+                    inner.running_processes + inner.queue.active_cpu_total(),
+                )
             };
             // The frame size changed mid-stream: scale_cuda's scaling differs a little from
             // the CPU's, so such a file is redone the way it always was.
-            if plan.gpu_decode.is_some() && attempt.diag.reconfigured && matches!(attempt.status, AttemptStatus::Exited(0)) && !stopping {
+            if plan.gpu_decode.is_some()
+                && attempt.diag.reconfigured
+                && matches!(attempt.status, AttemptStatus::Exited(0))
+                && !stopping
+            {
                 plan.gpu_decode = None;
                 self.log_remove(tmp);
                 self.log(format!("[Worker {worker_id}] {display} changes frame size mid-stream; encoding again with CPU decoding"));
                 continue;
             }
-            if !matches!(attempt.status, AttemptStatus::Exited(code) if code != 0) || stopping || attempt.diag.no_video_stream {
+            if !matches!(attempt.status, AttemptStatus::Exited(code) if code != 0)
+                || stopping
+                || attempt.diag.no_video_stream
+            {
                 return attempt;
             }
             if attempt.diag.out_of_memory && others > 0 && memory_retries < MEMORY_RETRIES {
@@ -381,8 +455,14 @@ impl Engine {
                 self.log(format!(
                     "[Worker {worker_id}] Out of memory starting {display} next to {others} other job(s); retrying when one finishes"
                 ));
-                if !self.wait_for_fewer_encoders(worker_id, display, others, cancel).await {
-                    return Attempt { status: AttemptStatus::Stopped, diag: attempt.diag };
+                if !self
+                    .wait_for_fewer_encoders(worker_id, display, others, cancel)
+                    .await
+                {
+                    return Attempt {
+                        status: AttemptStatus::Stopped,
+                        diag: attempt.diag,
+                    };
                 }
                 continue;
             }
@@ -398,7 +478,13 @@ impl Engine {
 
     /// Waits until fewer than `others` jobs (ffmpeg processes and CPU files) run, or 2
     /// minutes pass. False on Stop or Pause.
-    async fn wait_for_fewer_encoders(self: &Arc<Self>, worker_id: u32, display: &str, others: usize, cancel: &CancellationToken) -> bool {
+    async fn wait_for_fewer_encoders(
+        self: &Arc<Self>,
+        worker_id: u32,
+        display: &str,
+        others: usize,
+        cancel: &CancellationToken,
+    ) -> bool {
         let step = self.worker_step(worker_id);
         self.reset_worker(worker_id, display, "waiting for memory");
         self.send_state(false);
@@ -419,21 +505,34 @@ impl Engine {
 
     /// Waits until another encoder fits in memory (RAM and, beside other encoders, GPU
     /// memory). CPU jobs and VMAF measurements count as running work. False on Stop.
-    async fn wait_for_memory(self: &Arc<Self>, worker_id: u32, display: &str, cancel: &CancellationToken) -> bool {
+    async fn wait_for_memory(
+        self: &Arc<Self>,
+        worker_id: u32,
+        display: &str,
+        cancel: &CancellationToken,
+    ) -> bool {
         let mut announced = false;
         let step = self.worker_step(worker_id);
         loop {
             let (running, gpu_users, encoder) = {
                 let inner = self.lock();
                 let encoders = inner.running_processes;
-                (encoders + inner.queue.active_cpu_total(), encoders, inner.options.video_encoder())
+                (
+                    encoders + inner.queue.active_cpu_total(),
+                    encoders,
+                    inner.options.video_encoder(),
+                )
             };
             let budget = Arc::clone(&self.budget);
-            let (ok, memory, vram) = self.blocking(move || budget.may_start_encoder(encoder, running, gpu_users)).await;
+            let (ok, memory, vram) = self
+                .blocking(move || budget.may_start_encoder(encoder, running, gpu_users))
+                .await;
             if ok {
                 if announced {
                     self.reset_worker(worker_id, display, &step);
-                    self.log(format!("[Worker {worker_id}] Memory available again; starting {display}"));
+                    self.log(format!(
+                        "[Worker {worker_id}] Memory available again; starting {display}"
+                    ));
                 }
                 return true;
             }
@@ -442,8 +541,17 @@ impl Engine {
                 self.reset_worker(worker_id, display, "waiting for memory");
                 let ram_gb = |b: u64| b as f64 / (1024.0 * 1024.0 * 1024.0);
                 let detail = match (memory, vram) {
-                    (Some(m), Some(v)) => format!(" ({:.1} GB commit, {:.1} GB RAM, {:.1} GB GPU free)", ram_gb(m.available_commit), ram_gb(m.available_physical), v as f64 / 1024.0),
-                    (Some(m), None) => format!(" ({:.1} GB commit, {:.1} GB RAM free)", ram_gb(m.available_commit), ram_gb(m.available_physical)),
+                    (Some(m), Some(v)) => format!(
+                        " ({:.1} GB commit, {:.1} GB RAM, {:.1} GB GPU free)",
+                        ram_gb(m.available_commit),
+                        ram_gb(m.available_physical),
+                        v as f64 / 1024.0
+                    ),
+                    (Some(m), None) => format!(
+                        " ({:.1} GB commit, {:.1} GB RAM free)",
+                        ram_gb(m.available_commit),
+                        ram_gb(m.available_physical)
+                    ),
                     (None, Some(v)) => format!(" ({:.1} GB GPU free)", v as f64 / 1024.0),
                     (None, None) => String::new(),
                 };
@@ -463,7 +571,11 @@ impl Engine {
     /// For these the frames NVDEC + scale_cuda hand the encoder were checked to be
     /// bit-identical to the CPU path; MPEG-4 Part 2 decodes differently and 4:2:2 is
     /// converted differently, so they stay on the CPU.
-    pub(super) fn gpu_decode_for(&self, streams: &video_spec::Streams, input: &Path) -> Option<(u32, u32)> {
+    pub(super) fn gpu_decode_for(
+        &self,
+        streams: &video_spec::Streams,
+        input: &Path,
+    ) -> Option<(u32, u32)> {
         let (encoder, allowed) = {
             let inner = self.lock();
             (inner.options.video_encoder(), inner.options.gpu_decoding)
@@ -481,15 +593,31 @@ impl Engine {
         cancel.is_cancelled() || self.lock().stop_requested
     }
 
-    pub(super) async fn probe_streams(&self, path: &Path, cancel: &CancellationToken) -> Result<video_spec::Streams, Unfinished> {
+    pub(super) async fn probe_streams(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<video_spec::Streams, Unfinished> {
         self.video_runner.probe_streams(self, path, cancel).await
     }
 
-    pub(super) async fn same_audio_track(&self, a: &Path, b: &Path, index: usize, cancel: &CancellationToken) -> Result<bool, Unfinished> {
-        self.video_runner.same_audio_track(self, a, b, index, cancel).await
+    pub(super) async fn same_audio_track(
+        &self,
+        a: &Path,
+        b: &Path,
+        index: usize,
+        cancel: &CancellationToken,
+    ) -> Result<bool, Unfinished> {
+        self.video_runner
+            .same_audio_track(self, a, b, index, cancel)
+            .await
     }
 
-    pub(super) async fn video_timing(&self, path: &Path, cancel: &CancellationToken) -> Result<Option<(u64, f64)>, Unfinished> {
+    pub(super) async fn video_timing(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Option<(u64, f64)>, Unfinished> {
         self.video_runner.video_timing(self, path, cancel).await
     }
 
@@ -501,18 +629,34 @@ impl Engine {
         threads: Option<usize>,
         cancel: &CancellationToken,
     ) -> Result<Result<(f64, f64), String>, super::vmaf::Stopped> {
-        self.video_runner.measure_vmaf(self, original, encoded, duration_sec, threads, cancel).await
+        self.video_runner
+            .measure_vmaf(self, original, encoded, duration_sec, threads, cancel)
+            .await
     }
 
     /// What `path` holds besides its picture (audio, subtitles, attachments, covers,
     /// chapters) and its length, from `ffmpeg -i`. `Unfinished` when a probe didn't finish:
     /// never read as "nothing there" (an encode would drop the tracks it didn't know about).
-    #[expect(clippy::disallowed_methods, reason = "the probe runner: output read through `probe_output` with the release token and time limits")]
-    async fn ffmpeg_probe_streams(&self, path: &Path, cancel: &CancellationToken) -> Result<video_spec::Streams, Unfinished> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the probe runner: output read through `probe_output` with the release token and time limits"
+    )]
+    async fn ffmpeg_probe_streams(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<video_spec::Streams, Unfinished> {
         let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
-        cmd.args(["-hide_banner", "-i"]).arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
+        cmd.args(["-hide_banner", "-i"])
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
         system::configure_background_command(&mut cmd, true);
-        let out = probe_output(&mut cmd, Some(cancel), PROBE_LIMIT).await.ok_or(Unfinished)?;
+        let out = probe_output(&mut cmd, Some(cancel), PROBE_LIMIT)
+            .await
+            .ok_or(Unfinished)?;
         let listing = String::from_utf8_lossy(&out.stderr);
         if !video_spec::listing_opened(&listing) {
             // Busy (another program had it open), no access, gone: an empty listing would
@@ -525,13 +669,25 @@ impl Engine {
             let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
             cmd.args(["-hide_banner", "-i"])
                 .arg(path)
-                .args(["-map", "0:V:0", "-frames:v", "1", "-vf", "showinfo", "-f", "null", "-"])
+                .args([
+                    "-map",
+                    "0:V:0",
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "showinfo",
+                    "-f",
+                    "null",
+                    "-",
+                ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped())
                 .kill_on_drop(true);
             system::configure_background_command(&mut cmd, true);
-            let out = probe_output(&mut cmd, Some(cancel), PROBE_LIMIT).await.ok_or(Unfinished)?;
+            let out = probe_output(&mut cmd, Some(cancel), PROBE_LIMIT)
+                .await
+                .ok_or(Unfinished)?;
             let text = String::from_utf8_lossy(&out.stderr);
             if !streams.apply_hdr_showinfo(out.status.success(), &text) {
                 // The first frame wasn't decoded: "no HDR10+" would let its dynamic metadata
@@ -545,20 +701,39 @@ impl Engine {
     /// Whether audio track `index` of `a` and `b` decodes to the same samples (compared as
     /// 32-bit PCM, so 16- and 24-bit sources and their FLAC compare alike). `Unfinished` when
     /// a decode didn't finish; a failed decode is "not the same".
-    #[expect(clippy::disallowed_methods, reason = "the probe runner: output read through `probe_output` with the release token and time limits")]
-    async fn ffmpeg_same_audio_track(&self, a: &Path, b: &Path, index: usize, cancel: &CancellationToken) -> Result<bool, Unfinished> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the probe runner: output read through `probe_output` with the release token and time limits"
+    )]
+    async fn ffmpeg_same_audio_track(
+        &self,
+        a: &Path,
+        b: &Path,
+        index: usize,
+        cancel: &CancellationToken,
+    ) -> Result<bool, Unfinished> {
         let md5 = |p: &Path| {
             let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
             cmd.args(["-hide_banner", "-v", "error", "-i"])
                 .arg(p)
-                .args(["-map", &format!("0:a:{index}"), "-c:a", "pcm_s32le", "-f", "md5", "-"])
+                .args([
+                    "-map",
+                    &format!("0:a:{index}"),
+                    "-c:a",
+                    "pcm_s32le",
+                    "-f",
+                    "md5",
+                    "-",
+                ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .kill_on_drop(true);
             system::configure_background_command(&mut cmd, true);
             async move {
-                let out = probe_output(&mut cmd, Some(cancel), LONG_PROBE_LIMIT).await.ok_or(Unfinished)?;
+                let out = probe_output(&mut cmd, Some(cancel), LONG_PROBE_LIMIT)
+                    .await
+                    .ok_or(Unfinished)?;
                 Ok(out.status.success().then_some(out.stdout))
             }
         };
@@ -572,13 +747,32 @@ impl Engine {
     /// (GIF/WebP) are counted by decoding: GIF's demuxer hands trailing extension blocks
     /// (Photoshop's XMP) over as an extra packet. `Ok(None)` when unreadable, `Unfinished`
     /// when the read didn't finish.
-    #[expect(clippy::disallowed_methods, reason = "the probe runner: output read through `probe_output` with the release token and time limits")]
-    async fn ffmpeg_video_timing(&self, path: &Path, cancel: &CancellationToken) -> Result<Option<(u64, f64)>, Unfinished> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the probe runner: output read through `probe_output` with the release token and time limits"
+    )]
+    async fn ffmpeg_video_timing(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Option<(u64, f64)>, Unfinished> {
         let mut cmd = tokio::process::Command::new(&self.ffmpeg_path);
-        cmd.args(["-hide_banner", "-v", "error", "-i"]).arg(path).args(["-map", "0:v:0"]);
+        cmd.args(["-hide_banner", "-v", "error", "-i"])
+            .arg(path)
+            .args(["-map", "0:v:0"]);
         if args::is_animated_picture(path) {
             // Each decoded frame keeps the GIF/WebP's own delay; wrapped_avframe skips any encoding.
-            cmd.args(["-fps_mode", "passthrough", "-enc_time_base", "demux", "-c:v", "wrapped_avframe", "-f", "framecrc", "-"]);
+            cmd.args([
+                "-fps_mode",
+                "passthrough",
+                "-enc_time_base",
+                "demux",
+                "-c:v",
+                "wrapped_avframe",
+                "-f",
+                "framecrc",
+                "-",
+            ]);
         } else {
             cmd.args(["-map", "0:a?", "-c", "copy", "-f", "framemd5", "-"]);
         }
@@ -587,11 +781,15 @@ impl Engine {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         system::configure_background_command(&mut cmd, true);
-        let out = probe_output(&mut cmd, Some(cancel), LONG_PROBE_LIMIT).await.ok_or(Unfinished)?;
+        let out = probe_output(&mut cmd, Some(cancel), LONG_PROBE_LIMIT)
+            .await
+            .ok_or(Unfinished)?;
         if !out.status.success() {
             return Ok(None);
         }
-        Ok(video_spec::packet_timing(&String::from_utf8_lossy(&out.stdout)))
+        Ok(video_spec::packet_timing(&String::from_utf8_lossy(
+            &out.stdout,
+        )))
     }
 }
 
@@ -627,7 +825,12 @@ mod tests {
         }
         let rt = tokio::runtime::Runtime::new().unwrap();
         let data = std::env::temp_dir().join(format!("mo-job-token-{}", std::process::id()));
-        let engine = Engine::new(Box::new(Quiet), &data, std::path::PathBuf::from("ffmpeg.exe"), rt.handle().clone());
+        let engine = Engine::new(
+            Box::new(Quiet),
+            &data,
+            std::path::PathBuf::from("ffmpeg.exe"),
+            rt.handle().clone(),
+        );
         let token = {
             let mut inner = engine.lock();
             inner.working = true;
@@ -636,11 +839,20 @@ mod tests {
         };
         assert!(!engine.is_job_released(&token));
         engine.set_paused(true);
-        assert!(engine.is_job_released(&token), "the job's own token was cancelled by the Pause");
+        assert!(
+            engine.is_job_released(&token),
+            "the job's own token was cancelled by the Pause"
+        );
         engine.set_paused(false);
         let next_token = engine.lock().release.clone();
-        assert!(!engine.is_job_released(&next_token), "jobs started after Resume use the new token");
-        assert!(engine.is_job_released(&token), "released job keeps seeing its old cancelled token");
+        assert!(
+            !engine.is_job_released(&next_token),
+            "jobs started after Resume use the new token"
+        );
+        assert!(
+            engine.is_job_released(&token),
+            "released job keeps seeing its old cancelled token"
+        );
         engine.lock().working = false;
         let _ = std::fs::remove_dir_all(&data);
     }
@@ -655,11 +867,17 @@ mod tests {
         rt.block_on(async {
             let endless = || {
                 let mut cmd = tokio::process::Command::new("ping");
-                cmd.args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).kill_on_drop(true);
+                cmd.args(["-n", "60", "127.0.0.1"])
+                    .stdout(Stdio::null())
+                    .kill_on_drop(true);
                 cmd
             };
             let t = std::time::Instant::now();
-            assert!(super::probe_output(&mut endless(), None, Duration::from_secs(1)).await.is_none());
+            assert!(
+                super::probe_output(&mut endless(), None, Duration::from_secs(1))
+                    .await
+                    .is_none()
+            );
             assert!(t.elapsed() < Duration::from_secs(10), "time limit");
             let stop = tokio_util::sync::CancellationToken::new();
             let later = stop.clone();
@@ -668,11 +886,17 @@ mod tests {
                 later.cancel();
             });
             let t = std::time::Instant::now();
-            assert!(super::probe_output(&mut endless(), Some(&stop), Duration::from_secs(600)).await.is_none());
+            assert!(
+                super::probe_output(&mut endless(), Some(&stop), Duration::from_secs(600))
+                    .await
+                    .is_none()
+            );
             assert!(t.elapsed() < Duration::from_secs(10), "Stop");
             let mut quick = tokio::process::Command::new("cmd");
             quick.args(["/c", "echo", "hi"]).kill_on_drop(true);
-            let out = super::probe_output(&mut quick, None, Duration::from_secs(60)).await.unwrap();
+            let out = super::probe_output(&mut quick, None, Duration::from_secs(60))
+                .await
+                .unwrap();
             assert!(String::from_utf8_lossy(&out.stdout).contains("hi"));
         });
     }
@@ -684,10 +908,16 @@ mod tests {
         for code in [8, 1455] {
             let mut diag = crate::progress::Diagnostics::default();
             let status = super::spawn_failure(&std::io::Error::from_raw_os_error(code), &mut diag);
-            assert!(matches!(status, super::AttemptStatus::Exited(1)) && diag.out_of_memory, "os error {code}");
+            assert!(
+                matches!(status, super::AttemptStatus::Exited(1)) && diag.out_of_memory,
+                "os error {code}"
+            );
         }
         let mut diag = crate::progress::Diagnostics::default();
         let status = super::spawn_failure(&std::io::Error::from_raw_os_error(2), &mut diag);
-        assert!(matches!(status, super::AttemptStatus::SpawnError(_)) && !diag.out_of_memory, "a missing ffmpeg is fatal");
+        assert!(
+            matches!(status, super::AttemptStatus::SpawnError(_)) && !diag.out_of_memory,
+            "a missing ffmpeg is fatal"
+        );
     }
 }

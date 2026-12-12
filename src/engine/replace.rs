@@ -54,7 +54,13 @@ pub(super) struct Pending {
 
 impl Pending {
     fn line(&self) -> String {
-        format!("+\t{}\t{}\t{}\t{}\n", self.size, self.temp.display(), self.original.display(), self.target.display())
+        format!(
+            "+\t{}\t{}\t{}\t{}\n",
+            self.size,
+            self.temp.display(),
+            self.original.display(),
+            self.target.display()
+        )
     }
 }
 
@@ -96,8 +102,15 @@ impl CommitJournal {
     /// `complete` accepts (ffmpeg can read it) is given the stem's name; an unreadable video,
     /// audio or picture temp is half-made and goes; a document's temp is left alone, and so is
     /// any temp `complete` couldn't check (`None`: ffmpeg didn't run).
-    #[expect(clippy::disallowed_methods, reason = "a temp the journal or `could_be_source` vouches for is renamed to a free name (`free_target`), never over a file")]
-    pub(super) fn settle_orphan_temp(&self, temp: &Path, complete: &dyn Fn(&Path) -> Option<bool>) -> std::io::Result<Settled> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a temp the journal or `could_be_source` vouches for is renamed to a free name (`free_target`), never over a file"
+    )]
+    pub(super) fn settle_orphan_temp(
+        &self,
+        temp: &Path,
+        complete: &dyn Fn(&Path) -> Option<bool>,
+    ) -> std::io::Result<Settled> {
         let size = std::fs::metadata(temp)?.len();
         if let Some(p) = self.pending_for(temp).filter(|p| p.size == size) {
             if p.original.is_file() {
@@ -110,21 +123,28 @@ impl CommitJournal {
             self.journal_end(temp);
             return Ok(Settled::Recovered(target));
         }
-        let name = temp.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
+        let name = temp
+            .file_name()
+            .map_or_default(|n| n.to_string_lossy().into_owned());
         // ASCII lowercase keeps the byte offsets, so the cut always lands on a character boundary.
         let lower = name.to_ascii_lowercase();
-        let cut = lower.find(".mediaopti.").or_else(|| lower.find(".batchviproc.")).unwrap_or(0);
+        let cut = lower
+            .find(".mediaopti.")
+            .or_else(|| lower.find(".batchviproc."))
+            .unwrap_or(0);
         let stem = &name[..cut];
         if stem.is_empty() {
             return Ok(Settled::LeftAlone);
         }
-        let video_temp = lower[cut..].starts_with(".mediaopti.w") || lower[cut..].starts_with(".batchviproc.");
+        let video_temp =
+            lower[cut..].starts_with(".mediaopti.w") || lower[cut..].starts_with(".batchviproc.");
         let dir = temp.parent().unwrap_or(Path::new("."));
         let original_exists = std::fs::read_dir(dir)?.filter_map(Result::ok).any(|e| {
             let p = e.path();
             p != temp
                 && !is_orphan_temp(&p)
-                && p.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(stem))
+                && p.file_stem()
+                    .is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(stem))
                 && could_be_source(&p, temp, video_temp)
                 && e.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
         });
@@ -140,7 +160,8 @@ impl CommitJournal {
                 // A video, audio or picture temp ffmpeg can't read is half-made: an older version
                 // set an original aside only after its new version was verified (and readable). A
                 // document's temp can't be checked that way: never deleted on a guess.
-                let document = crate::format::Kind::of(temp).is_some_and(crate::format::Kind::is_document);
+                let document =
+                    crate::format::Kind::of(temp).is_some_and(crate::format::Kind::is_document);
                 if document {
                     return Ok(Settled::LeftAlone);
                 }
@@ -148,7 +169,9 @@ impl CommitJournal {
                 return Ok(Settled::Removed);
             }
         }
-        let ext = temp.extension().map_or_default(|e| e.to_string_lossy().into_owned());
+        let ext = temp
+            .extension()
+            .map_or_default(|e| e.to_string_lossy().into_owned());
         let target = free_target(&dir.join(format!("{stem}.{ext}")))?;
         std::fs::rename(temp, &target)?;
         Ok(Settled::Recovered(target))
@@ -162,7 +185,8 @@ impl CommitJournal {
         let removed = clean_claims(&claims_path);
 
         let pending_path = data_dir.join("pending-replacements.txt");
-        let text = std::fs::read(&pending_path).map_or_default(|b| String::from_utf8_lossy(&b).into_owned());
+        let text = std::fs::read(&pending_path)
+            .map_or_default(|b| String::from_utf8_lossy(&b).into_owned());
         let mut live = parse_journal(&text);
         live.retain(|_, p| p.temp.is_file() || !volume_mounted(&p.temp));
         let mut journal = Journal {
@@ -199,7 +223,9 @@ impl CommitJournal {
     }
 
     fn journal(&self) -> std::sync::MutexGuard<'_, Journal> {
-        self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn pending_for(&self, temp: &Path) -> Option<Pending> {
@@ -229,8 +255,15 @@ impl CommitJournal {
     fn claim_new_name(&self, path: &Path) -> std::io::Result<()> {
         system::claim_new_name(path)?;
         if let Some(journal) = &self.claims_path {
-            let _guard = self.claims_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(journal) {
+            let _guard = self
+                .claims_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(journal)
+            {
                 use std::io::Write;
                 let _ = writeln!(f, "{}", path.display());
             }
@@ -239,7 +272,12 @@ impl CommitJournal {
     }
 
     fn journal_start(&self, temp: &Path, original: &Path, target: &Path) -> std::io::Result<()> {
-        let entry = Pending { temp: temp.to_path_buf(), size: std::fs::metadata(temp)?.len(), original: original.to_path_buf(), target: target.to_path_buf() };
+        let entry = Pending {
+            temp: temp.to_path_buf(),
+            size: std::fs::metadata(temp)?.len(),
+            original: original.to_path_buf(),
+            target: target.to_path_buf(),
+        };
         let mut j = self.journal();
         if let Some(path) = &j.path {
             history::append_lines(path, &entry.line(), true)?;
@@ -279,7 +317,9 @@ impl CommitJournal {
         }
         if let Err(err) = system::flush_to_disk(tmp) {
             let _ = system::remove_file_if_exists(tmp);
-            return Err(format!("could not write the new version to the disk: {err}"));
+            return Err(format!(
+                "could not write the new version to the disk: {err}"
+            ));
         }
         if let Err(err) = note(tmp) {
             let _ = system::remove_file_if_exists(tmp);
@@ -290,7 +330,8 @@ impl CommitJournal {
             return Err(format!("could not note the replacement: {err}"));
         }
         system::die_here_in_tests("noted");
-        let Err(err) = system::replace_file_with_retry(tmp, final_target, original, disposal) else {
+        let Err(err) = system::replace_file_with_retry(tmp, final_target, original, disposal)
+        else {
             self.journal_end(tmp);
             return Ok(());
         };
@@ -301,7 +342,9 @@ impl CommitJournal {
         }
         let gone_to = match disposal {
             system::Disposal::RecycleBin => "is in the Recycle Bin".to_string(),
-            system::Disposal::MoveTo(dest) => format!("was moved to {}", dest.parent().unwrap_or(dest).display()),
+            system::Disposal::MoveTo(dest) => {
+                format!("was moved to {}", dest.parent().unwrap_or(dest).display())
+            }
             system::Disposal::Delete => "was deleted".to_string(),
         };
         Err(format!(
@@ -314,7 +357,11 @@ impl CommitJournal {
         if let Candidate::SiblingTemp { path, .. } = *cand {
             if !self.kept_for_its_name(path) {
                 if let Err(err) = system::remove_file_if_exists(path) {
-                    let when = if err.raw_os_error() == Some(32) { "still open by another process" } else { "error" };
+                    let when = if err.raw_os_error() == Some(32) {
+                        "still open by another process"
+                    } else {
+                        "error"
+                    };
                     warn(format!(
                         "Could not remove temporary file {} ({when}: {err}); the next scan removes it",
                         path.display()
@@ -328,10 +375,16 @@ impl CommitJournal {
     /// to atomically claim `desired_target`, returning `Collision` if a file already holds that name.
     pub(super) fn try_claim_first(&self, original: &Path, desired_target: &Path) -> ClaimStep {
         if desired_target == original {
-            return ClaimStep::Ready { target: original.to_path_buf(), claimed: false };
+            return ClaimStep::Ready {
+                target: original.to_path_buf(),
+                claimed: false,
+            };
         }
         if self.claim_new_name(desired_target).is_ok() {
-            ClaimStep::Ready { target: desired_target.to_path_buf(), claimed: true }
+            ClaimStep::Ready {
+                target: desired_target.to_path_buf(),
+                claimed: true,
+            }
         } else {
             ClaimStep::Collision(desired_target.to_path_buf())
         }
@@ -352,7 +405,10 @@ impl CommitJournal {
 
     /// Phase 2a: commits a candidate to a claimed (or in-place) target after re-checking `file_state`.
     #[allow(clippy::too_many_arguments)]
-    #[expect(clippy::disallowed_methods, reason = "the commit itself: the new version goes to an unclaimed temp name next to the original, journal first")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the commit itself: the new version goes to an unclaimed temp name next to the original, journal first"
+    )]
     pub(super) fn commit_claimed(
         &self,
         original: &Path,
@@ -395,14 +451,23 @@ impl CommitJournal {
         };
         let sibling = match cand {
             Candidate::SiblingTemp { path, .. } => path.to_path_buf(),
-            Candidate::WorkFile { path, worker_id, .. } => {
-                let stem = original.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
+            Candidate::WorkFile {
+                path, worker_id, ..
+            } => {
+                let stem = original
+                    .file_stem()
+                    .map_or_default(|s| s.to_string_lossy().into_owned());
                 let out_ext = args::ext_lower(target);
-                let s = self.unclaimed_temp(|n| original.with_file_name(format!("{stem}.mediaopti.i{n}.{out_ext}")), worker_id);
+                let s = self.unclaimed_temp(
+                    |n| original.with_file_name(format!("{stem}.mediaopti.i{n}.{out_ext}")),
+                    worker_id,
+                );
                 if let Err(err) = std::fs::copy(path, &s) {
                     let _ = system::remove_file_if_exists(&s);
                     unclaim();
-                    return CommitOutcome::Failed(format!("could not write next to the original: {err}"));
+                    return CommitOutcome::Failed(format!(
+                        "could not write next to the original: {err}"
+                    ));
                 }
                 s
             }
@@ -415,14 +480,24 @@ impl CommitJournal {
             return CommitOutcome::Failed(err);
         }
         if let Err(err) = system::restore_attributes(target, &attrs) {
-            warn(format!("Could not restore the dates and attributes of {}: {err}", target.display()));
+            warn(format!(
+                "Could not restore the dates and attributes of {}: {err}",
+                target.display()
+            ));
         }
-        CommitOutcome::Replaced { target: target.to_path_buf(), renamed: claimed, size: cand.size() }
+        CommitOutcome::Replaced {
+            target: target.to_path_buf(),
+            renamed: claimed,
+            size: cand.size(),
+        }
     }
 
     /// Phase 2b: resolves a collision where `existing` holds the same content as `original`.
     #[allow(clippy::too_many_arguments)]
-    #[expect(clippy::disallowed_methods, reason = "copies the new version to an unclaimed temp name next to the existing file")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "copies the new version to an unclaimed temp name next to the existing file"
+    )]
     pub(super) fn commit_same_content(
         &self,
         original: &Path,
@@ -459,28 +534,47 @@ impl CommitJournal {
         let replaceable = system::hard_link_count(existing).unwrap_or(1) <= 1;
         match candidate {
             Some(cand) if cand.size() < theirs && replaceable => {
-                let attrs = std::fs::metadata(original).map(|m| OriginalAttributes::from_metadata(&m));
+                let attrs =
+                    std::fs::metadata(original).map(|m| OriginalAttributes::from_metadata(&m));
                 let sibling = match cand {
                     Candidate::SiblingTemp { path, .. } => path.to_path_buf(),
-                    Candidate::WorkFile { path, worker_id, .. } => {
-                        let stem = existing.file_stem().map_or_default(|s| s.to_string_lossy().into_owned());
+                    Candidate::WorkFile {
+                        path, worker_id, ..
+                    } => {
+                        let stem = existing
+                            .file_stem()
+                            .map_or_default(|s| s.to_string_lossy().into_owned());
                         let ext = args::ext_lower(existing);
-                        let s = self.unclaimed_temp(|n| existing.with_file_name(format!("{stem}.mediaopti.i{n}.{ext}")), worker_id);
+                        let s = self.unclaimed_temp(
+                            |n| existing.with_file_name(format!("{stem}.mediaopti.i{n}.{ext}")),
+                            worker_id,
+                        );
                         if let Err(err) = std::fs::copy(path, &s) {
                             let _ = system::remove_file_if_exists(&s);
-                            return CommitOutcome::Failed(format!("could not write next to the original: {err}"));
+                            return CommitOutcome::Failed(format!(
+                                "could not write next to the original: {err}"
+                            ));
                         }
                         s
                     }
                 };
-                if let Err(err) = self.replace_original(&sibling, existing, existing, &disposal.for_sibling(existing), note) {
+                if let Err(err) = self.replace_original(
+                    &sibling,
+                    existing,
+                    existing,
+                    &disposal.for_sibling(existing),
+                    note,
+                ) {
                     if !self.kept_for_its_name(&sibling) {
                         let _ = system::remove_file_if_exists(&sibling);
                     }
                     return CommitOutcome::Failed(err);
                 }
                 if let Err(err) = attrs.and_then(|a| system::restore_attributes(existing, &a)) {
-                    warn(format!("Could not restore the dates and attributes of {}: {err}", existing.display()));
+                    warn(format!(
+                        "Could not restore the dates and attributes of {}: {err}",
+                        existing.display()
+                    ));
                 }
                 match system::dispose(original, disposal) {
                     Ok(()) => CommitOutcome::DuplicateReplaced {
@@ -504,14 +598,20 @@ impl CommitJournal {
                         saved_bytes: before_size,
                         final_size: theirs,
                     },
-                    Err(err) => CommitOutcome::Failed(format!("could not remove it (same content as {}): {err}", existing.display())),
+                    Err(err) => CommitOutcome::Failed(format!(
+                        "could not remove it (same content as {}): {err}",
+                        existing.display()
+                    )),
                 }
             }
             cand => {
                 if let Some(c) = &cand {
                     self.discard_candidate(c, warn);
                 }
-                CommitOutcome::DuplicateKeptBoth { existing: existing.to_path_buf(), hard_linked: !replaceable }
+                CommitOutcome::DuplicateKeptBoth {
+                    existing: existing.to_path_buf(),
+                    hard_linked: !replaceable,
+                }
             }
         }
     }
@@ -541,7 +641,17 @@ impl CommitJournal {
             ClaimStep::Ready { target, claimed } => (target, claimed),
             ClaimStep::Collision(existing) => {
                 if same_content(&existing)? {
-                    return Ok(self.commit_same_content(original, &existing, initial_state, before_size, candidate, disposal, is_busy, note, warn));
+                    return Ok(self.commit_same_content(
+                        original,
+                        &existing,
+                        initial_state,
+                        before_size,
+                        candidate,
+                        disposal,
+                        is_busy,
+                        note,
+                        warn,
+                    ));
                 }
                 let Some(numbered) = self.claim_numbered(&existing) else {
                     if let Some(c) = &candidate {
@@ -552,17 +662,34 @@ impl CommitJournal {
                 (numbered, true)
             }
         };
-        Ok(self.commit_claimed(original, &target, claimed, initial_state, candidate, disposal, note, warn))
+        Ok(self.commit_claimed(
+            original,
+            &target,
+            claimed,
+            initial_state,
+            candidate,
+            disposal,
+            note,
+            warn,
+        ))
     }
 }
 
-#[expect(clippy::disallowed_methods, reason = "removes only empty placeholders this app claimed (listed in its claims journal)")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "removes only empty placeholders this app claimed (listed in its claims journal)"
+)]
 fn clean_claims(journal: &Path) -> usize {
-    let Ok(text) = std::fs::read_to_string(journal) else { return 0 };
+    let Ok(text) = std::fs::read_to_string(journal) else {
+        return 0;
+    };
     let removed = text
         .lines()
         .map(Path::new)
-        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == 0) && std::fs::remove_file(p).is_ok())
+        .filter(|p| {
+            std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == 0)
+                && std::fs::remove_file(p).is_ok()
+        })
         .count();
     let _ = std::fs::write(journal, "");
     removed
@@ -604,7 +731,12 @@ fn parse_journal(text: &str) -> HashMap<String, Pending> {
         match line.split('\t').collect::<Vec<_>>().as_slice() {
             ["+", size, temp, original, target] => {
                 let Ok(size) = size.parse() else { continue };
-                let entry = Pending { temp: PathBuf::from(temp), size, original: PathBuf::from(original), target: PathBuf::from(target) };
+                let entry = Pending {
+                    temp: PathBuf::from(temp),
+                    size,
+                    original: PathBuf::from(original),
+                    target: PathBuf::from(target),
+                };
                 live.insert(journal_key(Path::new(temp)), entry);
             }
             ["-", temp] => {
@@ -623,7 +755,8 @@ pub(super) fn is_orphan_temp(path: &Path) -> bool {
     static TEMP: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"(?i)\.(mediaopti\.[wi]|batchviproc\.w)\d+\.[a-z0-9]+$").unwrap()
     });
-    path.file_name().is_some_and(|n| TEMP.is_match(&n.to_string_lossy()))
+    path.file_name()
+        .is_some_and(|n| TEMP.is_match(&n.to_string_lossy()))
 }
 
 struct ReplacingGuard<'a>(&'a CommitJournal);
@@ -646,7 +779,11 @@ impl Engine {
         if let Err(err) = system::remove_file_if_exists(path) {
             // Error 32: still open, mostly by an ffmpeg that is quitting after Stop. The next
             // scan's cleanup (`settle_orphan_temp`) removes it.
-            let when = if err.raw_os_error() == Some(32) { "still open by another process" } else { "error" };
+            let when = if err.raw_os_error() == Some(32) {
+                "still open by another process"
+            } else {
+                "error"
+            };
             self.log(format!(
                 "Could not remove temporary file {} ({when}: {err}); the next scan removes it",
                 path.display()
@@ -664,7 +801,11 @@ pub(super) enum Candidate<'a> {
     SiblingTemp { path: &'a Path, size: u64 },
     /// Sits in a private work folder (images/audio/docs); copied next to the target right
     /// before `replace_original`.
-    WorkFile { path: &'a Path, size: u64, worker_id: u32 },
+    WorkFile {
+        path: &'a Path,
+        size: u64,
+        worker_id: u32,
+    },
 }
 
 impl Candidate<'_> {
@@ -687,16 +828,31 @@ pub(super) enum ClaimStep {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum CommitOutcome {
     /// Replaced original (in place or at a newly claimed target name).
-    Replaced { target: PathBuf, renamed: bool, size: u64 },
+    Replaced {
+        target: PathBuf,
+        renamed: bool,
+        size: u64,
+    },
     /// Extension-fix rename only (no smaller candidate was produced).
     Renamed(PathBuf),
     /// Existing file at target had the same content and our candidate replaced it; original disposed.
-    DuplicateReplaced { existing: PathBuf, saved_bytes: u64, final_size: u64 },
+    DuplicateReplaced {
+        existing: PathBuf,
+        saved_bytes: u64,
+        final_size: u64,
+    },
     /// Existing file at target had the same content and was already smaller/equal; original disposed.
-    DuplicateKeptExisting { existing: PathBuf, saved_bytes: u64, final_size: u64 },
+    DuplicateKeptExisting {
+        existing: PathBuf,
+        saved_bytes: u64,
+        final_size: u64,
+    },
     /// Existing file at target had the same content, was bigger than ours, and could not be replaced
     /// (hard link, or no smaller candidate): both files kept untouched (Option A).
-    DuplicateKeptBoth { existing: PathBuf, hard_linked: bool },
+    DuplicateKeptBoth {
+        existing: PathBuf,
+        hard_linked: bool,
+    },
     /// Existing file at target has the same content and another worker is processing it now.
     BusyDuplicate(PathBuf),
     /// Original changed on disk while being processed (or during same-content check).
@@ -727,25 +883,56 @@ mod tests {
         w("sky.png", b""); // the conversion's placeholder
         w("sky.mediaopti.i2.png", b"finished conversion");
         let yes = |_: &Path| Some(true);
-        assert_eq!(j.settle_orphan_temp(&dir.join("clip.mediaopti.w1.mp4"), &yes).unwrap(), Settled::Removed);
+        assert_eq!(
+            j.settle_orphan_temp(&dir.join("clip.mediaopti.w1.mp4"), &yes)
+                .unwrap(),
+            Settled::Removed
+        );
         assert!(!dir.join("clip.mediaopti.w1.mp4").exists() && dir.join("clip.mkv").exists());
-        assert_eq!(j.settle_orphan_temp(&dir.join("pic.mediaopti.i3.png"), &yes).unwrap(), Settled::Recovered(dir.join("pic.png")));
-        assert_eq!(std::fs::read(dir.join("pic.png")).unwrap(), b"finished new version");
-        assert_eq!(j.settle_orphan_temp(&dir.join("sky.mediaopti.i2.png"), &yes).unwrap(), Settled::Recovered(dir.join("sky.png")));
-        assert_eq!(std::fs::read(dir.join("sky.png")).unwrap(), b"finished conversion");
+        assert_eq!(
+            j.settle_orphan_temp(&dir.join("pic.mediaopti.i3.png"), &yes)
+                .unwrap(),
+            Settled::Recovered(dir.join("pic.png"))
+        );
+        assert_eq!(
+            std::fs::read(dir.join("pic.png")).unwrap(),
+            b"finished new version"
+        );
+        assert_eq!(
+            j.settle_orphan_temp(&dir.join("sky.mediaopti.i2.png"), &yes)
+                .unwrap(),
+            Settled::Recovered(dir.join("sky.png"))
+        );
+        assert_eq!(
+            std::fs::read(dir.join("sky.png")).unwrap(),
+            b"finished conversion"
+        );
         // Unreadable media, original gone, not in the journal: half-made, removed.
         w("cut.mediaopti.w2.mp4", b"truncated");
-        assert_eq!(j.settle_orphan_temp(&dir.join("cut.mediaopti.w2.mp4"), &|_: &Path| Some(false)).unwrap(), Settled::Removed);
+        assert_eq!(
+            j.settle_orphan_temp(&dir.join("cut.mediaopti.w2.mp4"), &|_: &Path| Some(false))
+                .unwrap(),
+            Settled::Removed
+        );
         assert!(!dir.join("cut.mediaopti.w2.mp4").exists() && !dir.join("cut.mp4").exists());
         // A document's temp can't be checked: left alone, never deleted on a guess.
         w("book.mediaopti.i4.pdf", b"maybe the only copy");
-        assert_eq!(j.settle_orphan_temp(&dir.join("book.mediaopti.i4.pdf"), &|_: &Path| Some(false)).unwrap(), Settled::LeftAlone);
+        assert_eq!(
+            j.settle_orphan_temp(&dir.join("book.mediaopti.i4.pdf"), &|_: &Path| Some(false))
+                .unwrap(),
+            Settled::LeftAlone
+        );
         assert!(dir.join("book.mediaopti.i4.pdf").exists());
         // ffmpeg couldn't run (missing, out of memory, out of time): nothing was learned
         // about the temp, which may be the only copy under that name: left alone.
         w("song.mediaopti.i1.flac", b"maybe the only copy");
-        let no_ffmpeg = |p: &Path| super::super::scan::media_readable(&dir.join("missing-ffmpeg.exe"), p);
-        assert_eq!(j.settle_orphan_temp(&dir.join("song.mediaopti.i1.flac"), &no_ffmpeg).unwrap(), Settled::LeftAlone);
+        let no_ffmpeg =
+            |p: &Path| super::super::scan::media_readable(&dir.join("missing-ffmpeg.exe"), p);
+        assert_eq!(
+            j.settle_orphan_temp(&dir.join("song.mediaopti.i1.flac"), &no_ffmpeg)
+                .unwrap(),
+            Settled::LeftAlone
+        );
         assert!(dir.join("song.mediaopti.i1.flac").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -765,15 +952,26 @@ mod tests {
         w("album.cue", b"cue sheet");
         w("album.mediaopti.i2.flac", b"finished flac");
         let yes = |_: &Path| Some(true);
-        let video = j.settle_orphan_temp(&dir.join("IMG_1.mediaopti.w1.mp4"), &yes).unwrap();
+        let video = j
+            .settle_orphan_temp(&dir.join("IMG_1.mediaopti.w1.mp4"), &yes)
+            .unwrap();
         assert_eq!(video, Settled::Recovered(dir.join("IMG_1.mp4")));
-        assert_eq!(std::fs::read(dir.join("IMG_1.mp4")).unwrap(), b"finished video");
-        let flac = j.settle_orphan_temp(&dir.join("album.mediaopti.i2.flac"), &yes).unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("IMG_1.mp4")).unwrap(),
+            b"finished video"
+        );
+        let flac = j
+            .settle_orphan_temp(&dir.join("album.mediaopti.i2.flac"), &yes)
+            .unwrap();
         assert_eq!(flac, Settled::Recovered(dir.join("album.flac")));
         // A same-kind original still there: the temp is a half-made version.
         w("IMG_2.MOV", b"original");
         w("IMG_2.mediaopti.w1.mp4", b"half-made");
-        assert_eq!(j.settle_orphan_temp(&dir.join("IMG_2.mediaopti.w1.mp4"), &yes).unwrap(), Settled::Removed);
+        assert_eq!(
+            j.settle_orphan_temp(&dir.join("IMG_2.mediaopti.w1.mp4"), &yes)
+                .unwrap(),
+            Settled::Removed
+        );
         assert!(dir.join("IMG_2.MOV").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -793,7 +991,10 @@ mod tests {
         j.journal_start(&tmp, &orig, &orig).unwrap();
         std::fs::remove_file(&orig).unwrap(); // set aside, then the app stopped
         let unreadable = |_: &Path| Some(false);
-        assert_eq!(j.settle_orphan_temp(&tmp, &unreadable).unwrap(), Settled::Recovered(orig.clone()));
+        assert_eq!(
+            j.settle_orphan_temp(&tmp, &unreadable).unwrap(),
+            Settled::Recovered(orig.clone())
+        );
         assert_eq!(std::fs::read(&orig).unwrap(), b"new pdf");
         assert!(j.pending_for(&tmp).is_none());
 
@@ -801,7 +1002,10 @@ mod tests {
         std::fs::write(&orig, b"original").unwrap();
         std::fs::write(&tmp, b"new").unwrap();
         j.journal_start(&tmp, &orig, &orig).unwrap();
-        assert_eq!(j.settle_orphan_temp(&tmp, &unreadable).unwrap(), Settled::Removed);
+        assert_eq!(
+            j.settle_orphan_temp(&tmp, &unreadable).unwrap(),
+            Settled::Removed
+        );
         assert_eq!(std::fs::read(&orig).unwrap(), b"original");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -837,20 +1041,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let j = CommitJournal::in_memory();
-        let (orig, tmp) = (dir.join("report.docm"), dir.join("report.mediaopti.i1.docm"));
+        let (orig, tmp) = (
+            dir.join("report.docm"),
+            dir.join("report.mediaopti.i1.docm"),
+        );
         std::fs::write(&orig, b"original").unwrap();
         let zone = b"[ZoneTransfer]\r\nZoneId=3\r\n";
         std::fs::write(dir.join("report.docm:Zone.Identifier"), zone).unwrap();
         std::fs::write(dir.join("report.docm:app.tags"), b"red").unwrap();
         std::fs::write(&tmp, b"new").unwrap();
-        j.replace_original(&tmp, &orig, &orig, &system::Disposal::Delete, &|_: &Path| Ok(())).unwrap();
+        j.replace_original(
+            &tmp,
+            &orig,
+            &orig,
+            &system::Disposal::Delete,
+            &|_: &Path| Ok(()),
+        )
+        .unwrap();
         assert_eq!(std::fs::read(&orig).unwrap(), b"new");
-        assert_eq!(std::fs::read(dir.join("report.docm:Zone.Identifier")).unwrap(), zone);
-        assert_eq!(std::fs::read(dir.join("report.docm:app.tags")).unwrap(), b"red");
+        assert_eq!(
+            std::fs::read(dir.join("report.docm:Zone.Identifier")).unwrap(),
+            zone
+        );
+        assert_eq!(
+            std::fs::read(dir.join("report.docm:app.tags")).unwrap(),
+            b"red"
+        );
         // The volume check that lets FAT32/exFAT drives skip the copy says yes on NTFS (and
         // on the long-path form).
         assert!(system::has_named_streams(&orig));
-        let deep = dir.join("d".repeat(120)).join("e".repeat(120)).join("f.bin");
+        let deep = dir
+            .join("d".repeat(120))
+            .join("e".repeat(120))
+            .join("f.bin");
         assert!(system::has_named_streams(&deep), "unknown or long: yes");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -880,7 +1103,12 @@ mod tests {
         let temp = dir.join(format!("{stem}.mediaopti.w1.mp4"));
         std::fs::write(&temp, b"half-made").unwrap();
         let journal = CommitJournal::in_memory();
-        assert_eq!(journal.settle_orphan_temp(&temp, &|_: &Path| Some(true)).unwrap(), Settled::Removed);
+        assert_eq!(
+            journal
+                .settle_orphan_temp(&temp, &|_: &Path| Some(true))
+                .unwrap(),
+            Settled::Removed
+        );
         assert!(dir.join(format!("{stem}.mov")).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -893,15 +1121,23 @@ mod tests {
         assert!(!is_generated_name(Path::new(r"C:\v\clip.mp4")));
         assert!(is_orphan_temp(Path::new(r"C:\v\x.BatchViProc.w2.mp4")));
         assert!(is_orphan_temp(Path::new(r"C:\v\x.mediaopti.i12.png")));
-        assert!(!is_orphan_temp(Path::new(r"C:\v\notes.mediaopti.final.mp4")), "user file");
-        assert!(!is_orphan_temp(Path::new(r"C:\v\my.batchviproc.mp4")), "user file");
+        assert!(
+            !is_orphan_temp(Path::new(r"C:\v\notes.mediaopti.final.mp4")),
+            "user file"
+        );
+        assert!(
+            !is_orphan_temp(Path::new(r"C:\v\my.batchviproc.mp4")),
+            "user file"
+        );
     }
 
     /// A pending entry on an unplugged drive must not be dropped when the journal loads.
     #[test]
     fn volume_mounted_distinguishes_unplugged_drives() {
         assert!(volume_mounted(&std::env::temp_dir().join("x.tmp")));
-        assert!(!volume_mounted(Path::new(r"Q:\unplugged-drive-test\a.mediaopti.i1.png")));
+        assert!(!volume_mounted(Path::new(
+            r"Q:\unplugged-drive-test\a.mediaopti.i1.png"
+        )));
     }
 
     #[test]
@@ -914,10 +1150,18 @@ mod tests {
         std::fs::write(&filled, b"converted").unwrap();
         std::fs::write(&other, b"").unwrap(); // empty, but never claimed by the app
         let journal = dir.join("claimed-names.txt");
-        std::fs::write(&journal, format!("{}\n{}\n", empty.display(), filled.display())).unwrap();
+        std::fs::write(
+            &journal,
+            format!("{}\n{}\n", empty.display(), filled.display()),
+        )
+        .unwrap();
         assert_eq!(clean_claims(&journal), 1);
         assert!(!empty.exists() && filled.exists() && other.exists());
-        assert_eq!(std::fs::read_to_string(&journal).unwrap(), "", "journal emptied");
+        assert_eq!(
+            std::fs::read_to_string(&journal).unwrap(),
+            "",
+            "journal emptied"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -937,20 +1181,31 @@ mod tests {
         std::fs::write(&orig, b"original-100-bytes-long").unwrap();
         std::fs::write(&tmp, b"small").unwrap();
         let st = file_state(&orig);
-        let r = j.commit_candidate::<()>(
-            &orig,
-            &orig,
-            st,
-            23,
-            Some(Candidate::SiblingTemp { path: &tmp, size: 5 }),
-            &system::Disposal::Delete,
-            &no_busy,
-            |_| Ok(false),
-            &ok_note,
-            &quiet_warn,
-        )
-        .unwrap();
-        assert_eq!(r, CommitOutcome::Replaced { target: orig.clone(), renamed: false, size: 5 });
+        let r = j
+            .commit_candidate::<()>(
+                &orig,
+                &orig,
+                st,
+                23,
+                Some(Candidate::SiblingTemp {
+                    path: &tmp,
+                    size: 5,
+                }),
+                &system::Disposal::Delete,
+                &no_busy,
+                |_| Ok(false),
+                &ok_note,
+                &quiet_warn,
+            )
+            .unwrap();
+        assert_eq!(
+            r,
+            CommitOutcome::Replaced {
+                target: orig.clone(),
+                renamed: false,
+                size: 5
+            }
+        );
         assert_eq!(std::fs::read(&orig).unwrap(), b"small");
         assert!(!tmp.exists());
 
@@ -961,20 +1216,32 @@ mod tests {
         std::fs::write(&b_bmp, b"bmp-original-data").unwrap();
         std::fs::write(&b_png, b"unrelated-png").unwrap();
         std::fs::write(&b_work, b"newpng").unwrap();
-        let r = j.commit_candidate::<()>(
-            &b_bmp,
-            &b_png,
-            file_state(&b_bmp),
-            17,
-            Some(Candidate::WorkFile { path: &b_work, size: 6, worker_id: 1 }),
-            &system::Disposal::Delete,
-            &no_busy,
-            |_| Ok(false),
-            &ok_note,
-            &quiet_warn,
-        )
-        .unwrap();
-        assert_eq!(r, CommitOutcome::Replaced { target: dir.join("b (2).png"), renamed: true, size: 6 });
+        let r = j
+            .commit_candidate::<()>(
+                &b_bmp,
+                &b_png,
+                file_state(&b_bmp),
+                17,
+                Some(Candidate::WorkFile {
+                    path: &b_work,
+                    size: 6,
+                    worker_id: 1,
+                }),
+                &system::Disposal::Delete,
+                &no_busy,
+                |_| Ok(false),
+                &ok_note,
+                &quiet_warn,
+            )
+            .unwrap();
+        assert_eq!(
+            r,
+            CommitOutcome::Replaced {
+                target: dir.join("b (2).png"),
+                renamed: true,
+                size: 6
+            }
+        );
         assert!(!b_bmp.exists());
         assert_eq!(std::fs::read(&b_png).unwrap(), b"unrelated-png");
         assert_eq!(std::fs::read(dir.join("b (2).png")).unwrap(), b"newpng");
@@ -986,20 +1253,31 @@ mod tests {
         std::fs::write(&c_mov, b"big-original-video-data").unwrap();
         std::fs::write(&c_mp4, b"bigger-sibling-mp4").unwrap();
         std::fs::write(&c_tmp, b"tiny").unwrap();
-        let r = j.commit_candidate::<()>(
-            &c_mov,
-            &c_mp4,
-            file_state(&c_mov),
-            23,
-            Some(Candidate::SiblingTemp { path: &c_tmp, size: 4 }),
-            &system::Disposal::Delete,
-            &no_busy,
-            |_| Ok(true),
-            &ok_note,
-            &quiet_warn,
-        )
-        .unwrap();
-        assert_eq!(r, CommitOutcome::DuplicateReplaced { existing: c_mp4.clone(), saved_bytes: 23 + 18 - 4, final_size: 4 });
+        let r = j
+            .commit_candidate::<()>(
+                &c_mov,
+                &c_mp4,
+                file_state(&c_mov),
+                23,
+                Some(Candidate::SiblingTemp {
+                    path: &c_tmp,
+                    size: 4,
+                }),
+                &system::Disposal::Delete,
+                &no_busy,
+                |_| Ok(true),
+                &ok_note,
+                &quiet_warn,
+            )
+            .unwrap();
+        assert_eq!(
+            r,
+            CommitOutcome::DuplicateReplaced {
+                existing: c_mp4.clone(),
+                saved_bytes: 23 + 18 - 4,
+                final_size: 4
+            }
+        );
         assert!(!c_mov.exists());
         assert_eq!(std::fs::read(&c_mp4).unwrap(), b"tiny");
 
@@ -1010,20 +1288,31 @@ mod tests {
         std::fs::write(&d_mov, b"original-video-data").unwrap();
         std::fs::write(&d_mp4, b"ok").unwrap();
         std::fs::write(&d_tmp, b"bigger-tmp").unwrap();
-        let r = j.commit_candidate::<()>(
-            &d_mov,
-            &d_mp4,
-            file_state(&d_mov),
-            19,
-            Some(Candidate::SiblingTemp { path: &d_tmp, size: 10 }),
-            &system::Disposal::Delete,
-            &no_busy,
-            |_| Ok(true),
-            &ok_note,
-            &quiet_warn,
-        )
-        .unwrap();
-        assert_eq!(r, CommitOutcome::DuplicateKeptExisting { existing: d_mp4.clone(), saved_bytes: 19, final_size: 2 });
+        let r = j
+            .commit_candidate::<()>(
+                &d_mov,
+                &d_mp4,
+                file_state(&d_mov),
+                19,
+                Some(Candidate::SiblingTemp {
+                    path: &d_tmp,
+                    size: 10,
+                }),
+                &system::Disposal::Delete,
+                &no_busy,
+                |_| Ok(true),
+                &ok_note,
+                &quiet_warn,
+            )
+            .unwrap();
+        assert_eq!(
+            r,
+            CommitOutcome::DuplicateKeptExisting {
+                existing: d_mp4.clone(),
+                saved_bytes: 19,
+                final_size: 2
+            }
+        );
         assert!(!d_mov.exists() && !d_tmp.exists());
         assert_eq!(std::fs::read(&d_mp4).unwrap(), b"ok");
 
@@ -1036,23 +1325,39 @@ mod tests {
         std::fs::write(&e_mp4, b"large-hard-linked-existing").unwrap();
         std::fs::hard_link(&e_mp4, &e_link).unwrap();
         std::fs::write(&e_tmp, b"tiny").unwrap();
-        let r = j.commit_candidate::<()>(
-            &e_mov,
-            &e_mp4,
-            file_state(&e_mov),
-            18,
-            Some(Candidate::SiblingTemp { path: &e_tmp, size: 4 }),
-            &system::Disposal::Delete,
-            &no_busy,
-            |_| Ok(true),
-            &ok_note,
-            &quiet_warn,
-        )
-        .unwrap();
-        assert_eq!(r, CommitOutcome::DuplicateKeptBoth { existing: e_mp4.clone(), hard_linked: true });
-        assert!(e_mov.exists(), "Option A: original must not be deleted when hard-linked duplicate is bigger");
+        let r = j
+            .commit_candidate::<()>(
+                &e_mov,
+                &e_mp4,
+                file_state(&e_mov),
+                18,
+                Some(Candidate::SiblingTemp {
+                    path: &e_tmp,
+                    size: 4,
+                }),
+                &system::Disposal::Delete,
+                &no_busy,
+                |_| Ok(true),
+                &ok_note,
+                &quiet_warn,
+            )
+            .unwrap();
+        assert_eq!(
+            r,
+            CommitOutcome::DuplicateKeptBoth {
+                existing: e_mp4.clone(),
+                hard_linked: true
+            }
+        );
+        assert!(
+            e_mov.exists(),
+            "Option A: original must not be deleted when hard-linked duplicate is bigger"
+        );
         assert!(!e_tmp.exists(), "candidate temp discarded");
-        assert_eq!(std::fs::read(&e_mp4).unwrap(), b"large-hard-linked-existing");
+        assert_eq!(
+            std::fs::read(&e_mp4).unwrap(),
+            b"large-hard-linked-existing"
+        );
         assert_eq!(system::hard_link_count(&e_link).ok(), Some(2));
 
         // 6) Original modified during same_content check -> aborts safely.
@@ -1063,22 +1368,26 @@ mod tests {
         std::fs::write(&f_png, b"x").unwrap();
         std::fs::write(&f_tmp, b"cand").unwrap();
         let f_st = file_state(&f_bmp);
-        let r = j.commit_candidate::<()>(
-            &f_bmp,
-            &f_png,
-            f_st,
-            11,
-            Some(Candidate::SiblingTemp { path: &f_tmp, size: 4 }),
-            &system::Disposal::Delete,
-            &no_busy,
-            |_| {
-                std::fs::write(&f_bmp, b"edited-while-checking-same-content").unwrap();
-                Ok(true)
-            },
-            &ok_note,
-            &quiet_warn,
-        )
-        .unwrap();
+        let r = j
+            .commit_candidate::<()>(
+                &f_bmp,
+                &f_png,
+                f_st,
+                11,
+                Some(Candidate::SiblingTemp {
+                    path: &f_tmp,
+                    size: 4,
+                }),
+                &system::Disposal::Delete,
+                &no_busy,
+                |_| {
+                    std::fs::write(&f_bmp, b"edited-while-checking-same-content").unwrap();
+                    Ok(true)
+                },
+                &ok_note,
+                &quiet_warn,
+            )
+            .unwrap();
         assert_eq!(r, CommitOutcome::OriginalChanged);
         assert!(f_bmp.exists() && !f_tmp.exists());
 
@@ -1089,19 +1398,23 @@ mod tests {
         std::fs::write(&g_mov, b"mov").unwrap();
         std::fs::write(&g_mp4, b"mp4").unwrap();
         std::fs::write(&g_tmp, b"tmp").unwrap();
-        let r = j.commit_candidate::<()>(
-            &g_mov,
-            &g_mp4,
-            file_state(&g_mov),
-            3,
-            Some(Candidate::SiblingTemp { path: &g_tmp, size: 3 }),
-            &system::Disposal::Delete,
-            &|p| p == g_mp4,
-            |_| Ok(true),
-            &ok_note,
-            &quiet_warn,
-        )
-        .unwrap();
+        let r = j
+            .commit_candidate::<()>(
+                &g_mov,
+                &g_mp4,
+                file_state(&g_mov),
+                3,
+                Some(Candidate::SiblingTemp {
+                    path: &g_tmp,
+                    size: 3,
+                }),
+                &system::Disposal::Delete,
+                &|p| p == g_mp4,
+                |_| Ok(true),
+                &ok_note,
+                &quiet_warn,
+            )
+            .unwrap();
         assert_eq!(r, CommitOutcome::BusyDuplicate(g_mp4.clone()));
         assert!(g_mov.exists() && g_mp4.exists() && !g_tmp.exists());
 
@@ -1117,7 +1430,11 @@ mod tests {
         std::fs::create_dir_all(&d2).unwrap();
         let placeholder = base.join("orphan-claim.png");
         std::fs::write(&placeholder, b"").unwrap();
-        std::fs::write(d1.join("claimed-names.txt"), format!("{}\n", placeholder.display())).unwrap();
+        std::fs::write(
+            d1.join("claimed-names.txt"),
+            format!("{}\n", placeholder.display()),
+        )
+        .unwrap();
 
         let (_j2, rem2) = CommitJournal::open(&d2);
         assert_eq!(rem2, 0);

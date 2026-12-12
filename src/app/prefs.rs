@@ -50,10 +50,8 @@ pub(super) const AUDIO: &[(u32, &str)] = &[
     (2, "Lossy, at the Images quality level"),
     (1, "Lossless only"),
 ];
-pub(super) const FIX_EXT: &[(u32, &str)] = &[
-    (0, "Keep file names"),
-    (1, "Rename to the real format"),
-];
+pub(super) const FIX_EXT: &[(u32, &str)] =
+    &[(0, "Keep file names"), (1, "Rename to the real format")];
 pub(super) const QUALITY_CHECK: &[(u32, &str)] = &[
     (93, "VMAF 93 (recommended)"),
     (95, "VMAF 95 (stricter)"),
@@ -84,7 +82,11 @@ impl Default for AdvancedPrefs {
     fn default() -> Self {
         Self {
             gpu_decoding: true,
-            max_parts: crate::image::Max::chosen().names().into_iter().map(String::from).collect(),
+            max_parts: crate::image::Max::chosen()
+                .names()
+                .into_iter()
+                .map(String::from)
+                .collect(),
             drop_data: false,
             strip: false,
             redo_stripped: false,
@@ -209,15 +211,19 @@ impl Prefs {
     /// The saved settings, and what went wrong reading them, if anything (for the log). A
     /// field of an unexpected type costs that field only; an unreadable file gives defaults.
     pub(super) fn load(path: &Path) -> (Self, Option<String>) {
-        let Some(text) = std::fs::read_to_string(path).ok() else { return (Self::default(), None) };
+        let Some(text) = std::fs::read_to_string(path).ok() else {
+            return (Self::default(), None);
+        };
         let (mut p, problem) = match serde_json::from_str::<Prefs>(&text) {
             Ok(p) => (p, None),
-            Err(err) => match serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text) {
-                Ok(fields) => Self::field_by_field(fields),
-                Err(_) => {
-                    return (Self::default(), Some(format!("The settings file {} could not be read ({err}); default settings are used", path.display())));
+            Err(err) => {
+                match serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text) {
+                    Ok(fields) => Self::field_by_field(fields),
+                    Err(_) => {
+                        return (Self::default(), Some(format!("The settings file {} could not be read ({err}); default settings are used", path.display())));
+                    }
                 }
-            },
+            }
         };
         // Older settings: "Don't process" was a quality choice, conversions one switch.
         let old: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
@@ -227,7 +233,9 @@ impl Prefs {
         if p.audio == 0 {
             (p.audio_on, p.audio) = (false, 2);
         }
-        if old.get("conv_wav").is_none() && old.get("convert").and_then(serde_json::Value::as_u64) == Some(0) {
+        if old.get("conv_wav").is_none()
+            && old.get("convert").and_then(serde_json::Value::as_u64) == Some(0)
+        {
             (p.conv_wav, p.conv_img, p.conv_cbr) = (false, false, false);
         }
         p.version = PREFS_VERSION;
@@ -236,7 +244,9 @@ impl Prefs {
 
     /// The defaults with each saved field that reads as its type: one bad field doesn't
     /// throw away the others (the backup folder among them).
-    pub(super) fn field_by_field(fields: serde_json::Map<String, serde_json::Value>) -> (Self, Option<String>) {
+    pub(super) fn field_by_field(
+        fields: serde_json::Map<String, serde_json::Value>,
+    ) -> (Self, Option<String>) {
         let mut good = match serde_json::to_value(Self::default()) {
             Ok(serde_json::Value::Object(m)) => m,
             _ => serde_json::Map::new(),
@@ -252,7 +262,13 @@ impl Prefs {
             }
         }
         let p = serde_json::from_value(serde_json::Value::Object(good)).unwrap_or_default();
-        (p, Some(format!("Some saved settings had unexpected values and are back to their defaults: {}", bad.join(", "))))
+        (
+            p,
+            Some(format!(
+                "Some saved settings had unexpected values and are back to their defaults: {}",
+                bad.join(", ")
+            )),
+        )
     }
 
     /// Written whole or not at all (a crash mid-write must not leave a cut-off file).
@@ -266,7 +282,11 @@ impl Prefs {
     /// encoder) fall back to the defaults.
     pub(super) fn apply_to_window(&self, w: &AppWindow) {
         let d = Prefs::default();
-        w.set_encoder_index(position(ENCODERS, &self.encoder.as_str(), &d.encoder.as_str()));
+        w.set_encoder_index(position(
+            ENCODERS,
+            &self.encoder.as_str(),
+            &d.encoder.as_str(),
+        ));
         w.set_jobs_index(position(JOBS, &self.concurrency, &d.concurrency));
         w.set_quality_index(position(QUALITY, &self.crf, &d.crf));
         w.set_speed_index(position(SPEEDS, &self.preset.as_str(), &d.preset.as_str()));
@@ -346,7 +366,11 @@ impl Prefs {
                 4 => 80,
                 _ => d.image_target,
             },
-            convert: Conversions { wav: self.conv_wav, images: self.conv_img, cbr: self.conv_cbr },
+            convert: Conversions {
+                wav: self.conv_wav,
+                images: self.conv_img,
+                cbr: self.conv_cbr,
+            },
             videos: self.videos,
             docs: self.docs,
             lossy_docs: self.lossy_docs != 0,
@@ -362,7 +386,14 @@ impl Prefs {
             temp_dir: non_empty(&self.temp_dir),
             fix_ext: self.fix_ext != 0,
             gpu_decoding: self.advanced.gpu_decoding,
-            max: crate::image::Max::from_names(&self.advanced.max_parts.iter().map(String::as_str).collect::<Vec<_>>()),
+            max: crate::image::Max::from_names(
+                &self
+                    .advanced
+                    .max_parts
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+            ),
             drop_data: self.advanced.drop_data,
             strip: self.advanced.strip,
             redo_stripped: self.advanced.redo_stripped,
@@ -406,7 +437,14 @@ impl SettingsStore {
     pub(super) fn load(path: PathBuf) -> (Self, Option<String>) {
         let (prefs, problem) = Prefs::load(&path);
         let last_encoder = prefs.encoder.clone();
-        (Self { path, prefs, last_encoder }, problem)
+        (
+            Self {
+                path,
+                prefs,
+                last_encoder,
+            },
+            problem,
+        )
     }
 
     pub(super) fn prefs(&self) -> &Prefs {
@@ -458,7 +496,13 @@ impl SettingsStore {
         adjusted
     }
 
-    pub(super) fn set_advanced(&mut self, gpu_decoding: bool, drop_data: bool, strip: bool, redo_stripped: bool) {
+    pub(super) fn set_advanced(
+        &mut self,
+        gpu_decoding: bool,
+        drop_data: bool,
+        strip: bool,
+        redo_stripped: bool,
+    ) {
         self.prefs.advanced.gpu_decoding = gpu_decoding;
         self.prefs.advanced.drop_data = drop_data;
         self.prefs.advanced.strip = strip;
@@ -499,7 +543,12 @@ impl SettingsStore {
         let keep_nav = self.prefs.nav_compact;
         let keep_lang = std::mem::take(&mut self.prefs.language);
         let keep_adv = std::mem::take(&mut self.prefs.advanced);
-        self.prefs = Prefs { nav_compact: keep_nav, language: keep_lang, advanced: keep_adv, ..Prefs::default() };
+        self.prefs = Prefs {
+            nav_compact: keep_nav,
+            language: keep_lang,
+            advanced: keep_adv,
+            ..Prefs::default()
+        };
         self.last_encoder.clone_from(&self.prefs.encoder);
     }
 
@@ -511,7 +560,10 @@ impl SettingsStore {
 /// A setting's choices as the window lists them, in the current language.
 pub(super) fn labels<K>(choices: &[(K, &str)]) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(
-        choices.iter().map(|(_, l)| SharedString::from(i18n::tr(l))).collect::<Vec<_>>(),
+        choices
+            .iter()
+            .map(|(_, l)| SharedString::from(i18n::tr(l)))
+            .collect::<Vec<_>>(),
     ))
 }
 
@@ -525,7 +577,10 @@ impl Prefs {
 /// Fills every list of choices in the current language (at start and after a switch).
 pub(super) fn set_choice_labels(w: &AppWindow) {
     w.set_language_options(ModelRc::new(VecModel::from(
-        i18n::Lang::ALL.iter().map(|l| SharedString::from(l.name())).collect::<Vec<_>>(),
+        i18n::Lang::ALL
+            .iter()
+            .map(|l| SharedString::from(l.name()))
+            .collect::<Vec<_>>(),
     )));
     w.set_encoder_options(labels(ENCODERS));
     w.set_jobs_options(labels(JOBS));
@@ -555,10 +610,16 @@ mod tests {
         let (p, problem) = Prefs::load(&path);
         assert_eq!((p.originals, p.backup_dir.as_str()), (2, r"F:\backup"));
         assert_eq!(p.concurrency, Prefs::default().concurrency);
-        assert!(p.advanced.gpu_decoding, "bad advanced field resets to its default");
+        assert!(
+            p.advanced.gpu_decoding,
+            "bad advanced field resets to its default"
+        );
         assert!(p.advanced.strip, "valid flattened advanced field is kept");
         let w = problem.unwrap();
-        assert!(w.contains("concurrency") && w.contains("gpu_decoding"), "{w}");
+        assert!(
+            w.contains("concurrency") && w.contains("gpu_decoding"),
+            "{w}"
+        );
         // An unreadable file: defaults, reported.
         std::fs::write(&path, "{ not json").unwrap();
         let (p, problem) = Prefs::load(&path);
@@ -578,9 +639,15 @@ mod tests {
         let path = dir.join("ui-settings.json");
         Prefs::default().save(&path);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains(r#""version": 1"#) && !text.contains("max_parts"), "{text}");
+        assert!(
+            text.contains(r#""version": 1"#) && !text.contains("max_parts"),
+            "{text}"
+        );
         let custom = Prefs {
-            advanced: AdvancedPrefs { max_parts: vec!["flac_e".into()], ..AdvancedPrefs::default() },
+            advanced: AdvancedPrefs {
+                max_parts: vec!["flac_e".into()],
+                ..AdvancedPrefs::default()
+            },
             ..Prefs::default()
         };
         custom.save(&path);
@@ -596,7 +663,10 @@ mod tests {
     fn unknown_saved_values_fall_back_to_defaults() {
         let d = Prefs::default();
         // e.g. the removed OpenCL encoder or an out-of-range job count
-        assert_eq!(position(ENCODERS, &"libx264_opencl", &d.encoder.as_str()), 0);
+        assert_eq!(
+            position(ENCODERS, &"libx264_opencl", &d.encoder.as_str()),
+            0
+        );
         assert_eq!(position(JOBS, &9, &d.concurrency), 3);
         assert_eq!(position(SPEEDS, &"medium", &d.preset.as_str()), 1);
     }
@@ -604,7 +674,8 @@ mod tests {
     #[test]
     fn advanced_options_default_to_the_measured_choice() {
         // Settings saved before Advanced options existed take the defaults.
-        let old: Prefs = serde_json::from_str(r#"{"encoder":"av1_nvenc","concurrency":2}"#).unwrap();
+        let old: Prefs =
+            serde_json::from_str(r#"{"encoder":"av1_nvenc","concurrency":2}"#).unwrap();
         assert!(old.advanced.gpu_decoding);
         assert_eq!(old.advanced.max_parts, ["png_ect"]);
         let o = old.to_options();
@@ -615,18 +686,43 @@ mod tests {
         let legacy: Prefs = serde_json::from_str(r#"{"gpu_decoding":false,"drop_data":true,"strip":true,"max_parts":["flac_e","bogus"]}"#).unwrap();
         let o = legacy.to_options();
         assert!(!o.gpu_decoding && o.drop_data && o.strip);
-        assert_eq!(o.max, crate::image::Max { flac_e: true, ..crate::image::Max::default() });
+        assert_eq!(
+            o.max,
+            crate::image::Max {
+                flac_e: true,
+                ..crate::image::Max::default()
+            }
+        );
         // Quality floors and off-states map straight to Options.
         for (v, t) in [(2, 93), (3, 85), (4, 80)] {
-            let o = Prefs { images: v, ..Prefs::default() }.to_options();
+            let o = Prefs {
+                images: v,
+                ..Prefs::default()
+            }
+            .to_options();
             assert_eq!((o.images, o.image_target), (ImageMode::Lossy, t));
         }
         for (level, t) in [(4, 80), (1, 93)] {
-            let o = Prefs { images_on: false, images: level, ..Prefs::default() }.to_options();
+            let o = Prefs {
+                images_on: false,
+                images: level,
+                ..Prefs::default()
+            }
+            .to_options();
             assert_eq!((o.images, o.image_target), (ImageMode::Off, t));
         }
-        let o = Prefs { originals: 2, backup_dir: r"D:\old".into(), gif_min_mb: NO_GIFS, vmaf_floor: 0, ..Prefs::default() }.to_options();
-        assert_eq!(o.originals, Originals::BackupFolder(Some(PathBuf::from(r"D:\old"))));
+        let o = Prefs {
+            originals: 2,
+            backup_dir: r"D:\old".into(),
+            gif_min_mb: NO_GIFS,
+            vmaf_floor: 0,
+            ..Prefs::default()
+        }
+        .to_options();
+        assert_eq!(
+            o.originals,
+            Originals::BackupFolder(Some(PathBuf::from(r"D:\old")))
+        );
         assert_eq!(o.gif_min_bytes, u64::MAX);
         assert_eq!(o.vmaf_floor, None);
         // Every part has a name that round-trips.
@@ -675,7 +771,10 @@ mod tests {
         assert_eq!(store.prefs().concurrency, Prefs::default().concurrency);
 
         // Toggle a max part and change nav / language / advanced flags.
-        let flac_idx = crate::image::Max::PARTS.iter().position(|(n, _, _)| *n == "flac_e").unwrap();
+        let flac_idx = crate::image::Max::PARTS
+            .iter()
+            .position(|(n, _, _)| *n == "flac_e")
+            .unwrap();
         assert_eq!(store.toggle_max_part(flac_idx), Some(true));
         assert_eq!(store.toggle_max_part(999), None);
         store.set_nav_compact(true);

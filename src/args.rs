@@ -6,15 +6,18 @@ pub use crate::format::{ext_lower, is_animated_picture, is_gif, is_webp};
 
 const ALLOWED_CRF: &[u32] = &[20, 23, 26];
 const ALLOWED_PRESETS: &[&str] = &[
-    "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow",
+    "ultrafast",
+    "superfast",
+    "veryfast",
+    "faster",
+    "fast",
+    "medium",
+    "slow",
+    "slower",
+    "veryslow",
 ];
 #[cfg(test)]
-pub const ALLOWED_ENCODERS: &[&str] = &[
-    "av1_nvenc",
-    "hevc_nvenc",
-    "h264_nvenc",
-    "libx264",
-];
+pub const ALLOWED_ENCODERS: &[&str] = &["av1_nvenc", "hevc_nvenc", "h264_nvenc", "libx264"];
 const ALLOWED_CONCURRENCY: &[u32] = &[1, 2, 3, 4];
 /// GIF size limits in MB: GIFs below the limit stay GIFs (the image engine optimizes them).
 /// `NO_GIFS` means GIFs are never converted to video.
@@ -103,9 +106,17 @@ pub struct Conversions {
 }
 
 impl Conversions {
-    pub const ALL: Self = Self { wav: true, images: true, cbr: true };
+    pub const ALL: Self = Self {
+        wav: true,
+        images: true,
+        cbr: true,
+    };
     #[cfg(test)]
-    pub const NONE: Self = Self { wav: false, images: false, cbr: false };
+    pub const NONE: Self = Self {
+        wav: false,
+        images: false,
+        cbr: false,
+    };
 }
 
 #[derive(Clone, Debug)]
@@ -205,14 +216,19 @@ impl Options {
         if !ALLOWED_IMAGE_TARGETS.contains(&self.image_target) {
             self.image_target = d.image_target;
         }
-        if self
-            .vmaf_floor
-            .is_some_and(|v| !ALLOWED_VMAF_FLOOR.iter().skip(1).any(|&f| f64::from(f) == v))
-        {
+        if self.vmaf_floor.is_some_and(|v| {
+            !ALLOWED_VMAF_FLOOR
+                .iter()
+                .skip(1)
+                .any(|&f| f64::from(f) == v)
+        }) {
             self.vmaf_floor = d.vmaf_floor;
         }
         if let Originals::BackupFolder(ref mut dir) = self.originals {
-            if dir.as_ref().is_some_and(|p| p.as_os_str().to_string_lossy().trim().is_empty()) {
+            if dir
+                .as_ref()
+                .is_some_and(|p| p.as_os_str().to_string_lossy().trim().is_empty())
+            {
                 *dir = None;
             }
         }
@@ -258,19 +274,38 @@ mod tests {
             ..Options::default()
         }
         .validated();
-        assert_eq!(o.audio, ImageMode::Lossy, "audio: cover art visually lossless by default");
+        assert_eq!(
+            o.audio,
+            ImageMode::Lossy,
+            "audio: cover art visually lossless by default"
+        );
         assert!(o.temp_dir.is_none() && !o.fix_ext);
-        assert_eq!(o.originals, Originals::BackupFolder(None), "blank backup_dir becomes default folder");
+        assert_eq!(
+            o.originals,
+            Originals::BackupFolder(None),
+            "blank backup_dir becomes default folder"
+        );
         assert_eq!(o.convert, Conversions::ALL, "conversions on by default");
         assert!(o.videos && o.docs);
-        assert_eq!(o.images, ImageMode::Lossy, "images: visually lossless by default");
-        assert_eq!(o.image_target, 93, "an unknown value keeps the default floor");
+        assert_eq!(
+            o.images,
+            ImageMode::Lossy,
+            "images: visually lossless by default"
+        );
+        assert_eq!(
+            o.image_target, 93,
+            "an unknown value keeps the default floor"
+        );
         assert_eq!(o.crf, 23);
         assert_eq!(o.preset, "slow");
         assert_eq!(o.encoder, "av1_nvenc");
         assert_eq!(o.concurrency, 4);
         assert_eq!(o.gif_min_bytes, 1024 * 1024);
         assert_eq!(o.vmaf_floor, Some(93.0));
-        assert_eq!(Options::default().originals, Originals::RecycleBin, "originals go to the Recycle Bin by default");
+        assert_eq!(
+            Options::default().originals,
+            Originals::RecycleBin,
+            "originals go to the Recycle Bin by default"
+        );
     }
 }

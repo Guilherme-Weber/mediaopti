@@ -7,11 +7,15 @@ use std::path::Path;
 pub const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 /// Chunks that change how the image looks: they must survive in every mode.
-const DISPLAY: &[&str] = &["iCCP", "sRGB", "gAMA", "cHRM", "cICP", "mDCV", "cLLI", "acTL"];
+const DISPLAY: &[&str] = &[
+    "iCCP", "sRGB", "gAMA", "cHRM", "cICP", "mDCV", "cLLI", "acTL",
+];
 /// Metadata chunks: they must survive unless metadata is stripped.
 const META: &[&str] = &["tEXt", "iTXt", "zTXt", "pHYs", "tIME", "eXIf"];
 /// Colour chunks, placed right after IHDR when restored.
-const COLOUR: &[&str] = &["iCCP", "sRGB", "gAMA", "cHRM", "cICP", "mDCV", "cLLI", "sBIT"];
+const COLOUR: &[&str] = &[
+    "iCCP", "sRGB", "gAMA", "cHRM", "cICP", "mDCV", "cLLI", "sBIT",
+];
 
 #[derive(Debug, Clone)]
 pub struct PngInfo {
@@ -49,18 +53,29 @@ fn is_srgb_iccp(data: &[u8]) -> bool {
     }
     let mut decoder = flate2::read::ZlibDecoder::new(&data[nul + 2..]);
     let mut icc = Vec::new();
-    if std::io::Read::take(&mut decoder, 128 * 1024).read_to_end(&mut icc).is_err() || icc.len() < 132 {
+    if std::io::Read::take(&mut decoder, 128 * 1024)
+        .read_to_end(&mut icc)
+        .is_err()
+        || icc.len() < 132
+    {
         return false;
     }
     let tag_count = u32::from_be_bytes([icc[128], icc[129], icc[130], icc[131]]) as usize;
     for t in 0..tag_count.min(64) {
         let entry = 132 + t * 12;
-        let Some(rec) = icc.get(entry..entry + 12) else { break };
+        let Some(rec) = icc.get(entry..entry + 12) else {
+            break;
+        };
         if &rec[..4] == b"desc" {
             let off = u32::from_be_bytes([rec[4], rec[5], rec[6], rec[7]]) as usize;
             let len = u32::from_be_bytes([rec[8], rec[9], rec[10], rec[11]]) as usize;
             if let Some(desc) = icc.get(off..off.saturating_add(len).min(icc.len())) {
-                let text: String = desc.iter().copied().filter(|&b| (0x20..0x7f).contains(&b)).map(char::from).collect();
+                let text: String = desc
+                    .iter()
+                    .copied()
+                    .filter(|&b| (0x20..0x7f).contains(&b))
+                    .map(char::from)
+                    .collect();
                 return looks_srgb(&text.to_ascii_lowercase());
             }
         }
@@ -131,7 +146,13 @@ pub fn info(path: &Path) -> Option<PngInfo> {
     if &sig != SIGNATURE {
         return None;
     }
-    let mut info = PngInfo { bit_depth: 8, color_type: 6, chunks: HashSet::new(), rotated: false, srgb_iccp: false };
+    let mut info = PngInfo {
+        bit_depth: 8,
+        color_type: 6,
+        chunks: HashSet::new(),
+        rotated: false,
+        srgb_iccp: false,
+    };
     loop {
         let mut hdr = [0u8; 8];
         if f.read_exact(&mut hdr).is_err() {
@@ -187,7 +208,10 @@ pub fn meta_ok(orig: &PngInfo, new: &PngInfo, strip: bool) -> bool {
     if orig.rotated && !new.chunks.contains("eXIf") {
         return false;
     }
-    strip || META.iter().all(|c| !orig.chunks.contains(*c) || new.chunks.contains(*c))
+    strip
+        || META
+            .iter()
+            .all(|c| !orig.chunks.contains(*c) || new.chunks.contains(*c))
 }
 
 /// Raw chunks `(type, length+type+data+crc)` of a PNG held in memory.
@@ -218,8 +242,13 @@ pub struct Restorable {
 impl Restorable {
     /// Reads only the small colour/metadata chunks from `orig` (skipping IDAT).
     pub fn extract(orig: &Path, strip: bool) -> Self {
-        let empty = Self { orig_color_type: 0, chunks: Vec::new() };
-        let Ok(mut f) = std::fs::File::open(orig) else { return empty };
+        let empty = Self {
+            orig_color_type: 0,
+            chunks: Vec::new(),
+        };
+        let Ok(mut f) = std::fs::File::open(orig) else {
+            return empty;
+        };
         let mut sig = [0u8; 8];
         if f.read_exact(&mut sig).is_err() || &sig != SIGNATURE {
             return empty;
@@ -268,7 +297,10 @@ impl Restorable {
                 break;
             }
         }
-        Self { orig_color_type, chunks }
+        Self {
+            orig_color_type,
+            chunks,
+        }
     }
 
     /// Copies whichever extracted chunks `out` is missing back into `out`.
@@ -286,17 +318,23 @@ impl Restorable {
         let missing: Vec<(&str, &[u8])> = self
             .chunks
             .iter()
-            .filter(|(t, _)| !(profile_present && (t == "iCCP" || t == "sRGB")) && !have.contains(t.as_str()))
+            .filter(|(t, _)| {
+                !(profile_present && (t == "iCCP" || t == "sRGB")) && !have.contains(t.as_str())
+            })
             .map(|(t, raw)| (t.as_str(), raw.as_slice()))
             .collect();
         if missing.is_empty() || nc.first().map(|c| c.0) != Some("IHDR") {
             return Ok(());
         }
         let n_ct = n[25];
-        if missing.iter().any(|(t, _)| *t == "iCCP") && matches!(self.orig_color_type, 2 | 3 | 6) && matches!(n_ct, 0 | 4) {
+        if missing.iter().any(|(t, _)| *t == "iCCP")
+            && matches!(self.orig_color_type, 2 | 3 | 6)
+            && matches!(n_ct, 0 | 4)
+        {
             return Ok(());
         }
-        let mut buf = Vec::with_capacity(n.len() + missing.iter().map(|c| c.1.len()).sum::<usize>());
+        let mut buf =
+            Vec::with_capacity(n.len() + missing.iter().map(|c| c.1.len()).sum::<usize>());
         buf.extend_from_slice(&n[..8]);
         buf.extend_from_slice(nc[0].1);
         for (t, raw) in &missing {
@@ -338,7 +376,11 @@ pub(crate) mod tests {
         for b in data {
             crc ^= u32::from(*b);
             for _ in 0..8 {
-                crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
             }
         }
         !crc
@@ -363,7 +405,10 @@ pub(crate) mod tests {
         for (n, d) in extra_before_idat {
             p.extend(chunk(n, d));
         }
-        p.extend(chunk("IDAT", &[0x78, 0x9C, 0x63, 0x60, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01]));
+        p.extend(chunk(
+            "IDAT",
+            &[0x78, 0x9C, 0x63, 0x60, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01],
+        ));
         p.extend(chunk("IEND", &[]));
         p
     }
@@ -379,7 +424,14 @@ pub(crate) mod tests {
     fn reads_chunks_and_guards_metadata() {
         let d = dir("guard");
         let a = d.join("a.png");
-        std::fs::write(&a, png(6, &[("iCCP", b"sRGB IEC61966-2.1\0\0x"), ("tEXt", b"Author\0me")])).unwrap();
+        std::fs::write(
+            &a,
+            png(
+                6,
+                &[("iCCP", b"sRGB IEC61966-2.1\0\0x"), ("tEXt", b"Author\0me")],
+            ),
+        )
+        .unwrap();
         let i = info(&a).unwrap();
         assert_eq!((i.bit_depth, i.color_type), (8, 6));
         assert!(i.chunks.contains("iCCP") && i.srgb_iccp && i.has_alpha() && !i.is_apng());
@@ -392,14 +444,20 @@ pub(crate) mod tests {
         let srgb = d.join("c.png");
         std::fs::write(&srgb, png(6, &[("sRGB", &[0])])).unwrap();
         let srgb_info = info(&srgb).unwrap();
-        assert!(meta_ok(&i, &srgb_info, true), "sRGB replaces an sRGB profile");
+        assert!(
+            meta_ok(&i, &srgb_info, true),
+            "sRGB replaces an sRGB profile"
+        );
 
         // Wide-gamut iCCP (Display P3) must NOT be accepted when replaced by sRGB.
         let p3 = d.join("p3.png");
         std::fs::write(&p3, png(6, &[("iCCP", b"Display P3\0\0x")])).unwrap();
         let p3_info = info(&p3).unwrap();
         assert!(!p3_info.srgb_iccp);
-        assert!(!meta_ok(&p3_info, &srgb_info, true), "Display P3 must not become sRGB");
+        assert!(
+            !meta_ok(&p3_info, &srgb_info, true),
+            "Display P3 must not become sRGB"
+        );
         assert!(info(&d.join("missing.png")).is_none());
         let _ = std::fs::remove_dir_all(d);
     }
@@ -408,7 +466,18 @@ pub(crate) mod tests {
     fn restores_dropped_chunks_in_the_right_places() {
         let d = dir("restore");
         let (o, n) = (d.join("o.png"), d.join("n.png"));
-        std::fs::write(&o, png(2, &[("gAMA", &[0, 0, 177, 143]), ("pHYs", &[0; 9]), ("tEXt", b"k\0v")])).unwrap();
+        std::fs::write(
+            &o,
+            png(
+                2,
+                &[
+                    ("gAMA", &[0, 0, 177, 143]),
+                    ("pHYs", &[0; 9]),
+                    ("tEXt", b"k\0v"),
+                ],
+            ),
+        )
+        .unwrap();
         std::fs::write(&n, png(2, &[])).unwrap();
         restore_chunks(&o, &n, false).unwrap();
         let data = std::fs::read(&n).unwrap();

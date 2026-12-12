@@ -32,7 +32,10 @@ impl RunClock {
         let ticking = status == Status::Running;
         let in_batch = matches!(status, Status::Running | Status::Paused | Status::Stopping);
         if in_batch && !self.active {
-            *self = RunClock { active: true, ..RunClock::default() };
+            *self = RunClock {
+                active: true,
+                ..RunClock::default()
+            };
         }
         if !in_batch {
             self.active = false;
@@ -48,12 +51,20 @@ impl RunClock {
     }
 
     pub(super) fn elapsed(&self, now: Instant) -> Duration {
-        self.banked + self.running_since.map_or_default(|t| now.saturating_duration_since(t))
+        self.banked
+            + self
+                .running_since
+                .map_or_default(|t| now.saturating_duration_since(t))
     }
 
     /// Records progress for the rolling `files/min` rate and returns the formatted rate once
     /// at least 30 seconds of samples exist in the current stage.
-    pub(super) fn sample_rate(&mut self, video_stage: bool, completed: usize, now: Instant) -> Option<String> {
+    pub(super) fn sample_rate(
+        &mut self,
+        video_stage: bool,
+        completed: usize,
+        now: Instant,
+    ) -> Option<String> {
         let elapsed = self.elapsed(now);
         if self.was_video_stage && !video_stage {
             self.samples.clear();
@@ -62,10 +73,19 @@ impl RunClock {
         if video_stage {
             return None;
         }
-        if self.samples.back().is_none_or(|(t, _)| elapsed.saturating_sub(*t) >= Duration::from_secs(1)) {
+        if self
+            .samples
+            .back()
+            .is_none_or(|(t, _)| elapsed.saturating_sub(*t) >= Duration::from_secs(1))
+        {
             self.samples.push_back((elapsed, completed));
         }
-        while self.samples.len() > 2 && self.samples.front().is_some_and(|(t, _)| elapsed.saturating_sub(*t) > RATE_WINDOW) {
+        while self.samples.len() > 2
+            && self
+                .samples
+                .front()
+                .is_some_and(|(t, _)| elapsed.saturating_sub(*t) > RATE_WINDOW)
+        {
             self.samples.pop_front();
         }
         if let Some(&(t0, c0)) = self.samples.front() {
@@ -262,9 +282,16 @@ pub(super) enum UpdateState {
 }
 
 pub(super) enum AboutEvent {
-    ToolLists { found: Vec<&'static str>, missing: Vec<&'static str> },
+    ToolLists {
+        found: Vec<&'static str>,
+        missing: Vec<&'static str>,
+    },
     ToolsChecking(bool),
-    ToolInfoLoaded { rows: Vec<ToolRowData>, status_en: String, available: bool },
+    ToolInfoLoaded {
+        rows: Vec<ToolRowData>,
+        status_en: String,
+        available: bool,
+    },
     UpdateChecking,
     UpdateChecked(Result<Option<crate::update::Release>, String>),
     UpdateInstallStarted(String),
@@ -305,7 +332,11 @@ impl AboutState {
                 self.tools_missing = missing;
             }
             AboutEvent::ToolsChecking(on) => self.tools_checking = on,
-            AboutEvent::ToolInfoLoaded { rows, status_en, available } => {
+            AboutEvent::ToolInfoLoaded {
+                rows,
+                status_en,
+                available,
+            } => {
                 self.tool_rows = rows;
                 self.tools_status_en = Some(status_en);
                 self.tools_new = available;
@@ -321,9 +352,13 @@ impl AboutState {
                 self.update = UpdateState::UpToDate;
             }
             AboutEvent::UpdateChecked(Err(why)) => self.update = UpdateState::CheckError(why),
-            AboutEvent::UpdateInstallStarted(version) => self.update = UpdateState::Installing(version),
+            AboutEvent::UpdateInstallStarted(version) => {
+                self.update = UpdateState::Installing(version)
+            }
             AboutEvent::UpdateInstallFinished(Ok(())) => self.update = UpdateState::Restarting,
-            AboutEvent::UpdateInstallFinished(Err(why)) => self.update = UpdateState::InstallError(why),
+            AboutEvent::UpdateInstallFinished(Err(why)) => {
+                self.update = UpdateState::InstallError(why)
+            }
         }
     }
 
@@ -332,7 +367,10 @@ impl AboutState {
     }
 
     pub(super) fn update_running(&self) -> bool {
-        matches!(self.update, UpdateState::Installing(_) | UpdateState::Restarting)
+        matches!(
+            self.update,
+            UpdateState::Installing(_) | UpdateState::Restarting
+        )
     }
 
     pub(super) fn render(&self) -> AboutViewModel {
@@ -353,19 +391,33 @@ impl AboutState {
             UpdateState::Available(r) => i18n::trf("Version {} is available.", &[&r.version]),
             UpdateState::UpToDate => i18n::tr("mediaopti is up to date."),
             UpdateState::CheckError(why) => i18n::trf("Could not check for updates: {}.", &[why]),
-            UpdateState::Installing(version) => i18n::trf("Downloading and installing version {}…", &[version]),
+            UpdateState::Installing(version) => {
+                i18n::trf("Downloading and installing version {}…", &[version])
+            }
             UpdateState::Restarting => i18n::tr("Restarting…"),
-            UpdateState::InstallError(why) => i18n::trf("The update failed: {}. Nothing was changed.", &[why]),
+            UpdateState::InstallError(why) => {
+                i18n::trf("The update failed: {}. Nothing was changed.", &[why])
+            }
         };
         AboutViewModel {
-            tools_found: if self.tools_found.is_empty() { i18n::tr("none") } else { self.tools_found.join(", ") },
+            tools_found: if self.tools_found.is_empty() {
+                i18n::tr("none")
+            } else {
+                self.tools_found.join(", ")
+            },
             tools_missing: self.tools_missing.join(", "),
             tool_rows_left,
             tool_rows_right,
-            tools_new_text: self.tools_status_en.as_deref().map_or_default(i18n::log_line),
+            tools_new_text: self
+                .tools_status_en
+                .as_deref()
+                .map_or_default(i18n::log_line),
             tools_new: self.tools_new,
             tools_checking: self.tools_checking,
-            update_version: self.found_release.as_ref().map_or_default(|r| r.version.clone()),
+            update_version: self
+                .found_release
+                .as_ref()
+                .map_or_default(|r| r.version.clone()),
             update_text,
             update_running: self.update_running(),
         }
@@ -453,7 +505,11 @@ pub(super) struct UiPresenter {
 }
 
 impl UiPresenter {
-    pub(super) fn new(state: StateDto, found: Vec<&'static str>, missing: Vec<&'static str>) -> Self {
+    pub(super) fn new(
+        state: StateDto,
+        found: Vec<&'static str>,
+        missing: Vec<&'static str>,
+    ) -> Self {
         let mut about = AboutState::default();
         about.apply(AboutEvent::ToolLists { found, missing });
         Self {
@@ -465,23 +521,41 @@ impl UiPresenter {
     }
 
     pub(super) fn render_queue_counts(&self) -> Vec<QueueCountData> {
-        let labels = [("Videos", "\u{E714}"), ("Audio", "\u{E8D6}"), ("Documents", "\u{E8A5}"), ("Images", "\u{EB9F}")];
+        let labels = [
+            ("Videos", "\u{E714}"),
+            ("Audio", "\u{E8D6}"),
+            ("Documents", "\u{E8A5}"),
+            ("Images", "\u{EB9F}"),
+        ];
         labels
             .iter()
             .zip(self.state.queue_counts)
             .map(|((label, glyph), (n, bytes))| QueueCountData {
                 label: i18n::tr(label),
                 count: i18n::group_thousands(n),
-                size: if n == 0 { "—".into() } else { i18n::format_bytes(bytes) },
+                size: if n == 0 {
+                    "—".into()
+                } else {
+                    i18n::format_bytes(bytes)
+                },
                 glyph,
             })
             .collect()
     }
 
-    pub(super) fn render_queue_preview(&self, items: Vec<(String, &'static str, u64)>) -> (String, Vec<QueueItemData>) {
+    pub(super) fn render_queue_preview(
+        &self,
+        items: Vec<(String, &'static str, u64)>,
+    ) -> (String, Vec<QueueItemData>) {
         let waiting: usize = self.state.queue_counts.iter().map(|c| c.0).sum();
         let more = if waiting > items.len() {
-            i18n::trf("first {} of {}", &[&i18n::group_thousands(items.len()), &i18n::group_thousands(waiting)])
+            i18n::trf(
+                "first {} of {}",
+                &[
+                    &i18n::group_thousands(items.len()),
+                    &i18n::group_thousands(waiting),
+                ],
+            )
         } else {
             i18n::plural(waiting, "file", "files")
         };
@@ -499,8 +573,14 @@ impl UiPresenter {
     pub(super) fn render(&mut self, now: Instant, slots: usize) -> ViewModel {
         self.clock.update(self.state.status, now);
         let s = &self.state;
-        let busy = matches!(s.status, Status::Running | Status::Paused | Status::Stopping | Status::Scanning);
-        let processing = matches!(s.status, Status::Running | Status::Paused | Status::Stopping);
+        let busy = matches!(
+            s.status,
+            Status::Running | Status::Paused | Status::Stopping | Status::Scanning
+        );
+        let processing = matches!(
+            s.status,
+            Status::Running | Status::Paused | Status::Stopping
+        );
         let paused = s.status == Status::Paused;
         let has_folder = s.dir.is_some();
         let has_run = s.run_total > 0 || s.completed_this_run > 0;
@@ -518,16 +598,22 @@ impl UiPresenter {
         let t = &s.telemetry;
         // Videos run first; once none is left, the GPU figures would sit at 0 for the rest of
         // the run (hours of pictures), so those two cells describe the CPU stages instead.
-        let video_stage = processing && (!t.workers.is_empty() || s.type_progress[0].0 < s.type_progress[0].1);
+        let video_stage =
+            processing && (!t.workers.is_empty() || s.type_progress[0].0 < s.type_progress[0].1);
         let none = || (String::from("—"), String::new());
         let speed = if paused {
             (i18n::tr("Paused"), String::new())
         } else if video_stage && t.total_fps > 0 {
-            (format!("{} fps", t.total_fps), i18n::local_decimals(format!("{}x", t.total_speed)))
+            (
+                format!("{} fps", t.total_fps),
+                i18n::local_decimals(format!("{}x", t.total_speed)),
+            )
         } else if video_stage {
             (i18n::tr("Starting…"), String::new())
         } else if processing {
-            self.clock.sample_rate(false, s.completed_this_run, now).map_or_else(none, |rate| (rate, i18n::tr("files/min")))
+            self.clock
+                .sample_rate(false, s.completed_this_run, now)
+                .map_or_else(none, |rate| (rate, i18n::tr("files/min")))
         } else {
             none()
         };
@@ -535,19 +621,44 @@ impl UiPresenter {
             let _ = self.clock.sample_rate(true, s.completed_this_run, now);
         }
         let (gpu_label, gpu) = if video_stage {
-            ("NVENC / VRAM", (format!("{}%", t.nvenc_util), i18n::local_decimals(format!("{} GB VRAM", t.vram_gb))))
+            (
+                "NVENC / VRAM",
+                (
+                    format!("{}%", t.nvenc_util),
+                    i18n::local_decimals(format!("{} GB VRAM", t.vram_gb)),
+                ),
+            )
         } else if processing {
             ("CPU jobs", cpu_jobs_metric(s, slots))
         } else {
             ("NVENC / VRAM", none())
         };
         let metrics = [
-            ("Queued", (i18n::group_thousands(s.pending_files), String::new()), "\u{E8FD}"),
-            ("Completed", (i18n::group_thousands(s.completed_this_run), i18n::trf("of {}", &[&i18n::group_thousands(s.run_total)])), "\u{E73E}"),
-            ("Space saved", (i18n::format_saved(s.space_saved_mb), String::new()), "\u{E74E}"),
+            (
+                "Queued",
+                (i18n::group_thousands(s.pending_files), String::new()),
+                "\u{E8FD}",
+            ),
+            (
+                "Completed",
+                (
+                    i18n::group_thousands(s.completed_this_run),
+                    i18n::trf("of {}", &[&i18n::group_thousands(s.run_total)]),
+                ),
+                "\u{E73E}",
+            ),
+            (
+                "Space saved",
+                (i18n::format_saved(s.space_saved_mb), String::new()),
+                "\u{E74E}",
+            ),
             ("Speed", speed, "\u{EC4A}"),
             (gpu_label, gpu, "\u{E950}"),
-            ("Failed", (i18n::group_thousands(s.failed_this_run), String::new()), "\u{E783}"),
+            (
+                "Failed",
+                (i18n::group_thousands(s.failed_this_run), String::new()),
+                "\u{E783}",
+            ),
         ]
         .into_iter()
         .map(|(label, (value, detail), glyph)| MetricData {
@@ -561,7 +672,11 @@ impl UiPresenter {
         .collect();
 
         // Progress
-        let active = if processing { t.active_progress_sum } else { 0.0 };
+        let active = if processing {
+            t.active_progress_sum
+        } else {
+            0.0
+        };
         let fraction = if s.run_total > 0 {
             ((s.completed_this_run as f64 + active) / s.run_total as f64).min(1.0)
         } else {
@@ -573,11 +688,18 @@ impl UiPresenter {
             let running: usize = s.type_progress.iter().map(|tp| tp.2).sum();
             let files = i18n::trf(
                 "All files · {} of {} · {} running",
-                &[&i18n::group_thousands(s.completed_this_run), &i18n::group_thousands(s.run_total), &running],
+                &[
+                    &i18n::group_thousands(s.completed_this_run),
+                    &i18n::group_thousands(s.run_total),
+                    &running,
+                ],
             );
-            let left = i18n::format_eta(elapsed_dur, fraction).map_or_default(|eta| i18n::trf(" · {} left", &[&eta]));
+            let left = i18n::format_eta(elapsed_dur, fraction)
+                .map_or_default(|eta| i18n::trf(" · {} left", &[&eta]));
             match s.status {
-                Status::Paused => i18n::trf("Paused · {} · {} elapsed{}", &[&files, &elapsed, &left]),
+                Status::Paused => {
+                    i18n::trf("Paused · {} · {} elapsed{}", &[&files, &elapsed, &left])
+                }
                 Status::Stopping => i18n::tr("Stopping…"),
                 _ => i18n::trf("{} · {} elapsed{}", &[&files, &elapsed, &left]),
             }
@@ -595,12 +717,30 @@ impl UiPresenter {
         let mut workers = Vec::new();
         if processing {
             let row = |title: String, done: usize, total: usize, meta: String| WorkerRowData {
-                title: i18n::trf("{} · {} of {}", &[&title, &i18n::group_thousands(done), &i18n::group_thousands(total)]),
+                title: i18n::trf(
+                    "{} · {} of {}",
+                    &[
+                        &title,
+                        &i18n::group_thousands(done),
+                        &i18n::group_thousands(total),
+                    ],
+                ),
                 meta,
-                progress: if total == 0 { 0.0 } else { done as f32 / total as f32 },
+                progress: if total == 0 {
+                    0.0
+                } else {
+                    done as f32 / total as f32
+                },
             };
-            let names = [("Videos", "encoding"), ("Audio", "running"), ("Documents", "running"), ("Images", "running")];
-            for (i, ((name, verb), (done, total, active))) in names.iter().zip(s.type_progress).enumerate() {
+            let names = [
+                ("Videos", "encoding"),
+                ("Audio", "running"),
+                ("Documents", "running"),
+                ("Images", "running"),
+            ];
+            for (i, ((name, verb), (done, total, active))) in
+                names.iter().zip(s.type_progress).enumerate()
+            {
                 if total == 0 {
                     continue;
                 }
@@ -623,15 +763,25 @@ impl UiPresenter {
         if processing {
             for wk in &t.workers {
                 let share = (wk.percent > 0).then(|| wk.percent as f32 / 100.0);
-                let fps = (wk.fps > 0).then(|| i18n::local_decimals(format!("{} fps ({}x)", wk.fps, wk.speed)));
+                let fps = (wk.fps > 0)
+                    .then(|| i18n::local_decimals(format!("{} fps ({}x)", wk.fps, wk.speed)));
                 // Steps can carry numbers ("quality retry +3"): translated as log text.
-                files.push(file_row(&wk.file, &i18n::log_line(&wk.step), share, false, fps, wk.secs));
+                files.push(file_row(
+                    &wk.file,
+                    &i18n::log_line(&wk.step),
+                    share,
+                    false,
+                    fps,
+                    wk.secs,
+                ));
             }
             for job in &s.cpu_jobs {
                 let (step, share, parts) = match (job.phase, job.parts) {
-                    (Some((phase, _)), Some((done, total))) => {
-                        (i18n::trf("{} {} of {}", &[&i18n::tr(phase), &done, &total]), Some(done as f32 / total.max(1) as f32), true)
-                    }
+                    (Some((phase, _)), Some((done, total))) => (
+                        i18n::trf("{} {} of {}", &[&i18n::tr(phase), &done, &total]),
+                        Some(done as f32 / total.max(1) as f32),
+                        true,
+                    ),
                     (Some((phase, share)), None) => (i18n::tr(phase), share, false),
                     (None, _) => (i18n::tr("starting"), None, false),
                 };
@@ -701,7 +851,14 @@ impl UiPresenter {
 /// One file's line: its name, its folder shortened, its step ("verifying 45% · 120 fps") and
 /// its time so far; the bar only when the share is known (a step with parts already says
 /// "12 of 150", so no percentage is added).
-pub(super) fn file_row(path: &str, step: &str, share: Option<f32>, parts: bool, extra: Option<String>, secs: u64) -> FileRowData {
+pub(super) fn file_row(
+    path: &str,
+    step: &str,
+    share: Option<f32>,
+    parts: bool,
+    extra: Option<String>,
+    secs: u64,
+) -> FileRowData {
     let mut step = step.to_string();
     if let Some(f) = share.filter(|_| !parts) {
         step += &format!(" {:.0}%", f * 100.0);
@@ -743,10 +900,16 @@ pub(super) fn split_display_path(path: &str) -> (String, &str) {
 /// waiting for memory inside `BigLossyGate`.
 pub(super) fn cpu_jobs_metric(s: &StateDto, slots: usize) -> (String, String) {
     let running = s.cpu_jobs.len();
-    let waiting_gate = s.cpu_jobs.iter().filter(|j| j.phase.is_some_and(|(p, _)| p == "waiting for memory")).count();
+    let waiting_gate = s
+        .cpu_jobs
+        .iter()
+        .filter(|j| j.phase.is_some_and(|(p, _)| p == "waiting for memory"))
+        .count();
     let detail = if s.cpu_waiting_memory {
         i18n::trf("of {} · memory limit", &[&slots])
-    } else if let Some((limit, stage)) = crate::engine::active_stage_limit(&s.type_progress, slots).filter(|&(l, _)| running <= l) {
+    } else if let Some((limit, stage)) =
+        crate::engine::active_stage_limit(&s.type_progress, slots).filter(|&(l, _)| running <= l)
+    {
         i18n::trf("of {} ({})", &[&limit, &i18n::tr(stage)])
     } else if waiting_gate > 0 {
         i18n::trf("of {} · {} waiting", &[&slots, &waiting_gate])
@@ -784,29 +947,50 @@ pub(super) fn status_label(status: Status) -> &'static str {
 
 pub(super) fn file_count_text(s: &StateDto) -> String {
     if s.status == Status::Scanning {
-        return i18n::trf("Scanning… {} found so far", &[&i18n::plural(s.scan_found, "media file", "media files")]);
+        return i18n::trf(
+            "Scanning… {} found so far",
+            &[&i18n::plural(s.scan_found, "media file", "media files")],
+        );
     }
     if s.total_files == 0 {
-        return i18n::tr("No videos or images in this folder or its subfolders. Choose another folder.");
+        return i18n::tr(
+            "No videos or images in this folder or its subfolders. Choose another folder.",
+        );
     }
     let mut parts = vec![
         i18n::plural(s.total_files, "file found", "files found"),
         i18n::trf("{} ready", &[&i18n::group_thousands(s.pending_files)]),
     ];
     if s.skipped_known > 0 {
-        parts.push(i18n::trf("{} already processed", &[&i18n::group_thousands(s.skipped_known)]));
+        parts.push(i18n::trf(
+            "{} already processed",
+            &[&i18n::group_thousands(s.skipped_known)],
+        ));
     }
     if s.skipped_small_gifs > 0 {
-        parts.push(i18n::trf("{} kept as GIF", &[&i18n::plural(s.skipped_small_gifs, "GIF", "GIFs")]));
+        parts.push(i18n::trf(
+            "{} kept as GIF",
+            &[&i18n::plural(s.skipped_small_gifs, "GIF", "GIFs")],
+        ));
     }
     if s.skipped_generated > 0 {
-        parts.push(i18n::trf("{} ignored", &[&i18n::group_thousands(s.skipped_generated)]));
+        parts.push(i18n::trf(
+            "{} ignored",
+            &[&i18n::group_thousands(s.skipped_generated)],
+        ));
     }
     parts.join(" · ")
 }
 
 pub(super) fn history_text(count: usize) -> String {
-    i18n::trf("{} remembered", &[&i18n::plural(count, "processed file is", "processed files are")])
+    i18n::trf(
+        "{} remembered",
+        &[&i18n::plural(
+            count,
+            "processed file is",
+            "processed files are",
+        )],
+    )
 }
 
 /// Last path component ("D:\Videos\Trip" -> "Trip"); a drive root stays as it is.
@@ -820,7 +1004,12 @@ pub(super) fn idle_file_text(s: &StateDto) -> String {
     match s.status {
         Status::Done if s.run_total > 0 => i18n::trf(
             "Batch complete · {} made smaller · {} kept · {} skipped · {} failed",
-            &[&s.compressed_this_run, &s.kept_this_run, &s.skipped_this_run, &s.failed_this_run],
+            &[
+                &s.compressed_this_run,
+                &s.kept_this_run,
+                &s.skipped_this_run,
+                &s.failed_this_run,
+            ],
         ),
         Status::Done => i18n::tr("Batch complete"),
         Status::Ready if s.pending_files > 0 => i18n::tr("Ready to process"),
@@ -873,16 +1062,28 @@ mod tests {
         let t0 = Instant::now();
         let mut clock = RunClock::default();
         clock.update(Status::Running, t0);
-        assert_eq!(clock.elapsed(t0 + Duration::from_secs(20)), Duration::from_secs(20));
+        assert_eq!(
+            clock.elapsed(t0 + Duration::from_secs(20)),
+            Duration::from_secs(20)
+        );
 
         // Pause freezes elapsed time; resume continues from banked time.
         clock.update(Status::Paused, t0 + Duration::from_secs(20));
-        assert_eq!(clock.elapsed(t0 + Duration::from_secs(600)), Duration::from_secs(20));
+        assert_eq!(
+            clock.elapsed(t0 + Duration::from_secs(600)),
+            Duration::from_secs(20)
+        );
         clock.update(Status::Running, t0 + Duration::from_secs(600));
-        assert_eq!(clock.elapsed(t0 + Duration::from_secs(610)), Duration::from_secs(30));
+        assert_eq!(
+            clock.elapsed(t0 + Duration::from_secs(610)),
+            Duration::from_secs(30)
+        );
 
         // Seed video stage then switch to CPU stage: rolling window resets on stage change.
-        assert_eq!(clock.sample_rate(true, 10, t0 + Duration::from_secs(610)), None);
+        assert_eq!(
+            clock.sample_rate(true, 10, t0 + Duration::from_secs(610)),
+            None
+        );
         assert!(clock.was_video_stage);
         let t_cpu = t0 + Duration::from_secs(620);
         let _ = clock.sample_rate(false, 10, t_cpu);
@@ -897,15 +1098,26 @@ mod tests {
     fn files_per_minute_after_the_first_minute() {
         assert_eq!(files_per_minute(50, Duration::from_secs(30)), None);
         assert_eq!(files_per_minute(0, Duration::from_secs(600)), None);
-        assert_eq!(files_per_minute(12_343, Duration::from_secs(8_131)).as_deref(), Some("91"));
-        assert_eq!(files_per_minute(5, Duration::from_secs(120)).as_deref(), Some("2.5"));
-        assert_eq!(files_per_minute(120_000, Duration::from_secs(60)).as_deref(), Some("120,000"));
+        assert_eq!(
+            files_per_minute(12_343, Duration::from_secs(8_131)).as_deref(),
+            Some("91")
+        );
+        assert_eq!(
+            files_per_minute(5, Duration::from_secs(120)).as_deref(),
+            Some("2.5")
+        );
+        assert_eq!(
+            files_per_minute(120_000, Duration::from_secs(60)).as_deref(),
+            Some("120,000")
+        );
     }
 
     #[test]
     fn log_buffer_caps_lines_parses_timestamps_and_re_translates() {
         let mut buf = LogBuffer::default();
-        let initial: Vec<String> = (0..MAX_LOG_LINES - 1).map(|i| format!("Line {i}")).collect();
+        let initial: Vec<String> = (0..MAX_LOG_LINES - 1)
+            .map(|i| format!("Line {i}"))
+            .collect();
         let added = buf.push_batch(&initial);
         assert_eq!(added.len(), MAX_LOG_LINES - 1);
         assert_eq!(buf.revision(), 1);
@@ -923,7 +1135,10 @@ mod tests {
         i18n::set(i18n::Lang::PtBr);
         let localized = buf.all_localized();
         i18n::set(prev);
-        assert_eq!(localized.last().unwrap().text, "[Documentos] Mantido b.pdf (já está no ótimo)");
+        assert_eq!(
+            localized.last().unwrap().text,
+            "[Documentos] Mantido b.pdf (já está no ótimo)"
+        );
     }
 
     #[test]
@@ -964,8 +1179,16 @@ mod tests {
         assert_eq!(vm.metrics[3].value, "144 fps");
         assert_eq!(vm.metrics[3].detail, "2,5x");
         assert_eq!(vm.metrics[4].detail, "3,4 GB VRAM");
-        assert!(vm.files_left[0].step.contains("144 fps (2,5x)"), "{}", vm.files_left[0].step);
-        assert!(vm.current_file.contains("faltam cerca de"), "{}", vm.current_file);
+        assert!(
+            vm.files_left[0].step.contains("144 fps (2,5x)"),
+            "{}",
+            vm.files_left[0].step
+        );
+        assert!(
+            vm.current_file.contains("faltam cerca de"),
+            "{}",
+            vm.current_file
+        );
     }
 
     #[test]
@@ -980,9 +1203,21 @@ mod tests {
 
         about.apply(AboutEvent::ToolInfoLoaded {
             rows: vec![
-                ToolRowData { name: "ffmpeg".into(), version: "7.1".into(), source: "bundled".into() },
-                ToolRowData { name: "pingo".into(), version: "1.0".into(), source: "downloaded".into() },
-                ToolRowData { name: "qpdf".into(), version: "11".into(), source: "bundled".into() },
+                ToolRowData {
+                    name: "ffmpeg".into(),
+                    version: "7.1".into(),
+                    source: "bundled".into(),
+                },
+                ToolRowData {
+                    name: "pingo".into(),
+                    version: "1.0".into(),
+                    source: "downloaded".into(),
+                },
+                ToolRowData {
+                    name: "qpdf".into(),
+                    version: "11".into(),
+                    source: "bundled".into(),
+                },
             ],
             status_en: "pingo and beeim are up to date.".into(),
             available: false,
@@ -1036,16 +1271,32 @@ mod tests {
         let mut s = base_state();
         s.status = Status::Running;
         s.run_total = 100;
-        s.cpu_jobs = (0..7).map(|i| CpuJob { name: format!("doc{i}.pdf"), secs: 5, parts: None, phase: Some(("pictures", None)) }).collect();
+        s.cpu_jobs = (0..7)
+            .map(|i| CpuJob {
+                name: format!("doc{i}.pdf"),
+                secs: 5,
+                parts: None,
+                phase: Some(("pictures", None)),
+            })
+            .collect();
         s.type_progress = [(0, 0, 0), (0, 0, 0), (1, 20, 7), (0, 50, 0)];
-        assert_eq!(cpu_jobs_metric(&s, 15), ("7".into(), "of 7 (documents)".into()));
+        assert_eq!(
+            cpu_jobs_metric(&s, 15),
+            ("7".into(), "of 7 (documents)".into())
+        );
         s.cpu_waiting_memory = true;
-        assert_eq!(cpu_jobs_metric(&s, 15), ("7".into(), "of 15 · memory limit".into()));
+        assert_eq!(
+            cpu_jobs_metric(&s, 15),
+            ("7".into(), "of 15 · memory limit".into())
+        );
         s.cpu_waiting_memory = false;
         s.type_progress = [(0, 0, 0), (0, 0, 0), (20, 20, 0), (10, 50, 7)];
         s.cpu_jobs[0].phase = Some(("waiting for memory", None));
         s.cpu_jobs[1].phase = Some(("waiting for memory", None));
-        assert_eq!(cpu_jobs_metric(&s, 15), ("7".into(), "of 15 · 2 waiting".into()));
+        assert_eq!(
+            cpu_jobs_metric(&s, 15),
+            ("7".into(), "of 15 · 2 waiting".into())
+        );
         s.cpu_jobs[0].phase = Some(("lossless", None));
         s.cpu_jobs[1].phase = Some(("lossless", None));
         assert_eq!(cpu_jobs_metric(&s, 15), ("7".into(), "of 15 slots".into()));
@@ -1056,20 +1307,57 @@ mod tests {
         let cases = [
             ("[Images] Saved 38 B (18%) from a.png", "saved"),
             ("[Worker 1] Saved 1.4 MB (5%) from v.mp4", "saved"),
-            ("[Images] Converted x.bmp to x.png, saved 1 MB (6%)", "saved"),
+            (
+                "[Images] Converted x.bmp to x.png, saved 1 MB (6%)",
+                "saved",
+            ),
             ("[Documents] Kept a.pdf (already optimal)", "kept"),
-            ("[Worker 3] Video was not smaller for v.webm; kept the original file", "kept"),
-            ("[Images] Failed on a.png: could not read the file", "failed"),
+            (
+                "[Worker 3] Video was not smaller for v.webm; kept the original file",
+                "kept",
+            ),
+            (
+                "[Images] Failed on a.png: could not read the file",
+                "failed",
+            ),
             ("[Worker 2] Processing: v.mp4", ""),
         ];
         for (message, tone) in cases {
             assert_eq!(log_tone(message), tone, "{message}");
         }
         let e = parse_log_entry("[19:49:19] [Documents] Kept a.pdf (already optimal)");
-        assert_eq!((e.time.as_str(), e.text.as_str()), ("19:49:19", "[Documents] Kept a.pdf (already optimal)"));
-        let row = file_row(r"Jogos\Doom\x.cbz", "pictures 3 of 9", Some(0.33), true, None, 75);
-        assert_eq!((row.name.as_str(), row.folder.as_str(), row.step.as_str(), row.time.as_str()), ("x.cbz", r"Jogos\Doom", "pictures 3 of 9", "1:15"));
-        let row = file_row("v.mp4", "encoding", Some(0.45), false, Some("120 fps (4.0x)".into()), 12);
-        assert_eq!((row.step.as_str(), row.time.as_str()), ("encoding 45% · 120 fps (4.0x)", "0:12"));
+        assert_eq!(
+            (e.time.as_str(), e.text.as_str()),
+            ("19:49:19", "[Documents] Kept a.pdf (already optimal)")
+        );
+        let row = file_row(
+            r"Jogos\Doom\x.cbz",
+            "pictures 3 of 9",
+            Some(0.33),
+            true,
+            None,
+            75,
+        );
+        assert_eq!(
+            (
+                row.name.as_str(),
+                row.folder.as_str(),
+                row.step.as_str(),
+                row.time.as_str()
+            ),
+            ("x.cbz", r"Jogos\Doom", "pictures 3 of 9", "1:15")
+        );
+        let row = file_row(
+            "v.mp4",
+            "encoding",
+            Some(0.45),
+            false,
+            Some("120 fps (4.0x)".into()),
+            12,
+        );
+        assert_eq!(
+            (row.step.as_str(), row.time.as_str()),
+            ("encoding 45% · 120 fps (4.0x)", "0:12")
+        );
     }
 }
