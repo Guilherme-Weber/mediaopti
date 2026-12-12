@@ -75,6 +75,7 @@ pub fn set(lang: Lang) {
 }
 
 /// The language a first start uses: Portuguese when Windows shows Portuguese, else English.
+#[expect(unsafe_code, reason = "one Win32 call without arguments")]
 pub fn system() -> Lang {
     // SAFETY: GetUserDefaultUILanguage takes no arguments and only reads the user's setting.
     let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };

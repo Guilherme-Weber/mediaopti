@@ -24,6 +24,8 @@ impl Taskbar {
             CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
         };
         use windows::Win32::UI::Shell::{ITaskbarList3, TaskbarList};
+        // SAFETY: COM is set up on this (the window's) thread before the object is made; the
+        // interface is reference-counted by the `windows` crate.
         unsafe {
             // COM may already be initialized on the UI thread; either way is fine.
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -45,6 +47,7 @@ impl Taskbar {
         if self.last == Some(progress) {
             return;
         }
+        // SAFETY: `list` is a live ITaskbarList3 and `hwnd` the app's window handle.
         let done = unsafe {
             match progress {
                 TaskbarProgress::None => self.list.SetProgressState(self.hwnd, TBPF_NOPROGRESS),

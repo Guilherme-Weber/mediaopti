@@ -74,6 +74,10 @@ are exempt. `src/architecture.rs` checks the rest: temp names follow the
 `<stem>.mediaopti.w<n>` / `.i<n>` format the cleanup recognises, and every exception carries a
 reason.
 
+`unsafe` is denied crate-wide (`#![deny(unsafe_code)]` in `main.rs`): only the Win32 adapters
+(`system`, `taskbar`) and four single-call functions carry `#[expect(unsafe_code, reason = "...")]`,
+and Clippy's `undocumented_unsafe_blocks` requires a `// SAFETY:` comment on every block.
+
 The end-to-end tests live in `src/engine_tests/`, grouped by area:
 
 | File | Covers |

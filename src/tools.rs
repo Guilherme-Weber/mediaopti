@@ -371,6 +371,7 @@ pub(crate) fn url_download_within(url: &str, to: &Path, max_secs: u32) -> Result
     url_moniker_download(url, to)
 }
 
+#[expect(unsafe_code, reason = "COM set-up and URLDownloadToFileW")]
 fn url_moniker_download(url: &str, to: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -724,6 +725,7 @@ pub fn run(
 
 /// Waits up to `ms` milliseconds for `child` to exit, waking immediately when it does
 /// (instead of sleeping a fixed interval after every short tool).
+#[expect(unsafe_code, reason = "WaitForSingleObject on the child's handle")]
 fn wait_child(child: &std::process::Child, ms: u32) {
     #[cfg(windows)]
     {

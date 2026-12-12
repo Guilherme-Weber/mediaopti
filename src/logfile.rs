@@ -129,6 +129,10 @@ pub fn install_panic_hook(dir: PathBuf) {
 /// The executable's load address and the current thread's return addresses. Releases ship
 /// without their .pdb (it names the build machine's paths), so the report's function names
 /// stop at the standard library; these let the release's saved .pdb place every frame.
+#[expect(
+    unsafe_code,
+    reason = "stack capture and module base for crash reports"
+)]
 fn return_addresses() -> (usize, Vec<usize>) {
     #[cfg(windows)]
     {
