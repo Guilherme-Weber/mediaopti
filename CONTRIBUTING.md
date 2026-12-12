@@ -184,8 +184,13 @@ version, `docs/pt-BR/user-guide.md`, in the same commit. The rest of `docs/` is 
 Before a release, run `scripts/regression.ps1` against the previous tag (see above).
 `scripts/release.ps1 -Version X.Y.Z -Notes notes.md` checks the working tree and tool versions,
 runs Clippy, runs tests with `MEDIAOPTI_REQUIRE_TOOLS=1`, runs `cargo audit`, packages the zip,
-and stops for inspection. Passing `-Publish` also commits, tags, pushes, creates the GitHub
-release, and verifies the uploaded zip digest. The release asset must keep the
+and stops for inspection. Move `[Unreleased]` to `[X.Y.Z] - date` in both changelogs first
+(left uncommitted: they go into the release commit). Passing `-Publish` also commits
+`chore(release): X.Y.Z` on a `release/X.Y.Z` branch, opens a pull request, waits for CI, merges
+it (`main` takes changes only through a pull request with the `check` job green; release tags
+`v*` cannot be moved or deleted), creates the GitHub release and its tag on the merge commit,
+and verifies the uploaded zip digest. If CI fails, the script stops on the release branch: fix
+it there, or close the pull request and delete the branch. The release asset must keep the
 `mediaopti-<version>-win64.zip` name so the updater finds it. Never bundle pingo or beeim;
 their licence forbids redistribution.
 
