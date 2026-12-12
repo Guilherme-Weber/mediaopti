@@ -1,5 +1,8 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// `unsafe` only where Win32 is called: `system` and `taskbar`, and four single calls (each
+// carries `#[expect(unsafe_code, reason = "...")]`; every block says why it is sound).
+#![deny(unsafe_code)]
 // clippy.toml's disallowed methods guard the app's own code; tests set up files freely.
 #![cfg_attr(test, allow(clippy::disallowed_methods, clippy::disallowed_types))]
 
@@ -36,7 +39,12 @@ mod image;
 mod logfile;
 mod pdf;
 mod progress;
+#[expect(
+    unsafe_code,
+    reason = "the Win32 adapter: Recycle Bin, job objects, file and volume calls"
+)]
 mod system;
+#[expect(unsafe_code, reason = "COM taskbar progress (ITaskbarList3)")]
 mod taskbar;
 mod tools;
 mod toolver;

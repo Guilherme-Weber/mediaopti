@@ -20,6 +20,8 @@ impl PowerGuard {
         let (tx, rx) = mpsc::channel::<()>();
         std::thread::spawn(move || {
             #[cfg(windows)]
+            // SAFETY: SetThreadExecutionState takes flags only and affects this thread, which
+            // lives until the guard is released.
             unsafe {
                 use windows_sys::Win32::System::Power::{
                     SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
@@ -55,6 +57,8 @@ mod job {
     static JOB: OnceLock<usize> = OnceLock::new();
 
     fn handle() -> usize {
+        // SAFETY: null attributes and name create an unnamed job; `info` is a zeroed plain
+        // struct passed with its own size; the handle is kept for the process's life.
         *JOB.get_or_init(|| unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if job.is_null() {
@@ -77,6 +81,8 @@ mod job {
     pub fn assign(process: std::os::windows::io::RawHandle) {
         let job = handle();
         if job != 0 && !process.is_null() {
+            // SAFETY: both handles are live (the job is never closed; the caller owns the
+            // process handle for the call).
             unsafe {
                 AssignProcessToJobObject(job as _, process as _);
             }
@@ -126,6 +132,7 @@ pub fn die_here_in_tests(point: &str) {
 /// job, stuck half-created (seen with tools started at the moment of a forced quit).
 pub fn put_app_in_kill_on_exit_job() {
     #[cfg(windows)]
+    // SAFETY: GetCurrentProcess returns a pseudo-handle that is always valid.
     unsafe {
         job::assign(windows_sys::Win32::System::Threading::GetCurrentProcess() as _);
     }
@@ -171,6 +178,7 @@ pub fn bytes_read(child: &std::process::Child) -> Option<u64> {
         // SAFETY: the handle is the live process handle owned by `child`; `counters` is a
         // plain struct the call fills in.
         let mut counters: IO_COUNTERS = unsafe { std::mem::zeroed() };
+        // SAFETY: as above: a live handle and a local struct to fill.
         let ok = unsafe { GetProcessIoCounters(child.as_raw_handle() as _, &mut counters) };
         (ok != 0).then_some(counters.ReadTransferCount)
     }
@@ -298,6 +306,7 @@ pub struct MemoryStatus {
 
 pub fn memory_status() -> Option<MemoryStatus> {
     #[cfg(windows)]
+    // SAFETY: a zeroed plain struct with its length set, filled in by the call.
     unsafe {
         use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
         let mut status: MEMORYSTATUSEX = std::mem::zeroed();
@@ -323,6 +332,8 @@ impl SingleInstance {
     /// Returns None when another instance already holds the lock.
     pub fn acquire(name: &str) -> Option<Self> {
         #[cfg(windows)]
+        // SAFETY: the name is NUL-terminated and outlives the call; the handle is closed only
+        // when it is not kept.
         unsafe {
             use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
             use windows_sys::Win32::System::Threading::CreateMutexW;
@@ -364,6 +375,8 @@ pub fn show_running_instance() -> bool {
     }
 
     fn exe_of(pid: u32) -> Option<std::path::PathBuf> {
+        // SAFETY: the handle is checked and closed; the buffer's length is passed and the
+        // returned length is within it.
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if h.is_null() {
@@ -380,6 +393,8 @@ pub fn show_running_instance() -> bool {
     unsafe extern "system" fn each(hwnd: HWND, param: LPARAM) -> windows_sys::core::BOOL {
         // SAFETY: `param` is the `Search` passed to `EnumWindows` below, alive for the call.
         let search = unsafe { &mut *(param as *mut Search) };
+        // SAFETY: `hwnd` comes from EnumWindows; the title buffer's length is passed and `n`
+        // is within it.
         unsafe {
             if IsWindowVisible(hwnd) == 0 {
                 return 1;
@@ -412,6 +427,8 @@ pub fn show_running_instance() -> bool {
         exe,
         found: std::ptr::null_mut(),
     };
+    // SAFETY: `search` outlives EnumWindows, which calls `each` synchronously; the window
+    // handle found is only passed back to user32, which accepts stale ones.
     unsafe {
         EnumWindows(Some(each), &raw mut search as LPARAM);
         if search.found.is_null() {
@@ -1017,6 +1034,7 @@ pub fn restore_attributes(path: &Path, attrs: &OriginalAttributes) -> std::io::R
 
 fn local_time() -> (u16, u16, u16, u16, u16, u16) {
     #[cfg(windows)]
+    // SAFETY: GetLocalTime fills a zeroed plain struct.
     unsafe {
         let mut t = std::mem::zeroed();
         windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
