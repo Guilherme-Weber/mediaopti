@@ -37,6 +37,17 @@ set `MEDIAOPTI_REQUIRE_TOOLS=1` to make any skip fail (as `scripts/release.ps1` 
 Clippy, `cargo audit`, and the non-GPU tests on every push, and rejects text files containing
 control characters.
 
+Enable the versioned Git hook once per clone:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+`.githooks/pre-commit` refuses a commit whose staged text files hold control characters (other
+than tab and line ends): that is what a backslash in a Windows path becomes when an edit goes
+through a shell or a string escape (`C:\temp` turns into a tab). CI runs the same check for
+clones without the hook.
+
 `clippy.toml` disallows calls that can lose a user's file or upset the GPU when made from the
 wrong place: bare process spawns (tools go through `tools::run`, ffmpeg through
 `engine::ffmpeg`), `Child::kill` (an NVENC encode is asked to quit, never killed),

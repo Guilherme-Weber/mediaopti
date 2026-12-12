@@ -44,7 +44,7 @@ $current = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select
 if ([version]$Version -le [version]$current) { throw "$Version is not newer than $current" }
 
 Step 'Control characters'
-$bad = git ls-files '*.rs' '*.md' '*.slint' '*.ps1' '*.toml' '*.json' | ForEach-Object {
+$bad = git ls-files '*.rs' '*.slint' '*.md' '*.ps1' '*.py' '*.sh' '*.toml' '*.json' '*.yml' '*.po' '*.txt' | ForEach-Object {
     if ([IO.File]::ReadAllText((Join-Path $root $_)) -match '[\x00-\x08\x0b\x0c\x0e-\x1f]') { $_ }
 }
 if ($bad) { throw "control characters in: $($bad -join ', ')" }

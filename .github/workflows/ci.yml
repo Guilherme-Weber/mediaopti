@@ -28,8 +28,10 @@ jobs:
           tool: cargo-audit
       - name: Dependency audit
         run: cargo audit
+      # Same check as .githooks/pre-commit, for clones without the hook. git grep exits 1 when
+      # nothing matches (fine) and 2+ on error (fails the step).
       - name: No control characters in text files
         shell: bash
         run: |
-          bad=$(git ls-files '*.rs' '*.md' '*.slint' '*.ps1' '*.toml' '*.json' '*.yml' | xargs grep -lP '[\x00-\x08\x0b\x0c\x0e-\x1f]' || true)
+          bad=$(git grep -lP '[\x00-\x08\x0b\x0c\x0e-\x1f]' -- '*.rs' '*.slint' '*.md' '*.ps1' '*.py' '*.sh' '*.toml' '*.json' '*.yml' '*.po' '*.txt') || [ $? -eq 1 ]
           if [ -n "$bad" ]; then echo "control characters in: $bad"; exit 1; fi
