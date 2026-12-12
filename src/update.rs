@@ -605,3 +605,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod properties {
+    use proptest::prelude::*;
+
+    use super::{parse_release, parse_version};
+
+    fn answer(tag: &str) -> String {
+        serde_json::json!({
+            "tag_name": tag,
+            "html_url": "https://github.com/Guilherme-Weber/mediaopti/releases/latest",
+            "assets": [{
+                "name": "mediaopti-x-win64.zip",
+                "browser_download_url": "https://example.com/m.zip",
+                "size": 1,
+                "digest": format!("sha256:{}", "ab".repeat(32)),
+            }]
+        })
+        .to_string()
+    }
+
+    proptest! {
+        #[test]
+        fn versions_read_back(a in 0u64..1000, b in 0u64..1000, c in 0u64..1000) {
+            let full = format!("v{a}.{b}.{c}");
+            let two = format!("{a}.{b}");
+            let four = format!("{a}.{b}.{c}.1");
+            prop_assert_eq!(parse_version(&full), Some((a, b, c)));
+            prop_assert_eq!(parse_version(&two), Some((a, b, 0)));
+            prop_assert_eq!(parse_version(&four), None);
+        }
+
+        /// An update is offered exactly when the release is newer than the running version.
+        #[test]
+        fn only_a_newer_release_is_offered(
+            latest in (0u64..5, 0u64..5, 0u64..5),
+            running in (0u64..5, 0u64..5, 0u64..5),
+        ) {
+            let tag = format!("v{}.{}.{}", latest.0, latest.1, latest.2);
+            let current = format!("{}.{}.{}", running.0, running.1, running.2);
+            let offered = parse_release(&answer(&tag), &current).unwrap();
+            prop_assert_eq!(offered.is_some(), latest > running);
+            if let Some(release) = offered {
+                let version = format!("{}.{}.{}", latest.0, latest.1, latest.2);
+                prop_assert_eq!(release.version, version);
+            }
+        }
+    }
+}

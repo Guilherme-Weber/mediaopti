@@ -1000,3 +1000,67 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+#[cfg(test)]
+mod properties {
+    use proptest::prelude::*;
+
+    use super::{content_line, mode_flag, parse_content_line, ContentHash, Pass, QualityFloor};
+
+    fn pass() -> impl Strategy<Value = Pass> {
+        prop_oneof![
+            Just(Pass::Video),
+            (
+                proptest::option::of(prop_oneof![
+                    Just(QualityFloor::Q93),
+                    Just(QualityFloor::Q85),
+                    Just(QualityFloor::Q80),
+                ]),
+                any::<bool>(),
+            )
+                .prop_map(|(floor, strip)| Pass::Image { floor, strip }),
+        ]
+    }
+
+    /// What a pass done at `done` should cover, written out from the rules: a video pass covers
+    /// video; an image pass covers lossless requests, and lossy ones at its floor or above when
+    /// it was lossy; a stripping request needs a stripping pass.
+    fn should_cover(done: Pass, want: Pass) -> bool {
+        match (done, want) {
+            (Pass::Video, Pass::Video) => true,
+            (Pass::Video, _) | (_, Pass::Video) => false,
+            (
+                Pass::Image {
+                    floor: done_floor,
+                    strip: done_strip,
+                },
+                Pass::Image { floor, strip },
+            ) => {
+                let quality = match (done_floor, floor) {
+                    (_, None) => true,
+                    (None, Some(_)) => false,
+                    (Some(done_floor), Some(floor)) => done_floor.as_u32() <= floor.as_u32(),
+                };
+                quality && (!strip || done_strip)
+            }
+        }
+    }
+
+    proptest! {
+        /// A pass written to the content history and read back covers what it should.
+        #[test]
+        fn a_saved_pass_covers_what_it_should(
+            hash in any::<ContentHash>(),
+            size in any::<u64>(),
+            done in pass(),
+            want in pass(),
+        ) {
+            let line = content_line(&hash, size, done.as_wire_str());
+            let (read_hash, read_size, flags) = parse_content_line(&line).expect("a readable line");
+            prop_assert_eq!(read_hash, hash);
+            prop_assert_eq!(read_size, size);
+            prop_assert_eq!(flags, mode_flag(done.as_wire_str()));
+            prop_assert_eq!(want.covered_by(flags), should_cover(done, want));
+        }
+    }
+}

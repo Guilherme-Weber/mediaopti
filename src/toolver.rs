@@ -347,3 +347,63 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod properties {
+    use proptest::prelude::*;
+
+    use super::{is_newer, parse_version};
+
+    /// "1.29", "0.29.1", "1.29 rc3" as parse_version returns them.
+    fn version() -> impl Strategy<Value = String> {
+        (
+            0u32..40,
+            0u32..40,
+            proptest::option::of(0u32..40),
+            proptest::option::of(1u32..9),
+        )
+            .prop_map(|(a, b, c, rc)| {
+                let mut v = match c {
+                    Some(c) => format!("{a}.{b}.{c}"),
+                    None => format!("{a}.{b}"),
+                };
+                if let Some(rc) = rc {
+                    v.push_str(&format!(" rc{rc}"));
+                }
+                v
+            })
+    }
+
+    proptest! {
+        #[test]
+        fn newer_is_a_strict_order(a in version(), b in version(), c in version()) {
+            prop_assert!(!is_newer(&a, &a));
+            prop_assert!(!(is_newer(&a, &b) && is_newer(&b, &a)));
+            if is_newer(&a, &b) && is_newer(&b, &c) {
+                prop_assert!(is_newer(&a, &c));
+            }
+        }
+
+        #[test]
+        fn a_final_release_is_newer_than_its_candidates(a in 0u32..40, b in 0u32..40, rc in 1u32..9) {
+            let final_release = format!("{a}.{b}");
+            let candidate = format!("{a}.{b} rc{rc}");
+            prop_assert!(is_newer(&final_release, &candidate));
+            prop_assert!(!is_newer(&candidate, &final_release));
+        }
+
+        /// A banner such as "pingo v1.29 [rc3] - (c) ..." gives back the version it names.
+        #[test]
+        fn the_version_in_a_banner_is_found(a in 0u32..40, b in 0u32..40, rc in proptest::option::of(1u32..9)) {
+            let banner = match rc {
+                Some(rc) => format!("pingo v{a}.{b} [rc{rc}] - (c) 2026"),
+                None => format!("tool v{a}.{b} - (c) 2026"),
+            };
+            let expected = match rc {
+                Some(rc) => format!("{a}.{b} rc{rc}"),
+                None => format!("{a}.{b}"),
+            };
+            prop_assert_eq!(parse_version(&banner), Some(expected));
+        }
+    }
+}

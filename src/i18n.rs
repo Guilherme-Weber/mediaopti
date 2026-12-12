@@ -197,37 +197,43 @@ pub fn format_bytes(b: u64) -> String {
     local_decimals(format_bytes_en(b))
 }
 
+const KIB: f64 = 1024.0;
+const MIB: f64 = KIB * KIB;
+
+/// The unit is chosen after rounding: 1023.6 KB shows as "1.0 MB" and 1023.97 MB as "1.0 GB",
+/// never as "1024 KB" or "1024.0 MB" (nor capped at "1023 KB", 1 KB short).
 fn format_bytes_en(b: u64) -> String {
-    if b >= 1024 * 1024 * 1024 {
-        format!("{:.1} GB", b as f64 / (1024.0 * 1024.0 * 1024.0))
-    } else if b >= 1024 * 1024 {
-        format!("{:.1} MB", b as f64 / (1024.0 * 1024.0))
-    } else if b >= 1024 {
-        format!("{:.0} KB", (b as f64 / 1024.0).min(1023.0))
-    } else {
+    let x = b as f64;
+    if b < 1024 {
         format!("{b} B")
+    } else if (x / KIB).round() < 1024.0 {
+        format!("{:.0} KB", x / KIB)
+    } else if (x / MIB * 10.0).round() < 10240.0 {
+        format!("{:.1} MB", x / MIB)
+    } else {
+        format!("{:.1} GB", x / (MIB * KIB))
     }
 }
 
-/// Space saved: B below 1 KB, KB below 1 MB, MB below 1 GB, otherwise GB with one decimal.
+/// Space saved: B below 1 KB, KB below 1 MB, MB below 1 GB, otherwise GB with one decimal
+/// (each unit chosen after rounding, as in [`format_bytes`]).
 pub fn format_saved(mb: f64) -> String {
     local_decimals(format_saved_en(mb))
 }
 
 fn format_saved_en(mb: f64) -> String {
     if mb <= 0.0 {
-        "0 MB".into()
-    } else if mb >= 1024.0 {
-        format!("{:.1} GB", mb / 1024.0)
-    } else if mb >= 1.0 {
+        return "0 MB".into();
+    }
+    let bytes = (mb * MIB).round() as u64;
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if (bytes as f64 / KIB).round() < 1024.0 {
+        format!("{:.0} KB", bytes as f64 / KIB)
+    } else if mb.round() < 1024.0 {
         format!("{} MB", format_mb(mb))
     } else {
-        let bytes = (mb * 1024.0 * 1024.0).round() as u64;
-        if bytes >= 1024 {
-            format!("{:.0} KB", (bytes as f64 / 1024.0).min(1023.0))
-        } else {
-            format!("{bytes} B")
-        }
+        format!("{:.1} GB", mb / 1024.0)
     }
 }
 
@@ -645,6 +651,12 @@ mod tests {
             assert_eq!(format_bytes(1023), "1023 B");
             assert_eq!(format_bytes(1024), "1 KB");
             assert_eq!(format_bytes(1024 * 1024), "1.0 MB");
+            // The unit follows the rounded value (found by the property tests: "1023 KB" for
+            // 1,048,065 bytes, "1024.0 MB" just below 1 GB).
+            assert_eq!(format_bytes(1_048_065), "1.0 MB");
+            assert_eq!(format_bytes((1 << 30) - 1), "1.0 GB");
+            assert_eq!(format_saved(0.99994), "1 MB");
+            assert_eq!(format_saved(1023.7), "1.0 GB");
             assert_eq!(format_duration(Duration::from_secs(75)), "1:15");
             assert_eq!(format_duration(Duration::from_secs(3725)), "1:02:05");
             assert_eq!(plural(1, "video", "videos"), "1 video");
@@ -692,5 +704,94 @@ mod tests {
                 Some("cerca de 2 dias 1 h")
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use proptest::prelude::*;
+
+    use super::{
+        format_bytes_en, format_duration, format_saved_en, group_thousands, set, Lang, KIB,
+    };
+
+    /// "45.2 MB" -> (45.2, bytes in a MB).
+    fn split_size(text: &str) -> (f64, f64) {
+        let (number, unit) = text.split_once(' ').expect("a number and a unit");
+        let unit = match unit {
+            "B" => 1.0,
+            "KB" => KIB,
+            "MB" => KIB * KIB,
+            "GB" => KIB * KIB * KIB,
+            other => panic!("unit {other}"),
+        };
+        (number.parse().expect("a number"), unit)
+    }
+
+    /// Sizes anywhere, and many just below a unit's end, where rounding can reach 1024.
+    fn byte_count() -> impl Strategy<Value = u64> {
+        prop_oneof![
+            any::<u64>(),
+            0u64..1 << 32,
+            (1u64 << 20) - 2048..1 << 20,
+            (1u64 << 30) - (1 << 21)..1 << 30,
+        ]
+    }
+
+    fn megabytes() -> impl Strategy<Value = f64> {
+        prop_oneof![0.0f64..1e7, 0.0f64..2.0, 0.998f64..1.0, 1023.0f64..1024.0,]
+    }
+
+    proptest! {
+        #[test]
+        fn thousands_groups_hold_the_digits(n in any::<usize>(), portuguese in any::<bool>()) {
+            set(if portuguese { Lang::PtBr } else { Lang::En });
+            let sep = if portuguese { '.' } else { ',' };
+            let text = group_thousands(n);
+            let digits: String = text.chars().filter(|&c| c != sep).collect();
+            prop_assert_eq!(digits, n.to_string());
+            let groups: Vec<&str> = text.split(sep).collect();
+            prop_assert!((1..=3).contains(&groups[0].len()), "{}", text);
+            prop_assert!(groups[1..].iter().all(|g| g.len() == 3), "{}", text);
+        }
+
+        /// The number shown never reaches 1024 of its unit (that is the next unit) and is the
+        /// size rounded to what the text shows.
+        #[test]
+        fn a_size_shows_its_rounded_value_below_the_next_unit(b in byte_count()) {
+            let text = format_bytes_en(b);
+            let (shown, unit) = split_size(&text);
+            let exact = b as f64 / unit;
+            if unit < KIB * KIB * KIB {
+                prop_assert!(shown < 1024.0, "{} for {} bytes", text, b);
+            }
+            let step = if unit >= KIB * KIB { 0.05 } else { 0.5 };
+            prop_assert!((shown - exact).abs() <= step + exact * 1e-12, "{} for {} bytes", text, b);
+        }
+
+        #[test]
+        fn space_saved_shows_its_rounded_value_below_the_next_unit(mb in megabytes()) {
+            let text = format_saved_en(mb);
+            let (shown, unit) = split_size(&text);
+            let exact = mb * KIB * KIB / unit;
+            if unit < KIB * KIB * KIB {
+                prop_assert!(shown < 1024.0, "{} for {} MB", text, mb);
+            }
+            // Whole bytes and KB, MB with one decimal below 10 and whole from there, GB with one.
+            let step = if unit == KIB * KIB && exact < 10.0 || unit > KIB * KIB { 0.05 } else { 0.5 };
+            // (Plus one byte: below 1 MB the size is rounded to bytes first.)
+            prop_assert!((shown - exact).abs() <= step + 1.0 / unit + 1e-9, "{} for {} MB", text, mb);
+        }
+
+        #[test]
+        fn a_duration_reads_back_as_its_seconds(secs in 0u64..10_000_000) {
+            let text = format_duration(std::time::Duration::from_secs(secs));
+            let fields: Vec<u64> = text.split(':').map(|f| f.parse().unwrap()).collect();
+            let back = fields.iter().fold(0, |total, f| total * 60 + f);
+            prop_assert_eq!(back, secs);
+            prop_assert!(fields[1..].iter().all(|&f| f < 60), "{}", text);
+            prop_assert!(text.split(':').skip(1).all(|f| f.len() == 2), "{}", text);
+            prop_assert_eq!(fields.len() == 3, secs >= 3600);
+        }
     }
 }
