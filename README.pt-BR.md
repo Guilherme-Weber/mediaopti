@@ -125,7 +125,7 @@ A documentação técnica detalhada está em inglês em `docs/`:
 | [docs/known-failures.md](docs/known-failures.md) | Causas de falhas reais, linhas de log e correções |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Compilação, suítes de teste, invariantes de segurança e processo de release |
 | [SECURITY.md](SECURITY.md) | Versões suportadas, fronteiras de confiança, verificação de atualizações e reporte de vulnerabilidades |
-| [CHANGELOG.md](CHANGELOG.md) | Histórico de versões |
+| [CHANGELOG.pt-BR.md](CHANGELOG.pt-BR.md) | Histórico de versões (desde a 3.6.0; as anteriores no [CHANGELOG.md](CHANGELOG.md)) |
 
 ## Dados e rede
 

@@ -1,0 +1,119 @@
+# Histórico de mudanças
+
+Mudanças relevantes do mediaopti, das mais novas para as mais antigas. O formato segue o
+[Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o
+[Versionamento Semântico](https://semver.org/lang/pt-BR/): uma versão de correção corrige erros
+ou atualiza ferramentas e dependências, uma versão menor traz recursos novos e uma versão maior
+muda configurações ou o modo de uso. Este arquivo começa na 3.6.0, a primeira com a interface
+em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em inglês) e nas
+[releases do GitHub](https://github.com/Guilherme-Weber/mediaopti/releases).
+
+## [Não lançado]
+
+### Corrigido
+
+- **Tamanhos no limite da unidade:** um tamanho logo abaixo de 1 MB aparecia como "1023 KB"
+  e um logo abaixo de 1 GB como "1024,0 MB" (na lista de arquivos e no espaço economizado).
+  Agora a unidade segue o valor arredondado: os dois aparecem como "1,0 MB" e "1,0 GB".
+- **Conferência do tempo dos vídeos:** o número de uma faixa lido da listagem de pacotes do
+  ffmpeg dimensionava uma tabela, então um número absurdo nessa listagem podia fazer o
+  programa pedir terabytes de memória e fechar. Agora as faixas são procuradas pelo número. O
+  próprio ffmpeg nunca escreveu um número assim.
+
+## [3.6.3] - 2026-12-10
+
+### Corrigido
+
+- **VMAF de vídeos AVI, Ogg e MPEG-2:** a medição da nova tentativa com mais qualidade
+  pareava os quadros pelo horário, o que deixava esses vídeos um ou mais quadros fora de
+  sincronia e dava notas de até 27 a codificações boas, que então eram recusadas. Agora cada
+  janela medida pareia os quadros do jeito em que as imagens mais combinam (pelo horário ou
+  pela posição, escolhido pelo PSNR numa cópia pequena). Vídeos MP4 e MKV são medidos como
+  antes.
+
+### Alterado
+
+- **Benchmarks:** o `docs/benchmarks.md` agora usa um conjunto público de 324 arquivos de
+  nove fontes (fotos de câmera, Wikimedia Commons, vídeos da NASA e do Internet Archive, filmes
+  do Blender, GIFs, FLAC/WAV, arXiv e PDFs digitalizados), listados com endereço e SHA-256 em
+  `docs/benchmark-corpus.tsv`.
+- **Regras do código conferidas na compilação:** o `clippy.toml` recusa iniciar processos
+  diretamente, encerrar um processo à força, apagar, renomear e copiar arquivos diretamente e
+  caixas de mensagem do sistema fora dos lugares autorizados, e cada um deles diz por quê
+  (`src/architecture.rs`).
+
+## [3.6.2] - 2026-12-10
+
+### Segurança
+
+- **`serde_json` 1.0.157:** corrige RUSTSEC-2026-0649, RUSTSEC-2026-0650 (estouro de pilha
+  com entrada não confiável, como a informação de versão que o atualizador lê) e
+  RUSTSEC-2026-0659. `serde` 1.0.229 e `pin-project-lite` 0.2.17, ambos retirados pelos
+  autores, foram substituídos.
+
+### Alterado
+
+- **Dependências:** Slint 1.19.1, `zip` 9.9, `windows`/`windows-sys` 0.101, `sha2` e
+  `blake2` 0.11, `walkdir` 3 e as atualizações compatíveis de todas as outras. As chaves do
+  histórico não mudaram (valores de SHA-256 e BLAKE2b-128 fixados nos testes).
+- **Ferramentas:** qpdf 12.4.3. Compilado e testado com Rust 1.100.1.
+- **Nenhuma mudança nos resultados:** a v3.6.1 e a 3.6.2 rodadas nos mesmos 95 arquivos
+  (imagens, fotos de celular, GIFs, FLAC, MP3, PDFs, vídeos) geraram saídas idênticas byte a
+  byte; os PDFs diferem só na segunda metade do `/ID`, que o qpdf renova a cada gravação.
+
+## [3.6.1] - 2026-12-04
+
+### Alterado
+
+- **Tempo restante e decimais no idioma da interface:** as estimativas de tempo restante
+  ("cerca de um minuto", "cerca de {} min", "cerca de {} h {} min", "cerca de {} dias {} h") e
+  os números exibidos (velocidade `x`, `GB VRAM`, velocidade por tarefa, `arquivos/min`) agora
+  seguem o idioma ativo (vírgula decimal e textos em português no `pt-BR`), por funções
+  centralizadas em `src/i18n.rs`.
+- **Módulos mais separados e mais fáceis de testar:**
+  - Separados a execução de ferramentas externas (`src/tools.rs`), a lógica pura de faixas,
+    planos e argumentos do FFmpeg para vídeo (`src/video_spec.rs`), o `VideoEncoder` tipado
+    (`src/args.rs`) e uma camada de apresentação da interface sem Slint
+    (`src/app/presenter.rs`, `SettingsStore` + `AdvancedPrefs` em `src/app/prefs.rs` e os
+    fluxos da página Sobre por uma fila de mensagens em `src/app/controller.rs`).
+  - A reserva de memória de VRAM e da nova tentativa com VMAF foi para o `ResourceBudget`, o
+    estado do diário de substituições ficou no `CommitJournal`, os ganchos globais de teste e
+    de cancelamento (`JOB_TOKEN`, `PROBE_FAILS_ON`, `PANIC_ON`, `LOSSLESS_ONLY_ON`) deram lugar
+    a tokens de cancelamento explícitos e às interfaces substituíveis `VideoRunner` e
+    `CpuRunner`, e os imports com curinga saíram de `src/engine/`.
+  - Novos testes unitários rápidos, no próprio processo, para o planejamento e o fluxo de
+    vídeo, a orquestração dos trabalhos de CPU, os casos de borda do diário e das
+    substituições, a gravação das configurações, a formatação no idioma e o estado da
+    interface (205 testes).
+
+## [3.6.0] - 2026-12-02
+
+### Adicionado
+
+- **Interface em português do Brasil:** **Configurações > Idioma** troca a janela entre
+  inglês e português na hora. A primeira abertura segue o idioma em que o Windows aparece. O
+  registro de atividade da janela também é traduzido; os arquivos de log no disco continuam
+  em inglês. Os números seguem o idioma (12.343 e 45,2 MB em português).
+- **Documentação:** READMEs em inglês e em português do Brasil (`README.md`,
+  `README.pt-BR.md`), guia de contribuição, política de segurança, guia de uso, referência de
+  formatos, visão geral da arquitetura, benchmarks contra o pingo e o FileOptimizer num
+  conjunto público e oito registros de decisão.
+
+### Alterado
+
+- **Fotos Samsung com um trailer de metadados são otimizadas:** um trailer Samsung "SEF"
+  depois da imagem que guarda só metadados (98 bytes com o horário da foto nas fotos do
+  Galaxy S20) não faz mais a foto ser pulada. A imagem é otimizada e o trailer é recolocado
+  byte a byte. Fotos com movimento (um vídeo no trailer), mapas de ganho e segundas imagens
+  continuam deixando o arquivo como está. Em 8 fotos reais do Galaxy S20: 7,2% menores, com
+  pixels, EXIF e trailer idênticos.
+- **Novo ícone** (janela, barra de tarefas, Explorador de Arquivos e página Sobre).
+- **Um disco inteiro nunca é processado sem pedir:** o `--start` não inicia mais uma execução
+  quando a pasta é a raiz de um disco (a pasta é carregada e o log diz por quê), e
+  **Iniciar** pede confirmação nesse caso.
+
+[Não lançado]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.6.3...HEAD
+[3.6.3]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.3
+[3.6.2]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.2
+[3.6.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.1
+[3.6.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.0

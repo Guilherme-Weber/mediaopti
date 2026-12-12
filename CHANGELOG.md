@@ -1,9 +1,14 @@
 # Changelog
 
-Notable changes to mediaopti. Earlier versions are described in their
-[GitHub releases](https://github.com/Guilherme-Weber/mediaopti/releases).
+Notable changes to mediaopti, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versions
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html): a patch fixes or updates tools and
+dependencies, a minor version adds features, a major one breaks settings or usage. Versions
+before 3.1.0 are described in their
+[GitHub releases](https://github.com/Guilherme-Weber/mediaopti/releases). Em português:
+[CHANGELOG.pt-BR.md](CHANGELOG.pt-BR.md).
 
-## Unreleased
+## [Unreleased]
 
 ### Fixed
 
@@ -14,7 +19,7 @@ Notable changes to mediaopti. Earlier versions are described in their
   so an absurd number in that listing could make the app ask for terabytes of memory and
   close. Streams are now looked up by number. ffmpeg itself never printed such a number.
 
-## 3.6.3
+## [3.6.3] - 2026-12-10
 
 ### Fixed
 
@@ -34,7 +39,7 @@ Notable changes to mediaopti. Earlier versions are described in their
   child outright, direct file removal, rename and copy, and system message boxes outside the
   sanctioned places, each of which states why (`src/architecture.rs`).
 
-## 3.6.2
+## [3.6.2] - 2026-12-10
 
 ### Security
 
@@ -52,7 +57,7 @@ Notable changes to mediaopti. Earlier versions are described in their
   phone photos, GIFs, FLAC, MP3, PDFs, videos) gave byte-identical outputs; PDFs differ only
   in the second half of their `/ID`, which qpdf renews on every write.
 
-## 3.6.1
+## [3.6.1] - 2026-12-04
 
 ### Changed
 
@@ -74,7 +79,7 @@ Notable changes to mediaopti. Earlier versions are described in their
     commit journal/replacement edge cases, settings persistence, localization formatting, and UI
     presentation state (205 tests).
 
-## 3.6.0
+## [3.6.0] - 2026-12-02
 
 ### Added
 
@@ -82,6 +87,10 @@ Notable changes to mediaopti. Earlier versions are described in their
   English and Portuguese at once. A first start follows the language Windows shows. The
   activity log in the window is translated too; the log files on disk stay in English.
   Numbers follow the language (12.343 and 45,2 MB in Portuguese).
+- **Documentation:** English and Brazilian Portuguese READMEs (`README.md`,
+  `README.pt-BR.md`), contributing guide, security policy, user guide, format reference,
+  architecture overview, benchmarks against pingo and FileOptimizer on a public corpus, and
+  eight decision records.
 
 ### Changed
 
@@ -95,13 +104,7 @@ Notable changes to mediaopti. Earlier versions are described in their
   folder is the root of a drive (the folder is loaded and the log says why), and **Start**
   asks for confirmation in that case.
 
-### Documentation
-
-- New English and Brazilian Portuguese READMEs (`README.md`, `README.pt-BR.md`), contributing
-  guide, security policy, user guide, format reference, architecture overview, benchmarks
-  against pingo and FileOptimizer on a public corpus, and eight decision records.
-
-## 3.5.2
+## [3.5.2] - 2026-11-24
 
 ### Fixed
 
@@ -117,7 +120,7 @@ Notable changes to mediaopti. Earlier versions are described in their
 - **WebP timing error label:** `timing_mismatch` now names `WebP` instead of `GIF` when
   reporting an animated WebP mismatch.
 
-## 3.5.1
+## [3.5.1] - 2026-11-24
 
 ### Fixed
 
@@ -148,7 +151,7 @@ Notable changes to mediaopti. Earlier versions are described in their
   exit paths through `VideoResult` + `finish_video`, and added a 5-method `VideoRunner` seam
   for fast in-process video pipeline tests.
 
-## 3.5.0
+## [3.5.0] - 2026-11-24
 
 ### Added
 
@@ -180,7 +183,7 @@ Notable changes to mediaopti. Earlier versions are described in their
 - **`scripts/log-summary.ps1 -Failures`:** now reads `failures.log` directly even when
   `mediaopti*.log` has rotated past the last `Starting ...` line.
 
-## 3.4.0
+## [3.4.0] - 2026-11-24
 
 Major throughput and memory-safety overhaul for images, documents and large libraries, plus
 diagnostic and reliability fixes.
@@ -230,7 +233,7 @@ diagnostic and reliability fixes.
   CBZ entries cleanly instead of failing them, fixed lazy O(1) file index lookups, and fixed
   `scripts/log-summary.ps1` `-Failures` switch collision.
 
-## 3.3.2
+## [3.3.2] - 2026-11-20
 
 ### Changed
 
@@ -239,7 +242,7 @@ diagnostic and reliability fixes.
   comic or a song's cover art it is the lowest score among its pictures; for a PDF, its
   lowest-scoring page.
 
-## 3.3.1
+## [3.3.1] - 2026-11-20
 
 ### Changed
 
@@ -248,7 +251,7 @@ diagnostic and reliability fixes.
   stay at 93. Lowering the level checks the audio files once more for smaller covers; the
   sound itself never changes. PDF pictures still stay at 93.
 
-## 3.3.0
+## [3.3.0] - 2026-11-20
 
 ### Added
 
@@ -275,7 +278,7 @@ diagnostic and reliability fixes.
   is processed again; pictures already made smaller would be compressed again), and
   starting the app a second time brings its window to the front instead of a message box.
 
-## 3.2.1
+## [3.2.1] - 2026-11-19
 
 Fixes from a long real run (14 failures, 13 of them false) and from a review of the whole
 program. Verification is unchanged; checked on 90 real files and the failed GIF and WMV of
@@ -335,15 +338,12 @@ that run (0 failures, moved and renamed files recognised by content).
   activity log (video failures had other wordings and weren't red). A file ffmpeg can't decode
   says why, in ffmpeg's words (e.g. "[indeo5] Corrupted tile data encountered!"); a temporary
   file still open when it was to be removed says that the next scan removes it.
-
-### Development
-
 - `scripts/log-summary.ps1`: the last run's outcome and its failures grouped by cause;
   `docs/known-failures.md` lists the causes found so far.
 - The dependency audit (`cargo audit`) runs in CI and in `release.ps1`.
 - The engine's end-to-end tests are split by area in `src/engine_tests/`.
 
-## 3.2.0
+## [3.2.0] - 2026-11-19
 
 A release of the window only: what is processed, how it is verified and the results are the
 same as in 3.1.0. Built with Rust 1.100.
@@ -367,7 +367,7 @@ same as in 3.1.0. Built with Rust 1.100.
   columns; a disabled checkbox looks dimmer than an enabled one; the empty queue's drop zone
   also opens the folder picker when clicked.
 
-## 3.1.0
+## [3.1.0] - 2026-11-18
 
 A release focused on safety and robustness, after an audit of the whole program.
 
@@ -433,3 +433,19 @@ executable grows from 15.1 MB to 19.8 MB (unwinding, which lets an error stay wi
 ### Removed
 
 - Code for systems other than Windows (it was never built or tested).
+
+[Unreleased]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.6.3...HEAD
+[3.6.3]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.3
+[3.6.2]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.2
+[3.6.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.1
+[3.6.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.0
+[3.5.2]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.5.2
+[3.5.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.5.1
+[3.5.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.5.0
+[3.4.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.4.0
+[3.3.2]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.3.2
+[3.3.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.3.1
+[3.3.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.3.0
+[3.2.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.2.1
+[3.2.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.2.0
+[3.1.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.1.0
