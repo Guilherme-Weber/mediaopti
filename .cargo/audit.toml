@@ -1,0 +1,19 @@
+# cargo audit warnings (yanked, unmaintained, unsound) fail like vulnerabilities, locally
+# and in CI. Accepting one requires listing its ID under [advisories] ignore, with the reason
+# and what would lift it; review the list when Slint or winit is updated.
+[advisories]
+ignore = [
+    # Unmaintained, no fix, reached only through Slint 1.19 (nothing in mediaopti calls them):
+    "RUSTSEC-2026-0543", # chrono: i-slint-core's date formatting
+    "RUSTSEC-2026-0441", # pin-utils: spin_on, used by slint-build and slint-macros at build time
+    "RUSTSEC-2025-0141", # bincode: optional dependency of typed-index-collections, not enabled
+    # Unmaintained, in Cargo.lock for Linux targets only (never built for Windows):
+    "RUSTSEC-2026-0192", # ttf-parser: winit's Wayland decorations (sctk-adwaita)
+    "RUSTSEC-2026-0370", # zvariant: AT-SPI accessibility (zbus, accesskit_unix)
+    "RUSTSEC-2026-0371", # zbus_names: same
+    "RUSTSEC-2026-0372", # zvariant_derive: same
+]
+
+[output]
+deny = ["warnings"]
+quiet = false

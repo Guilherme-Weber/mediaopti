@@ -52,6 +52,16 @@ than tab and line ends): that is what a backslash in a Windows path becomes when
 through a shell or a string escape (`C:\temp` turns into a tab). CI runs the same check for
 clones without the hook.
 
+`cargo audit` is strict (`.cargo/audit.toml`): yanked, unmaintained and unsound crates fail like
+vulnerabilities. An accepted advisory is listed there by ID with the reason; today these are
+unmaintained crates reached only through Slint or through winit's Linux-only dependencies.
+CI also runs the audit daily, so a new advisory shows up without a push.
+
+Dependencies have a 7-day cooldown (`.cargo/config.toml`, `global-min-publish-age`): `cargo
+update` skips versions published less than a week ago. Update package by package
+(`cargo update -p <crate>`) and read the `Cargo.lock` diff: a full `cargo update` downgrades
+entries newer than the window, or fails while `Cargo.toml` itself requires one.
+
 `clippy.toml` disallows calls that can lose a user's file or upset the GPU when made from the
 wrong place: bare process spawns (tools go through `tools::run`, ffmpeg through
 `engine::ffmpeg`), `Child::kill` (an NVENC encode is asked to quit, never killed),
