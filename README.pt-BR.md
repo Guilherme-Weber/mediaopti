@@ -72,11 +72,16 @@ Os números abaixo vêm de corpora públicos e arquivos reais no Windows 11 x64 
 > `mediaopti.exe` não possui certificado Authenticode, então o Windows SmartScreen pode exibir aviso de editor desconhecido na primeira execução.
 
 <details>
-<summary><strong>Verificar SHA-256 antes de executar</strong></summary>
+<summary><strong>Verificar o download antes de executar</strong></summary>
+
+Cada versão depois da 3.6.3 é gerada a partir do commit da sua tag por um workflow público do
+GitHub Actions e vem com um arquivo `.sha256` e um atestado de procedência.
 
 ```powershell
-# Compare o SHA-256 local do zip com o digest exibido na página da Release no GitHub
+# Compare o SHA-256 local do zip com o arquivo .sha256 e com o digest exibido na página da Release
 (Get-FileHash mediaopti-<version>-win64.zip -Algorithm SHA256).Hash
+# Confira que o zip foi gerado pelo workflow de release deste repositório (GitHub CLI)
+gh attestation verify mediaopti-<version>-win64.zip --repo Guilherme-Weber/mediaopti
 ```
 
 </details>

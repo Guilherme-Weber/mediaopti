@@ -72,11 +72,16 @@ Benchmark numbers below come from public and real-world corpora on Windows 11 x6
 > `mediaopti.exe` is not Authenticode-signed, so Windows SmartScreen may show an unknown publisher warning on first launch.
 
 <details>
-<summary><strong>Verify SHA-256 before running</strong></summary>
+<summary><strong>Verify the download before running</strong></summary>
+
+Every release after 3.6.3 is built from its tagged commit by a public GitHub Actions workflow and
+comes with a `.sha256` file and a provenance attestation.
 
 ```powershell
-# Compare the local zip SHA-256 against the asset digest shown on the GitHub Release page
+# Compare the local zip SHA-256 against the .sha256 file and the asset digest on the release page
 (Get-FileHash mediaopti-<version>-win64.zip -Algorithm SHA256).Hash
+# Check that the zip was built by this repository's release workflow (GitHub CLI)
+gh attestation verify mediaopti-<version>-win64.zip --repo Guilherme-Weber/mediaopti
 ```
 
 </details>
