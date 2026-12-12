@@ -121,7 +121,7 @@ A documentação técnica detalhada está em inglês em `docs/`:
 | [docs/how-it-works.md](docs/how-it-works.md) | Pipeline em estágios, admissão `ResourceBudget`, regras de verificação, recuperação de queda e histórico |
 | [docs/formats.md](docs/formats.md) | Métodos, checagens, conversões e formatos deixados intactos |
 | [docs/user-guide.md](docs/user-guide.md) | Controles da fila, CLI, cada configuração, opções avançadas e arquivos em `%APPDATA%\mediaopti` |
-| [docs/adr/](docs/adr/) | Oito registros de decisão arquitetural (ADRs) com medições e ideias descartadas |
+| [docs/adr/](docs/adr/) | Nove registros de decisão arquitetural (ADRs) com medições e ideias descartadas |
 | [docs/known-failures.md](docs/known-failures.md) | Causas de falhas reais, linhas de log e correções |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Compilação, suítes de teste, invariantes de segurança e processo de release |
 | [SECURITY.md](SECURITY.md) | Versões suportadas, fronteiras de confiança, verificação de atualizações e reporte de vulnerabilidades |

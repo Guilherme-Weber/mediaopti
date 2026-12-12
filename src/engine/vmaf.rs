@@ -854,4 +854,22 @@ mod tests {
         );
         assert_eq!(summarize_vmaf(vec![]), None);
     }
+
+    /// ffmpeg's PSNR stats and libvmaf's JSON log: no panic; scores summarize in order.
+    #[test]
+    fn fuzz_vmaf_outputs() {
+        let stats = "n:1 mse_avg:1.00 mse_y:1.00 mse_u:0.5 mse_v:0.5 psnr_avg:48.13 psnr_y:40.00 psnr_u:51.1 psnr_v:51.1 \nn:2 mse_avg:0.00 mse_y:0.00 mse_u:0.00 mse_v:0.00 psnr_avg:inf psnr_y:inf psnr_u:inf psnr_v:inf \n";
+        let json = r#"{"frames":[{"frameNum":0,"metrics":{"vmaf":90.0}},{"frameNum":1,"metrics":{"vmaf":100.0}}],"pooled_metrics":{}}"#;
+        crate::fuzz::run_text("vmaf_outputs", &[stats, json], 4096, |t| {
+            let _ = mean_psnr_y(t);
+            if let Some(scores) = vmaf_frame_scores(t) {
+                if let Some((mean, p5)) = summarize_vmaf(scores) {
+                    assert!(
+                        p5 <= mean + mean.abs() * 1e-9 || mean.is_nan() || p5.is_nan(),
+                        "{p5} > {mean}"
+                    );
+                }
+            }
+        });
+    }
 }

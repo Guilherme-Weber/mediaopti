@@ -688,4 +688,53 @@ mod tests {
             .is_some_and(|(m, d)| *m == 0xE2 && d == b"ICC_PROFILE\0tail-icc"));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// JPEG segments, the EXIF orientation, the frame header, the quality estimate and the
+    /// data after the end: whatever the bytes, no panic, and segments read back keep their
+    /// markers when written into another JPEG.
+    #[test]
+    fn fuzz_jpeg_headers_and_trailer() {
+        let samsung = {
+            let mut j = jpeg(&[(0xE1, exif(1))]);
+            j.extend(b"SEFHsome metadata\0\0\0\0SEFT");
+            j
+        };
+        let seeds = [
+            jpeg(&[
+                (0xE1, exif(6)),
+                (0xE2, b"ICC_PROFILE\0x".to_vec()),
+                (0xFE, b"hi".to_vec()),
+            ]),
+            jpeg(&[
+                (0xEE, b"Adobe\0\x64\0\0\0\0\x01".to_vec()),
+                (
+                    0xC0,
+                    vec![8, 0, 16, 0, 16, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1],
+                ),
+            ]),
+            samsung,
+        ];
+        crate::fuzz::run("jpeg_headers", &seeds, 4096, |b| {
+            if let Some(segs) = segments_from(&mut std::io::Cursor::new(b)) {
+                let _ = exif_orientation(&segs);
+                let kept = keep_for_reencode(&segs, true);
+                let _ = without_adobe(&segs);
+                let base = jpeg(&[]);
+                let rebuilt = with_segments(&base, &kept);
+                let again = segments_from(&mut std::io::Cursor::new(&rebuilt));
+                assert!(
+                    again.is_some(),
+                    "segments written into a JPEG must read back"
+                );
+            }
+            let _ = (
+                frame_marker(b),
+                dimensions(b),
+                components(b),
+                reencodable(b),
+            );
+            let _ = (quality_from_bytes(b), tiff_orientation(b));
+            let _ = inspect_trailer_from(&mut std::io::Cursor::new(b));
+        });
+    }
 }

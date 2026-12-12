@@ -100,6 +100,18 @@ $env:PROPTEST_CASES = 5000; cargo test properties
 
 A failing case is saved under `proptest-regressions/` (committed): it runs first from then on.
 
+The parsers of external data (picture and audio headers, ffmpeg, 7-Zip and VMAF output, the
+history and journal files, GitHub's release answer) are fuzzed by an in-tree harness,
+`src/fuzz.rs` ([ADR 0009](docs/adr/0009-in-tree-fuzz-harness.md)): `fuzz_*` tests next to each
+parser, 20 thousand iterations each in every `cargo test`, 2 million weekly in CI. A long run:
+
+```powershell
+$env:MEDIAOPTI_FUZZ_ITERS = 2000000; cargo test --profile fuzz fuzz_
+```
+
+A failure prints `MEDIAOPTI_FUZZ_SEED` and the input in hex; set the seed to reproduce it, then
+turn the input into a unit test next to the parser. A new parser of outside data gets a target.
+
 Opt-in tests are marked `#[ignore]` and read their input from environment variables:
 
 ```powershell

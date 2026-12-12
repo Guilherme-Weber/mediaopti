@@ -2438,4 +2438,47 @@ mod tests {
             .iter()
             .any(|(k, _)| k == "encoder" || k == "major_brand"));
     }
+
+    /// FLAC PICTURE blocks, MP3 APIC frames, Vorbis comments and ffmpeg's stream listing of
+    /// an audio file: no panic; a picture block read back from what `picture_build` writes is
+    /// the same picture; an APIC data offset lies inside the frame.
+    #[test]
+    fn fuzz_cover_blocks() {
+        let mut block = 3u32.to_be_bytes().to_vec();
+        block.extend(9u32.to_be_bytes());
+        block.extend(b"image/png");
+        block.extend(4u32.to_be_bytes());
+        block.extend(b"desc");
+        for v in [500u32, 500, 24, 0, 6] {
+            block.extend(v.to_be_bytes());
+        }
+        block.extend(b"\x89PNG\r\n");
+        let apic = b"\0image/jpeg\0\x03cover\0\xff\xd8\xff".to_vec();
+        let apic16 = b"\x01image/png\0\x03\xff\xfeo\0\0\0\x89PNG".to_vec();
+        crate::fuzz::run("cover_blocks", &[block, apic, apic16], 1024, |b| {
+            if let Some(p) = picture_parse(b) {
+                let built = picture_build(&p, p.data);
+                let q = picture_parse(&built).expect("a built picture block reads back");
+                assert_eq!((q.ptype, q.mime, q.desc), (p.ptype, p.mime, p.desc));
+                assert_eq!((q.width, q.height, q.data), (p.width, p.height, p.data));
+            }
+            if let Some(start) = apic_data_start(b) {
+                assert!(start <= b.len());
+            }
+            let _ = vorbis_comments(b);
+        });
+    }
+
+    #[test]
+    fn fuzz_audio_stream_listing() {
+        let seeds = [
+            "Input #0, mov,mp4, from 'a.m4a':\n  Stream #0:0(und): Audio: alac (alac / 0x616C6163), 48000 Hz, stereo, s32p (24 bit), 1200 kb/s\n  Stream #0:1: Video: mjpeg (Baseline), yuvj420p, 500x500 (attached pic)\n",
+            "  Stream #0:0: Audio: pcm_s16le, 44100 Hz, mono, s16\n  Stream #0:1: Video: h264\n",
+            ";FFMETADATA1\ntitle=Song\nartist=Someone\nencoder=Lavf61\n",
+        ];
+        crate::fuzz::run_text("audio_stream_listing", &seeds, 2048, |t| {
+            let _ = parse_stream_info(t);
+            let _ = parse_ffmetadata_tags(t);
+        });
+    }
 }

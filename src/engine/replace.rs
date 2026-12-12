@@ -1513,3 +1513,22 @@ mod properties {
         }
     }
 }
+
+#[cfg(test)]
+mod fuzz_targets {
+    use std::path::Path;
+
+    use super::{journal_key, parse_journal};
+
+    /// The replacement journal read at start (possibly cut by a crash): no panic, and each
+    /// entry is filed under its temp's key.
+    #[test]
+    fn fuzz_replacement_journal() {
+        let journal = "+\t1234\tD:\\v\\clip.mediaopti.w1.mp4\tD:\\v\\clip.avi\tD:\\v\\clip.mp4\n+\t9\tC:\\p\\a.mediaopti.i2.png\tC:\\p\\a.png\tC:\\p\\a.png\n-\tD:\\v\\clip.mediaopti.w1.mp4\n";
+        crate::fuzz::run_text("replacement_journal", &[journal], 2048, |t| {
+            for (key, entry) in parse_journal(t) {
+                assert_eq!(key, journal_key(Path::new(&entry.temp)));
+            }
+        });
+    }
+}

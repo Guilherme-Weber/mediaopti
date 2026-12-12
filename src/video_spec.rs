@@ -752,19 +752,21 @@ pub fn first_frame_read(exited_ok: bool, text: &str) -> bool {
 /// Frame count of stream 0 (video) and maximum stream span in seconds from ffmpeg's
 /// `framemd5`/`framecrc` packet listing (`#tb <idx>: <n>/<d>`, then
 /// `<idx>, dts, pts, duration, size, hash` per packet).
+///
+/// Streams are kept by index in maps: an index is read from the text, and sizing a vector by
+/// it let one line (`#tb 299999999999: 1/1`) ask for terabytes and abort the app (found by
+/// the fuzz target `fuzz_ffmpeg_listings`).
 pub fn packet_timing(listing: &str) -> Option<(u64, f64)> {
-    let mut tbs: Vec<Option<f64>> = Vec::new();
-    let mut streams: Vec<(u64, i64, i64)> = Vec::new();
+    use std::collections::HashMap;
+    let mut tbs: HashMap<usize, f64> = HashMap::new();
+    let mut streams: HashMap<usize, (u64, i64, i64)> = HashMap::new();
     for line in listing.lines() {
         if let Some(rest) = line.strip_prefix("#tb ") {
             let (idx_str, frac) = rest.split_once(':')?;
             let idx: usize = idx_str.trim().parse().ok()?;
             let (n, d) = frac.trim().split_once('/')?;
             let tb = n.trim().parse::<f64>().ok()? / d.trim().parse::<f64>().ok()?;
-            if tbs.len() <= idx {
-                tbs.resize(idx + 1, None);
-            }
-            tbs[idx] = Some(tb);
+            tbs.insert(idx, tb);
             continue;
         }
         if line.starts_with('#') || line.trim().is_empty() {
@@ -776,24 +778,20 @@ pub fn packet_timing(listing: &str) -> Option<(u64, f64)> {
         }
         let idx: usize = f[0].parse().ok()?;
         let (pts, duration) = (f[2].parse::<i64>().ok()?, f[3].parse::<i64>().ok()?);
-        if streams.len() <= idx {
-            streams.resize(idx + 1, (0, i64::MAX, i64::MIN));
-        }
-        let s = &mut streams[idx];
+        let s = streams.entry(idx).or_insert((0, i64::MAX, i64::MIN));
         s.0 += 1;
         s.1 = s.1.min(pts);
         s.2 = s.2.max(pts.saturating_add(duration.max(0)));
     }
-    let video_count = streams.first().map_or(0, |s| s.0);
+    let video_count = streams.get(&0).map_or(0, |s| s.0);
     if video_count == 0 {
         return None;
     }
     let max_sec = streams
         .iter()
-        .enumerate()
         .filter(|(_, s)| s.0 > 0)
         .filter_map(|(i, s)| {
-            let tb = tbs.get(i).copied().flatten()?;
+            let tb = *tbs.get(i)?;
             Some((s.2.saturating_sub(s.1)) as f64 * tb)
         })
         .fold(0.0_f64, f64::max);
@@ -1661,6 +1659,10 @@ mod tests {
         assert!(close(packet_timing(gif)), "{:?}", packet_timing(gif));
         let mp4 = "#tb 0: 1/12800\n0, -2560, 0, 1280, 50, a\n0, -1280, 2560, 6400, 40, b\n0, 0, 1280, 1280, 30, c\n";
         assert!(close(packet_timing(mp4)), "{:?}", packet_timing(mp4));
+        // A huge stream index is a key, not a vector size.
+        let huge =
+            "#tb 0: 1/100\n#tb 299999999999: 1/1\n0, 0, 0, 10, 1, a\n299999999999, 0, 0, 1, 1, b\n";
+        assert_eq!(packet_timing(huge), Some((1, 1.0)));
         let multi = "#tb 0: 1/1000\n#tb 1: 1/44100\n\
                      0, 0, 0, 33, 100, aa\n0, 1000, 1000, 33, 90, bb\n\
                      1, -13230, -13230, 44100, 100, cc\n1, 30870, 30870, 57330, 100, dd\n";
@@ -1734,5 +1736,27 @@ mod tests {
         let both = "  Stream #0:0: Video: mjpeg (Baseline), yuvj420p(pc), 600x600 (attached pic)\n  Stream #0:1: Video: hevc (Main), yuv420p(tv), 1920x1080\n";
         assert_eq!(ok(both), Some((1920, 1080)));
         assert!(ok("Stream #0:0: Audio: aac\n").is_none());
+    }
+
+    /// ffmpeg's stream listing, the HDR showinfo output and the packet listing: no panic,
+    /// and a packet timing is never negative or NaN.
+    #[test]
+    fn fuzz_ffmpeg_listings() {
+        let timing = "#format: frame checksums\n#tb 0: 1/100\n#stream#, dts, pts, duration, size, hash\n0, 0, 0, 10, 100, aa\n0, 10, 10, 10, 90, bb\n0, 20, 20, 50, 80, cc\n";
+        let multi = "#tb 0: 1/1000\n#tb 1: 1/44100\n0, 0, 0, 33, 100, aa\n0, 1000, 1000, 33, 90, bb\n1, 0, 0, 1024, 4, cc\n";
+        let showinfo = "[Parsed_showinfo_0 @ 0] n:   0 pts:      0 pts_time:0 color_trc:smpte2084\nside data: Mastering display metadata, Content light level metadata\n";
+        crate::fuzz::run_text(
+            "ffmpeg_listings",
+            &[LISTING, timing, multi, showinfo],
+            4096,
+            |t| {
+                let mut s = Streams::parse(t);
+                let _ = s.apply_hdr_showinfo(true, t);
+                let _ = (listing_opened(t), first_frame_read(true, t));
+                if let Some((_, span)) = packet_timing(t) {
+                    assert!(span >= 0.0 && !span.is_nan(), "span {span}");
+                }
+            },
+        );
     }
 }

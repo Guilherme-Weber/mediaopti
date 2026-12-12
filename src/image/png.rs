@@ -529,4 +529,40 @@ pub(crate) mod tests {
         assert_eq!(trailing_data(&other), None);
         let _ = std::fs::remove_dir_all(d);
     }
+
+    /// PNG chunk listing, the sRGB profile check and the eXIf rotation: no panic, and every
+    /// chunk listed lies inside the file, in order.
+    #[test]
+    fn fuzz_png_chunks() {
+        let seeds = [
+            png(2, &[]),
+            png(
+                6,
+                &[
+                    ("iCCP", b"sRGB IEC61966-2.1\0\0\x78\x9c\x03\0\0\0\0\x01"),
+                    ("tEXt", b"k\0v"),
+                ],
+            ),
+            png(
+                3,
+                &[
+                    ("PLTE", &[0, 0, 0]),
+                    (
+                        "eXIf",
+                        b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0",
+                    ),
+                ],
+            ),
+        ];
+        crate::fuzz::run("png_chunks", &seeds, 4096, |b| {
+            let mut at = 8;
+            for (name, whole) in chunks(b) {
+                assert_eq!(name.len(), 4);
+                assert!(whole.len() >= 12 || at + whole.len() == b.len());
+                at += whole.len();
+                assert!(at <= b.len());
+                let _ = (is_srgb_iccp(whole), exif_rotates(whole));
+            }
+        });
+    }
 }

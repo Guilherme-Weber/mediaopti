@@ -1,0 +1,35 @@
+name: fuzz
+
+# Long fuzz run of the parsers of external data (src/fuzz.rs) in the `fuzz` profile
+# (optimized, with overflow checks and debug assertions): every week and when started by hand.
+# The regular CI runs 20 thousand iterations per target inside `cargo test`; here 2 million, with
+# a different seed on each run (the run id, printed on a failure so it can be reproduced with
+# MEDIAOPTI_FUZZ_SEED). Why an in-tree harness and not cargo-fuzz: docs/adr/0009.
+on:
+  schedule:
+    - cron: '43 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Long fuzz
+        env:
+          MEDIAOPTI_FUZZ_ITERS: '2000000'
+          MEDIAOPTI_FUZZ_SEED: ${{ github.run_id }}
+        run: cargo test --profile fuzz --locked fuzz_

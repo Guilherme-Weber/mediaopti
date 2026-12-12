@@ -710,4 +710,29 @@ mod tests {
             true
         ));
     }
+
+    /// GIF and WebP animation headers and picture sniffing: no panic on any bytes.
+    #[test]
+    fn fuzz_animation_headers() {
+        let webp = {
+            let mut body = b"WEBPVP8X".to_vec();
+            body.extend(10u32.to_le_bytes());
+            body.extend([0x02, 0, 0, 0, 63, 0, 0, 63, 0, 0]);
+            for _ in 0..2 {
+                body.extend(b"ANMF");
+                body.extend(3u32.to_le_bytes());
+                body.extend([1, 2, 3, 0]);
+            }
+            let mut out = b"RIFF".to_vec();
+            out.extend((body.len() as u32).to_le_bytes());
+            out.extend(body);
+            out
+        };
+        let seeds = [gif(32, 32, 2, 10), gif(1, 1, 5, 0), webp];
+        crate::fuzz::run("animation_headers", &seeds, 2048, |b| {
+            let _ = is_animated_and_valid_gif(Cursor::new(b));
+            let _ = is_animated_and_valid_webp(Cursor::new(b));
+            let _ = crate::image::sniff_picture_bytes(b);
+        });
+    }
 }

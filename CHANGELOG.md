@@ -10,6 +10,9 @@ Notable changes to mediaopti. Earlier versions are described in their
 - **Sizes at a unit's end:** a size just under 1 MB showed as "1023 KB" and one just under
   1 GB as "1024.0 MB" (in the file list and the space saved). The unit now follows the rounded
   value: both show as "1.0 MB" and "1.0 GB".
+- **Video timing check:** a stream number read from ffmpeg's packet listing sized a table,
+  so an absurd number in that listing could make the app ask for terabytes of memory and
+  close. Streams are now looked up by number. ffmpeg itself never printed such a number.
 
 ## 3.6.3
 
