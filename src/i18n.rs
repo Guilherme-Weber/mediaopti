@@ -35,7 +35,9 @@ impl Lang {
     }
 
     pub fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|l| l.code().eq_ignore_ascii_case(code))
+        Self::ALL
+            .into_iter()
+            .find(|l| l.code().eq_ignore_ascii_case(code))
     }
 
     /// The language's own name, as the Settings list shows it.
@@ -77,14 +79,22 @@ pub fn system() -> Lang {
     // SAFETY: GetUserDefaultUILanguage takes no arguments and only reads the user's setting.
     let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
     const LANG_PORTUGUESE: u16 = 0x16;
-    if id & 0x3FF == LANG_PORTUGUESE { Lang::PtBr } else { Lang::En }
+    if id & 0x3FF == LANG_PORTUGUESE {
+        Lang::PtBr
+    } else {
+        Lang::En
+    }
 }
 
 /// A fixed text of the window in the current language.
 pub fn tr(en: &str) -> String {
     match current() {
         Lang::En => en.to_string(),
-        Lang::PtBr => catalog().ui.get(en).cloned().unwrap_or_else(|| en.to_string()),
+        Lang::PtBr => catalog()
+            .ui
+            .get(en)
+            .cloned()
+            .unwrap_or_else(|| en.to_string()),
     }
 }
 
@@ -129,7 +139,11 @@ pub fn group_thousands(n: usize) -> String {
 
 /// "45.2 MB" -> "45,2 MB" in Portuguese (the decimal comma).
 pub fn local_decimals(s: String) -> String {
-    if current() == Lang::PtBr { s.replace('.', ",") } else { s }
+    if current() == Lang::PtBr {
+        s.replace('.', ",")
+    } else {
+        s
+    }
 }
 
 /// 75 s -> "1:15", 3725 s -> "1:02:05"
@@ -160,7 +174,11 @@ pub fn format_eta(elapsed: std::time::Duration, fraction: f64) -> Option<String>
 
 /// "1 video" / "3 videos"
 pub fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{} {}", group_thousands(n), tr(if n == 1 { one } else { many }))
+    format!(
+        "{} {}",
+        group_thousands(n),
+        tr(if n == 1 { one } else { many })
+    )
 }
 
 pub fn format_mb(value: f64) -> String {
@@ -259,12 +277,18 @@ impl Pattern {
         let mut slots = Vec::new();
         let mut rest = s;
         loop {
-            let next = [("{}", false), ("{t}", true)].into_iter().filter_map(|(p, t)| rest.find(p).map(|i| (i, p, t))).min();
+            let next = [("{}", false), ("{t}", true)]
+                .into_iter()
+                .filter_map(|(p, t)| rest.find(p).map(|i| (i, p, t)))
+                .min();
             let Some((i, p, t)) = next else {
                 literals.last_mut().expect("starts with one").push_str(rest);
                 return Self { literals, slots };
             };
-            literals.last_mut().expect("starts with one").push_str(&rest[..i]);
+            literals
+                .last_mut()
+                .expect("starts with one")
+                .push_str(&rest[..i]);
             slots.push(t);
             literals.push(String::new());
             rest = &rest[i + p.len()..];
@@ -293,7 +317,9 @@ impl Template {
             let lit = &lits[i + 1];
             let last = i + 1 == self.from.slots.len();
             let end = if last {
-                rest.len().checked_sub(lit.len()).filter(|&e| rest[e..] == **lit)?
+                rest.len()
+                    .checked_sub(lit.len())
+                    .filter(|&e| rest[e..] == **lit)?
             } else {
                 rest.find(lit.as_str())?
             };
@@ -446,9 +472,15 @@ mod tests {
 
     #[test]
     fn templates_capture_and_refill() {
-        let t = Template { from: Pattern::parse("[{t}] Failed on {}: {t}"), to: Pattern::parse("[{t}] Falhou em {}: {t}") };
+        let t = Template {
+            from: Pattern::parse("[{t}] Failed on {}: {t}"),
+            to: Pattern::parse("[{t}] Falhou em {}: {t}"),
+        };
         let caps = t.capture("[Images] Failed on a: b.png: why").unwrap();
-        assert_eq!(caps.iter().map(|c| c.0).collect::<Vec<_>>(), ["Images", "a", "b.png: why"]);
+        assert_eq!(
+            caps.iter().map(|c| c.0).collect::<Vec<_>>(),
+            ["Images", "a", "b.png: why"]
+        );
         assert!(t.capture("[Images] Saved 1 MB from x").is_none());
     }
 
@@ -460,7 +492,11 @@ mod tests {
                 continue;
             }
             let (a, b) = (Pattern::parse(&e.msgid), Pattern::parse(&e.msgstr));
-            assert_eq!(a.slots, b.slots, "placeholders differ: {:?} -> {:?}", e.msgid, e.msgstr);
+            assert_eq!(
+                a.slots, b.slots,
+                "placeholders differ: {:?} -> {:?}",
+                e.msgid, e.msgstr
+            );
         }
     }
 
@@ -468,13 +504,18 @@ mod tests {
     /// translation, so nothing is left in English by mistake.
     #[test]
     fn every_marked_text_is_translated() {
-        let ids: std::collections::HashSet<String> =
-            parse_po(PT_BR_PO).into_iter().filter(|e| !e.msgstr.is_empty() && e.msgctxt.is_none()).map(|e| e.msgid).collect();
+        let ids: std::collections::HashSet<String> = parse_po(PT_BR_PO)
+            .into_iter()
+            .filter(|e| !e.msgstr.is_empty() && e.msgctxt.is_none())
+            .map(|e| e.msgid)
+            .collect();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut missing = Vec::new();
         let mut look = |text: &str, marker: &str| {
             for part in text.split(marker).skip(1) {
-                let Some(body) = part.strip_prefix('"') else { continue };
+                let Some(body) = part.strip_prefix('"') else {
+                    continue;
+                };
                 let mut s = String::new();
                 let mut chars = body.chars();
                 while let Some(c) = chars.next() {
@@ -496,7 +537,13 @@ mod tests {
         for f in ["ui/app.slint", "ui/widgets.slint"] {
             look(&std::fs::read_to_string(root.join(f)).unwrap(), "@tr(");
         }
-        for f in ["src/app.rs", "src/app/controller.rs", "src/app/prefs.rs", "src/app/presenter.rs", "src/i18n.rs"] {
+        for f in [
+            "src/app.rs",
+            "src/app/controller.rs",
+            "src/app/prefs.rs",
+            "src/app/presenter.rs",
+            "src/i18n.rs",
+        ] {
             let text = std::fs::read_to_string(root.join(f)).unwrap();
             let code: String = text
                 .split("#[cfg(test)]")
@@ -511,7 +558,10 @@ mod tests {
         }
         missing.sort();
         missing.dedup();
-        assert!(missing.is_empty(), "texts without a pt-BR translation: {missing:#?}");
+        assert!(
+            missing.is_empty(),
+            "texts without a pt-BR translation: {missing:#?}"
+        );
     }
 
     /// Translates the lines of a real log (`MEDIAOPTI_I18N_SAMPLE=<file>`, one English message
@@ -519,12 +569,17 @@ mod tests {
     #[test]
     #[ignore = "reads a log file (MEDIAOPTI_I18N_SAMPLE)"]
     fn log_sample() {
-        let Ok(path) = std::env::var("MEDIAOPTI_I18N_SAMPLE") else { return };
+        let Ok(path) = std::env::var("MEDIAOPTI_I18N_SAMPLE") else {
+            return;
+        };
         let text = std::fs::read_to_string(path).unwrap();
         let (mut total, mut left) = (0, Vec::new());
         with_lang(Lang::PtBr, || {
             for line in text.lines().filter(|l| !l.trim().is_empty()) {
-                let msg = line.get(20..).filter(|_| line.as_bytes().get(4) == Some(&b'-')).unwrap_or(line);
+                let msg = line
+                    .get(20..)
+                    .filter(|_| line.as_bytes().get(4) == Some(&b'-'))
+                    .unwrap_or(line);
                 total += 1;
                 let pt = log_line(msg);
                 if pt == msg {
@@ -536,7 +591,11 @@ mod tests {
         });
         left.sort();
         left.dedup();
-        println!("--- {} of {total} lines translated; distinct lines left in English: {}", total - left.len(), left.len());
+        println!(
+            "--- {} of {total} lines translated; distinct lines left in English: {}",
+            total - left.len(),
+            left.len()
+        );
         for l in &left {
             println!("EN {l}");
         }
@@ -545,14 +604,25 @@ mod tests {
     #[test]
     fn log_lines_are_translated_for_display() {
         with_lang(Lang::PtBr, || {
-            assert_eq!(log_line("[Images] Kept a.png (already optimal)"), "[Imagens] Mantido a.png (já está no ótimo)");
+            assert_eq!(
+                log_line("[Images] Kept a.png (already optimal)"),
+                "[Imagens] Mantido a.png (já está no ótimo)"
+            );
             assert_eq!(
                 log_line("[Images] Kept b.jpg: it has data after the end of the picture (a motion photo, second picture or gain map): kept as it is"),
                 "[Imagens] Mantido b.jpg: tem dados depois do fim da imagem (foto com movimento, segunda imagem ou gain map): mantido como está"
             );
-            assert_eq!(log_line("Something new nobody translated"), "Something new nobody translated");
+            assert_eq!(
+                log_line("Something new nobody translated"),
+                "Something new nobody translated"
+            );
         });
-        with_lang(Lang::En, || assert_eq!(log_line("[Images] Kept a.png (already optimal)"), "[Images] Kept a.png (already optimal)"));
+        with_lang(Lang::En, || {
+            assert_eq!(
+                log_line("[Images] Kept a.png (already optimal)"),
+                "[Images] Kept a.png (already optimal)"
+            )
+        });
     }
 
     #[test]
@@ -582,10 +652,22 @@ mod tests {
             assert_eq!(format_eta(Duration::from_secs(30), 0.5), None);
             assert_eq!(format_eta(Duration::from_secs(100), 0.01), None);
             assert_eq!(format_eta(Duration::from_secs(100), 1.0), None);
-            assert_eq!(format_eta(Duration::from_secs(60), 0.5).as_deref(), Some("about a minute"));
-            assert_eq!(format_eta(Duration::from_secs(120), 0.1).as_deref(), Some("about 18 min"));
-            assert_eq!(format_eta(Duration::from_secs(600), 0.08).as_deref(), Some("about 1 h 55 min"));
-            assert_eq!(format_eta(Duration::from_secs(3600), 0.02).as_deref(), Some("about 2 days 1 h"));
+            assert_eq!(
+                format_eta(Duration::from_secs(60), 0.5).as_deref(),
+                Some("about a minute")
+            );
+            assert_eq!(
+                format_eta(Duration::from_secs(120), 0.1).as_deref(),
+                Some("about 18 min")
+            );
+            assert_eq!(
+                format_eta(Duration::from_secs(600), 0.08).as_deref(),
+                Some("about 1 h 55 min")
+            );
+            assert_eq!(
+                format_eta(Duration::from_secs(3600), 0.02).as_deref(),
+                Some("about 2 days 1 h")
+            );
         });
         with_lang(Lang::PtBr, || {
             assert_eq!(group_thousands(337_426), "337.426");
@@ -593,10 +675,22 @@ mod tests {
             assert_eq!(format_saved(1611.1), "1,6 GB");
             assert_eq!(format_bytes(1024 * 1024), "1,0 MB");
             assert_eq!(plural(1200, "video", "videos"), "1.200 videos");
-            assert_eq!(format_eta(Duration::from_secs(60), 0.5).as_deref(), Some("cerca de 1 min"));
-            assert_eq!(format_eta(Duration::from_secs(120), 0.1).as_deref(), Some("cerca de 18 min"));
-            assert_eq!(format_eta(Duration::from_secs(600), 0.08).as_deref(), Some("cerca de 1 h 55 min"));
-            assert_eq!(format_eta(Duration::from_secs(3600), 0.02).as_deref(), Some("cerca de 2 dias 1 h"));
+            assert_eq!(
+                format_eta(Duration::from_secs(60), 0.5).as_deref(),
+                Some("cerca de 1 min")
+            );
+            assert_eq!(
+                format_eta(Duration::from_secs(120), 0.1).as_deref(),
+                Some("cerca de 18 min")
+            );
+            assert_eq!(
+                format_eta(Duration::from_secs(600), 0.08).as_deref(),
+                Some("cerca de 1 h 55 min")
+            );
+            assert_eq!(
+                format_eta(Duration::from_secs(3600), 0.02).as_deref(),
+                Some("cerca de 2 dias 1 h")
+            );
         });
     }
 }

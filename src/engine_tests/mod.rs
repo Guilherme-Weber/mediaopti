@@ -23,7 +23,9 @@ impl Ui for RecorderUi {
 }
 
 fn ffmpeg() -> Option<PathBuf> {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("bin")
+        .join("ffmpeg.exe");
     p.exists().then_some(p)
 }
 
@@ -49,8 +51,25 @@ fn lossless_video(ffmpeg: &Path, seconds: u32, size: &str, out: &Path) {
     let sine = format!("sine=duration={seconds}");
     make(
         ffmpeg,
-        &["-f", "lavfi", "-i", &src, "-f", "lavfi", "-i", &sine, "-c:v", "libx264", "-preset",
-          "ultrafast", "-qp", "0", "-c:a", "aac", "-shortest"],
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            &src,
+            "-f",
+            "lavfi",
+            "-i",
+            &sine,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-qp",
+            "0",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ],
         out,
     );
 }
@@ -91,8 +110,8 @@ fn opts(encoder: &str, concurrency: u32) -> Options {
 
 mod batch;
 mod control;
-mod video;
-mod gif;
 mod cpu;
-mod safety;
+mod gif;
 mod real;
+mod safety;
+mod video;

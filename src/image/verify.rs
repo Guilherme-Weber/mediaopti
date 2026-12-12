@@ -45,8 +45,16 @@ impl<'a> Verifier<'a> {
             ctx,
             kind,
             reference: reference.to_path_buf(),
-            png: if kind == Kind::Png { png::info(reference) } else { None },
-            segs: if kind == Kind::Jpg { jpeg::segments(reference) } else { None },
+            png: if kind == Kind::Png {
+                png::info(reference)
+            } else {
+                None
+            },
+            segs: if kind == Kind::Jpg {
+                jpeg::segments(reference)
+            } else {
+                None
+            },
             signature: OnceCell::new(),
             png_sig: OnceCell::new(),
         }
@@ -57,30 +65,71 @@ impl<'a> Verifier<'a> {
     }
 
     fn pix_fmt(&self) -> &'static str {
-        if self.is_16bit_png() { "rgba64le" } else { "rgba" }
+        if self.is_16bit_png() {
+            "rgba64le"
+        } else {
+            "rgba"
+        }
     }
 
-    fn ffmpeg_decode(&self, path: &Path, format: &str, capture: Capture) -> Result<Option<tools::Ran>, RunError> {
+    fn ffmpeg_decode(
+        &self,
+        path: &Path,
+        format: &str,
+        capture: Capture,
+    ) -> Result<Option<tools::Ran>, RunError> {
         let mut args = crate::os_args!["-v", "error"];
         if self.png.as_ref().is_some_and(PngInfo::is_apng) {
             args.extend(crate::os_args!["-f", "apng"]);
         }
         // Every frame once, stamped in the file's own time base: by default ffmpeg renumbers
         // frames 0, 1, 2... and a GIF with other frame delays would look the same.
-        args.extend(crate::os_args!["-i", path, "-map", "0:v:0", "-fps_mode", "passthrough", "-enc_time_base", "demux"]);
-        args.extend(crate::os_args!["-pix_fmt", self.pix_fmt(), "-f", format, "-"]);
-        let ran = tools::run(&self.ctx.tools.ffmpeg, args, None, capture, self.ctx.timeout, &self.ctx.gate)?;
+        args.extend(crate::os_args![
+            "-i",
+            path,
+            "-map",
+            "0:v:0",
+            "-fps_mode",
+            "passthrough",
+            "-enc_time_base",
+            "demux"
+        ]);
+        args.extend(crate::os_args![
+            "-pix_fmt",
+            self.pix_fmt(),
+            "-f",
+            format,
+            "-"
+        ]);
+        let ran = tools::run(
+            &self.ctx.tools.ffmpeg,
+            args,
+            None,
+            capture,
+            self.ctx.timeout,
+            &self.ctx.gate,
+        )?;
         Ok(ran.success.then_some(ran))
     }
 
     fn signature_of(&self, path: &Path) -> Result<Option<Signature>, RunError> {
         if self.kind == Kind::Jpg {
             if let Some(djpeg) = self.ctx.tools.get("djpeg") {
-                let ran = tools::run(djpeg, crate::os_args![path], None, Capture::Hash, self.ctx.timeout, &self.ctx.gate)?;
+                let ran = tools::run(
+                    djpeg,
+                    crate::os_args![path],
+                    None,
+                    Capture::Hash,
+                    self.ctx.timeout,
+                    &self.ctx.gate,
+                )?;
                 if ran.success {
                     let mut all = b"djpeg:".to_vec();
                     all.extend(ran.hash.unwrap_or_default());
-                    return Ok(Some(Signature { all, timing: Vec::new() }));
+                    return Ok(Some(Signature {
+                        all,
+                        timing: Vec::new(),
+                    }));
                 }
             }
         }
@@ -90,25 +139,37 @@ impl<'a> Verifier<'a> {
         let text = String::from_utf8_lossy(&ran.stdout);
         let (mut all, mut timing) = (Sha256::new(), Sha256::new());
         // Lines: stream, dts, pts, duration, size, md5.
-        for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        for line in text
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        {
             all.update(line.as_bytes());
             all.update(b"\n");
             let fields: Vec<&str> = line.split(',').map(str::trim).collect();
             timing.update(fields.get(..4).unwrap_or(&fields[..]).join(",").as_bytes());
             timing.update(b"\n");
         }
-        Ok(Some(Signature { all: all.finalize().to_vec(), timing: timing.finalize().to_vec() }))
+        Ok(Some(Signature {
+            all: all.finalize().to_vec(),
+            timing: timing.finalize().to_vec(),
+        }))
     }
 
     fn masked_equal(&self, path: &Path) -> Result<bool, RunError> {
-        let _guard = MASK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = MASK_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (Some(a), Some(b)) = (
             self.ffmpeg_decode(&self.reference, "rawvideo", Capture::BytesUpTo(MASK_LIMIT))?,
             self.ffmpeg_decode(path, "rawvideo", Capture::BytesUpTo(MASK_LIMIT))?,
         ) else {
             return Ok(false);
         };
-        Ok(masked_rgba_equal(&a.stdout, &b.stdout, if self.pix_fmt() == "rgba64le" { 2 } else { 1 }))
+        Ok(masked_rgba_equal(
+            &a.stdout,
+            &b.stdout,
+            if self.pix_fmt() == "rgba64le" { 2 } else { 1 },
+        ))
     }
 
     pub fn same_pixels(&self, path: &Path) -> Result<bool, RunError> {
@@ -118,7 +179,9 @@ impl<'a> Verifier<'a> {
         // ffmpeg for APNG, interlaced PNGs, or any decoding edge case.
         if self.kind == Kind::Png && !self.png.as_ref().is_some_and(PngInfo::is_apng) {
             let target_16 = self.is_16bit_png();
-            let ref_sig = *self.png_sig.get_or_init(|| png_stream_signature(&self.reference, target_16));
+            let ref_sig = *self
+                .png_sig
+                .get_or_init(|| png_stream_signature(&self.reference, target_16));
             if let (Some(r), Some(c)) = (ref_sig, png_stream_signature(path, target_16)) {
                 if r == c {
                     return Ok(true);
@@ -140,8 +203,12 @@ impl<'a> Verifier<'a> {
             let _ = self.signature.set(s.clone());
             s
         };
-        let Some(reference) = reference else { return Ok(false) };
-        let Some(candidate) = self.signature_of(path)? else { return Ok(false) };
+        let Some(reference) = reference else {
+            return Ok(false);
+        };
+        let Some(candidate) = self.signature_of(path)? else {
+            return Ok(false);
+        };
         if candidate == reference {
             return Ok(true);
         }
@@ -202,12 +269,24 @@ fn open_png_stream(path: &Path, target_16bit: bool) -> Option<PngStream> {
     if !target_16bit && depth == ::png::BitDepth::Sixteen {
         return None;
     }
-    Some(PngStream { reader, width, height, color, depth })
+    Some(PngStream {
+        reader,
+        width,
+        height,
+        color,
+        depth,
+    })
 }
 
 /// Normalizes one decoded PNG scanline into `out` as native-depth RGBA (`rgba8` when
 /// `!target_16bit`, `rgba16be` when `target_16bit`).
-fn normalize_png_row(src: &[u8], color: ::png::ColorType, depth: ::png::BitDepth, target_16bit: bool, out: &mut Vec<u8>) -> Option<()> {
+fn normalize_png_row(
+    src: &[u8],
+    color: ::png::ColorType,
+    depth: ::png::BitDepth,
+    target_16bit: bool,
+    out: &mut Vec<u8>,
+) -> Option<()> {
     out.clear();
     match (depth, target_16bit) {
         (::png::BitDepth::Eight, false) => match color {
@@ -307,7 +386,10 @@ fn png_masked_equal(a: &Path, b: &Path, target_16bit: bool) -> Option<bool> {
         return Some(false);
     }
     let bps = if target_16bit { 2 } else { 1 };
-    let (mut ba, mut bb) = (Vec::with_capacity(sa.width as usize * 4 * bps), Vec::with_capacity(sb.width as usize * 4 * bps));
+    let (mut ba, mut bb) = (
+        Vec::with_capacity(sa.width as usize * 4 * bps),
+        Vec::with_capacity(sb.width as usize * 4 * bps),
+    );
     let mut rows = 0u32;
     loop {
         match (sa.reader.next_row().ok()?, sb.reader.next_row().ok()?) {
@@ -348,9 +430,18 @@ mod tests {
     #[test]
     fn masked_compare_ignores_only_invisible_colour() {
         let a = [10, 20, 30, 0, 1, 2, 3, 255];
-        assert!(masked_rgba_equal(&a, &[99, 99, 99, 0, 1, 2, 3, 255], 1), "invisible pixel recoloured");
-        assert!(!masked_rgba_equal(&a, &[10, 20, 30, 0, 1, 2, 4, 255], 1), "visible pixel changed");
-        assert!(!masked_rgba_equal(&a, &[10, 20, 30, 1, 1, 2, 3, 255], 1), "alpha changed");
+        assert!(
+            masked_rgba_equal(&a, &[99, 99, 99, 0, 1, 2, 3, 255], 1),
+            "invisible pixel recoloured"
+        );
+        assert!(
+            !masked_rgba_equal(&a, &[10, 20, 30, 0, 1, 2, 4, 255], 1),
+            "visible pixel changed"
+        );
+        assert!(
+            !masked_rgba_equal(&a, &[10, 20, 30, 1, 1, 2, 3, 255], 1),
+            "alpha changed"
+        );
         assert!(!masked_rgba_equal(&a, &a[..4], 1), "different sizes");
     }
 
@@ -369,21 +460,68 @@ mod tests {
             p
         };
         // Grayscale [42, 200] equals RGB [(42,42,42), (200,200,200)] equals opaque RGBA.
-        let gray = write_png("gray.png", ::png::ColorType::Grayscale, ::png::BitDepth::Eight, &[42, 200]);
-        let rgb = write_png("rgb.png", ::png::ColorType::Rgb, ::png::BitDepth::Eight, &[42, 42, 42, 200, 200, 200]);
-        let rgba = write_png("rgba.png", ::png::ColorType::Rgba, ::png::BitDepth::Eight, &[42, 42, 42, 255, 200, 200, 200, 255]);
-        assert_eq!(png_stream_signature(&gray, false), png_stream_signature(&rgb, false));
-        assert_eq!(png_stream_signature(&rgb, false), png_stream_signature(&rgba, false));
+        let gray = write_png(
+            "gray.png",
+            ::png::ColorType::Grayscale,
+            ::png::BitDepth::Eight,
+            &[42, 200],
+        );
+        let rgb = write_png(
+            "rgb.png",
+            ::png::ColorType::Rgb,
+            ::png::BitDepth::Eight,
+            &[42, 42, 42, 200, 200, 200],
+        );
+        let rgba = write_png(
+            "rgba.png",
+            ::png::ColorType::Rgba,
+            ::png::BitDepth::Eight,
+            &[42, 42, 42, 255, 200, 200, 200, 255],
+        );
+        assert_eq!(
+            png_stream_signature(&gray, false),
+            png_stream_signature(&rgb, false)
+        );
+        assert_eq!(
+            png_stream_signature(&rgb, false),
+            png_stream_signature(&rgba, false)
+        );
 
         // 16-bit with matching high/low bytes equals 8-bit when verified at 16-bit depth.
-        let g16 = write_png("g16.png", ::png::ColorType::Grayscale, ::png::BitDepth::Sixteen, &[42, 42, 200, 200]);
-        assert_eq!(png_stream_signature(&g16, true), png_stream_signature(&rgb, true));
+        let g16 = write_png(
+            "g16.png",
+            ::png::ColorType::Grayscale,
+            ::png::BitDepth::Sixteen,
+            &[42, 42, 200, 200],
+        );
+        assert_eq!(
+            png_stream_signature(&g16, true),
+            png_stream_signature(&rgb, true)
+        );
 
         // Masked alpha: invisible pixel recoloured passes; visible pixel changed fails.
-        let a1 = write_png("a1.png", ::png::ColorType::Rgba, ::png::BitDepth::Eight, &[10, 20, 30, 0, 1, 2, 3, 255]);
-        let a2 = write_png("a2.png", ::png::ColorType::Rgba, ::png::BitDepth::Eight, &[99, 88, 77, 0, 1, 2, 3, 255]);
-        let a3 = write_png("a3.png", ::png::ColorType::Rgba, ::png::BitDepth::Eight, &[10, 20, 30, 0, 1, 2, 4, 255]);
-        assert_ne!(png_stream_signature(&a1, false), png_stream_signature(&a2, false));
+        let a1 = write_png(
+            "a1.png",
+            ::png::ColorType::Rgba,
+            ::png::BitDepth::Eight,
+            &[10, 20, 30, 0, 1, 2, 3, 255],
+        );
+        let a2 = write_png(
+            "a2.png",
+            ::png::ColorType::Rgba,
+            ::png::BitDepth::Eight,
+            &[99, 88, 77, 0, 1, 2, 3, 255],
+        );
+        let a3 = write_png(
+            "a3.png",
+            ::png::ColorType::Rgba,
+            ::png::BitDepth::Eight,
+            &[10, 20, 30, 0, 1, 2, 4, 255],
+        );
+        assert_ne!(
+            png_stream_signature(&a1, false),
+            png_stream_signature(&a2, false)
+        );
         assert_eq!(png_masked_equal(&a1, &a2, false), Some(true));
         assert_eq!(png_masked_equal(&a1, &a3, false), Some(false));
         let _ = std::fs::remove_dir_all(&dir);

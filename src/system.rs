@@ -62,7 +62,8 @@ mod job {
             }
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             // Breakaway allowed: windows the user asked for (Explorer) outlive the app.
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+            info.BasicLimitInformation.LimitFlags =
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
             SetInformationJobObject(
                 job,
                 JobObjectExtendedLimitInformation,
@@ -95,8 +96,12 @@ pub static RENAME_FAILS_ON: std::sync::Mutex<Vec<String>> = std::sync::Mutex::ne
 fn rename_fails_in_tests(target: &Path) -> bool {
     #[cfg(test)]
     {
-        let names = RENAME_FAILS_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        target.file_name().is_some_and(|n| names.iter().any(|p| n == p.as_str()))
+        let names = RENAME_FAILS_ON
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        target
+            .file_name()
+            .is_some_and(|n| names.iter().any(|p| n == p.as_str()))
     }
     #[cfg(not(test))]
     {
@@ -179,7 +184,14 @@ pub fn free_space(path: &Path) -> Option<u64> {
         let wide = wide(path);
         let mut free = 0u64;
         // SAFETY: `wide` is NUL-terminated; the out pointer is valid for the call.
-        let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
         (ok != 0).then_some(free)
     }
 }
@@ -192,7 +204,12 @@ pub fn set_hidden(path: &Path) {
         let current = std::os::windows::fs::MetadataExt::file_attributes(&meta);
         let wide = wide(path);
         // SAFETY: `wide` is NUL-terminated and lives through the call.
-        unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), current | 0x2) };
+        unsafe {
+            windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(
+                wide.as_ptr(),
+                current | 0x2,
+            )
+        };
     }
 }
 
@@ -201,7 +218,9 @@ pub fn process_alive(pid: u32) -> bool {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
-        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
         // SAFETY: plain Win32 calls; the handle is closed before returning.
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -219,9 +238,14 @@ pub fn process_alive(pid: u32) -> bool {
 /// Removes work folders and files (`mediaopti-img-<pid>-<n>`, `mediaopti-vmaf-<pid>-<n>.json`)
 /// left in `dir` by runs that were killed or crashed. Only names of that exact shape whose
 /// process is gone are touched. Returns how many were removed.
-#[expect(clippy::disallowed_methods, reason = "removes work folders of dead runs, matched by their exact names")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "removes work folders of dead runs, matched by their exact names"
+)]
 pub fn clean_stale_work(dir: &Path) -> usize {
-    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
     let me = std::process::id();
     let mut removed = 0;
     for e in entries.filter_map(Result::ok) {
@@ -230,14 +254,19 @@ pub fn clean_stale_work(dir: &Path) -> usize {
             let rest = name.strip_prefix(p)?;
             let (pid, tail) = rest.split_once('-')?;
             let tail = tail.strip_suffix(".json").unwrap_or(tail);
-            (!tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit())).then_some(pid.parse::<u32>().ok()?)
+            (!tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()))
+                .then_some(pid.parse::<u32>().ok()?)
         });
         let Some(pid) = pid else { continue };
         if pid == me || process_alive(pid) {
             continue;
         }
         let path = e.path();
-        let gone = if path.is_dir() { fs::remove_dir_all(&path) } else { remove_file_if_exists(&path) };
+        let gone = if path.is_dir() {
+            fs::remove_dir_all(&path)
+        } else {
+            remove_file_if_exists(&path)
+        };
         removed += usize::from(gone.is_ok());
     }
     removed
@@ -308,7 +337,9 @@ impl SingleInstance {
                 return None;
             }
             // Intentionally kept open for the life of the process.
-            Some(Self { _handle: handle as usize })
+            Some(Self {
+                _handle: handle as usize,
+            })
         }
     }
 }
@@ -319,9 +350,12 @@ impl SingleInstance {
 /// process of this same executable. False when none was found.
 pub fn show_running_instance() -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
-    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        SetForegroundWindow, ShowWindow, SW_RESTORE,
     };
 
     struct Search {
@@ -358,7 +392,9 @@ pub fn show_running_instance() -> bool {
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, &raw mut pid);
             // Paths compared as Windows does (case-insensitive), both from the same API.
-            let same = exe_of(pid).is_some_and(|e| e.to_string_lossy().to_lowercase() == search.exe.to_string_lossy().to_lowercase());
+            let same = exe_of(pid).is_some_and(|e| {
+                e.to_string_lossy().to_lowercase() == search.exe.to_string_lossy().to_lowercase()
+            });
             if pid == std::process::id() || !same {
                 return 1;
             }
@@ -369,8 +405,13 @@ pub fn show_running_instance() -> bool {
 
     // This process's path from the same API as the others' (`current_exe` keeps the case and
     // form it was started with: a short 8.3 path or another case would never match).
-    let Some(exe) = exe_of(std::process::id()) else { return false };
-    let mut search = Search { exe, found: std::ptr::null_mut() };
+    let Some(exe) = exe_of(std::process::id()) else {
+        return false;
+    };
+    let mut search = Search {
+        exe,
+        found: std::ptr::null_mut(),
+    };
     unsafe {
         EnumWindows(Some(each), &raw mut search as LPARAM);
         if search.found.is_null() {
@@ -396,7 +437,10 @@ fn clear_readonly(path: &Path) {
 }
 
 /// Deletes a file if present, clearing the read-only attribute first.
-#[expect(clippy::disallowed_methods, reason = "the shared helper: callers pass temps, work files or the app's own files")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the shared helper: callers pass temps, work files or the app's own files"
+)]
 pub fn remove_file_if_exists(path: &Path) -> std::io::Result<()> {
     if !path.exists() {
         return Ok(());
@@ -428,13 +472,19 @@ pub fn recycle(path: &Path) -> std::io::Result<()> {
             wFunc: FO_DELETE,
             pFrom: from.as_ptr(),
             pTo: std::ptr::null(),
-            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING) as u16,
+            fFlags: (FOF_ALLOWUNDO
+                | FOF_NOCONFIRMATION
+                | FOF_SILENT
+                | FOF_NOERRORUI
+                | FOF_WANTNUKEWARNING) as u16,
             fAnyOperationsAborted: 0,
             hNameMappings: std::ptr::null_mut(),
             lpszProgressTitle: std::ptr::null(),
         };
         let rc = {
-            let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _guard = LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             // SAFETY: `op` and the buffers it points to are valid for the whole call.
             unsafe { SHFileOperationW(&mut op) }
         };
@@ -487,12 +537,18 @@ pub enum Disposal {
 /// converting to the same name (`a.bmp` and `a.tga` both to `a.png`) can't both win: the new
 /// version then replaces only its own placeholder, never someone else's file.
 pub fn claim_new_name(path: &Path) -> std::io::Result<()> {
-    fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
     Ok(())
 }
 
 /// Removes a placeholder made by [`claim_new_name`] if it is still empty.
-#[expect(clippy::disallowed_methods, reason = "removes the empty placeholder this run claimed")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "removes the empty placeholder this run claimed"
+)]
 pub fn release_claim(path: &Path) {
     if fs::metadata(path).is_ok_and(|m| m.len() == 0) {
         let _ = fs::remove_file(path);
@@ -504,7 +560,9 @@ impl Disposal {
     /// original's backup).
     pub fn for_sibling(&self, other: &Path) -> Disposal {
         match self {
-            Disposal::MoveTo(dest) => Disposal::MoveTo(dest.with_file_name(other.file_name().unwrap_or_default())),
+            Disposal::MoveTo(dest) => {
+                Disposal::MoveTo(dest.with_file_name(other.file_name().unwrap_or_default()))
+            }
             d => d.clone(),
         }
     }
@@ -539,7 +597,10 @@ pub fn unused_name(path: &Path) -> std::path::PathBuf {
         }
         path.with_file_name(name)
     };
-    (2..).map(numbered).find(|p| !p.exists()).expect("an unused name exists")
+    (2..)
+        .map(numbered)
+        .find(|p| !p.exists())
+        .expect("an unused name exists")
 }
 
 /// Moves a file, also across drives (copy, keep its dates, then delete). Returns where it went.
@@ -570,8 +631,14 @@ pub fn flush_to_disk(path: &Path) -> std::io::Result<()> {
 pub fn copy_alternate_streams(from: &Path, to: &Path) -> std::io::Result<usize> {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Foundation::{GetLastError, ERROR_HANDLE_EOF, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, INVALID_HANDLE_VALUE};
-        use windows_sys::Win32::Storage::FileSystem::{FindClose, FindFirstStreamW, FindNextStreamW, FindStreamInfoStandard, WIN32_FIND_STREAM_DATA};
+        use windows_sys::Win32::Foundation::{
+            GetLastError, ERROR_HANDLE_EOF, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
+            ERROR_NOT_SUPPORTED, INVALID_HANDLE_VALUE,
+        };
+        use windows_sys::Win32::Storage::FileSystem::{
+            FindClose, FindFirstStreamW, FindNextStreamW, FindStreamInfoStandard,
+            WIN32_FIND_STREAM_DATA,
+        };
         // FAT32 and exFAT (memory cards, USB sticks) and some network shares have no named
         // streams: nothing to carry over there.
         if !has_named_streams(from) {
@@ -581,23 +648,44 @@ pub fn copy_alternate_streams(from: &Path, to: &Path) -> std::io::Result<usize> 
         // SAFETY: all-zero is a valid value for this plain C struct.
         let mut data: WIN32_FIND_STREAM_DATA = unsafe { std::mem::zeroed() };
         // SAFETY: the path is NUL-terminated; `data` is writable for the call.
-        let find = unsafe { FindFirstStreamW(wide(from).as_ptr(), FindStreamInfoStandard, (&raw mut data).cast(), 0) };
+        let find = unsafe {
+            FindFirstStreamW(
+                wide(from).as_ptr(),
+                FindStreamInfoStandard,
+                (&raw mut data).cast(),
+                0,
+            )
+        };
         if find == INVALID_HANDLE_VALUE {
             // ERROR_HANDLE_EOF: no stream at all to list. The others: a file system that
             // can't list streams (its flags said otherwise), so it has none to keep.
             // SAFETY: reads the calling thread's last error.
             let code = unsafe { GetLastError() };
-            return if matches!(code, ERROR_HANDLE_EOF | ERROR_INVALID_PARAMETER | ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED) {
+            return if matches!(
+                code,
+                ERROR_HANDLE_EOF
+                    | ERROR_INVALID_PARAMETER
+                    | ERROR_INVALID_FUNCTION
+                    | ERROR_NOT_SUPPORTED
+            ) {
                 Ok(0)
             } else {
                 Err(std::io::Error::from_raw_os_error(code as i32))
             };
         }
         loop {
-            let len = data.cStreamName.iter().position(|&c| c == 0).unwrap_or(data.cStreamName.len());
+            let len = data
+                .cStreamName
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(data.cStreamName.len());
             // ":name:$DATA"; the unnamed "::$DATA" is the file's content.
             let name = String::from_utf16_lossy(&data.cStreamName[..len]);
-            if let Some(stream) = name.strip_prefix(':').and_then(|n| n.strip_suffix(":$DATA")).filter(|n| !n.is_empty()) {
+            if let Some(stream) = name
+                .strip_prefix(':')
+                .and_then(|n| n.strip_suffix(":$DATA"))
+                .filter(|n| !n.is_empty())
+            {
                 names.push(stream.to_string());
             }
             // SAFETY: `find` is a valid search handle; `data` is writable for the call.
@@ -614,7 +702,10 @@ pub fn copy_alternate_streams(from: &Path, to: &Path) -> std::io::Result<usize> 
         };
         for stream in &names {
             // Streamed: a stream can be as big as a file.
-            std::io::copy(&mut fs::File::open(stream_of(from, stream))?, &mut fs::File::create(stream_of(to, stream))?)?;
+            std::io::copy(
+                &mut fs::File::open(stream_of(from, stream))?,
+                &mut fs::File::create(stream_of(to, stream))?,
+            )?;
         }
         Ok(names.len())
     }
@@ -628,13 +719,23 @@ pub fn has_named_streams(path: &Path) -> bool {
     const FILE_NAMED_STREAMS: u32 = 0x0004_0000;
     let mut root = [0u16; 1024];
     // SAFETY: the path is NUL-terminated; `root` is writable for its length.
-    if unsafe { GetVolumePathNameW(wide(path).as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0 {
+    if unsafe { GetVolumePathNameW(wide(path).as_ptr(), root.as_mut_ptr(), root.len() as u32) } == 0
+    {
         return true;
     }
     let mut flags = 0u32;
     // SAFETY: `root` is NUL-terminated by the call above; the other outputs are optional.
     let ok = unsafe {
-        GetVolumeInformationW(root.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut flags, std::ptr::null_mut(), 0)
+        GetVolumeInformationW(
+            root.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &raw mut flags,
+            std::ptr::null_mut(),
+            0,
+        )
     };
     ok == 0 || flags & FILE_NAMED_STREAMS != 0
 }
@@ -645,7 +746,11 @@ pub fn has_named_streams(path: &Path) -> bool {
 #[cfg(windows)]
 fn wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
-    verbatim_if_long(path).as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+    verbatim_if_long(path)
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 /// `\\?\C:\...` (or `\\?\UNC\server\share\...`) for an absolute path of 248 characters or
@@ -685,7 +790,16 @@ fn copy_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
         const COPY_FILE_FAIL_IF_EXISTS: u32 = 0x1;
         // SAFETY: both strings are NUL-terminated and live for the call; no progress
         // routine, no cancel flag.
-        let ok = unsafe { CopyFileExW(wide(from).as_ptr(), wide(to).as_ptr(), None, std::ptr::null(), std::ptr::null_mut(), COPY_FILE_FAIL_IF_EXISTS) };
+        let ok = unsafe {
+            CopyFileExW(
+                wide(from).as_ptr(),
+                wide(to).as_ptr(),
+                None,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                COPY_FILE_FAIL_IF_EXISTS,
+            )
+        };
         if ok == 0 {
             return Err(std::io::Error::last_os_error());
         }
@@ -693,7 +807,10 @@ fn copy_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-#[expect(clippy::disallowed_methods, reason = "a cross-volume move: the source goes only after the copy is flushed and its attributes restored")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a cross-volume move: the source goes only after the copy is flushed and its attributes restored"
+)]
 pub fn move_file(from: &Path, wanted: &Path) -> std::io::Result<std::path::PathBuf> {
     if let Some(parent) = wanted.parent() {
         fs::create_dir_all(parent)?;
@@ -705,11 +822,15 @@ pub fn move_file(from: &Path, wanted: &Path) -> std::io::Result<std::path::PathB
         let to = unused_name(wanted);
         match move_no_replace(from, &to) {
             Ok(()) => break (to, true),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && tries < 100 => tries += 1,
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && tries < 100 => {
+                tries += 1
+            }
             // Another drive (or anything else a rename can't do): copied below.
             Err(_) => match copy_no_replace(from, &to) {
                 Ok(()) => break (to, false),
-                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && tries < 100 => tries += 1,
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && tries < 100 => {
+                    tries += 1
+                }
                 Err(err) => return Err(err),
             },
         }
@@ -741,7 +862,10 @@ pub fn move_file(from: &Path, wanted: &Path) -> std::io::Result<std::path::PathB
 /// antivirus briefly holding a handle. The original is recycled, moved or deleted as
 /// `disposal` says; recycling and moving happen first, and if they fail nothing is changed.
 /// Blocking: sleeps between retries.
-#[expect(clippy::disallowed_methods, reason = "only ever renames, and refuses to set an original aside when the new version is missing")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "only ever renames, and refuses to set an original aside when the new version is missing"
+)]
 pub fn replace_file_with_retry(
     tmp: &Path,
     final_target: &Path,
@@ -751,7 +875,10 @@ pub fn replace_file_with_retry(
     // Checked before the original is touched: with the new version gone, setting the original
     // aside would leave nothing at its name.
     if !tmp.is_file() {
-        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("the new version {} is missing", tmp.display())));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("the new version {} is missing", tmp.display()),
+        ));
     }
     const MAX_ATTEMPTS: u64 = 6;
     let mut attempt = 1;
@@ -781,7 +908,9 @@ pub fn replace_file_with_retry(
             // retried, never replaced by copying over the target, which would rewrite it in
             // place and could leave it half-written with the temp already gone.
             if rename_fails_in_tests(final_target) {
-                return Err(std::io::Error::other("test: the new version's name is held by another program"));
+                return Err(std::io::Error::other(
+                    "test: the new version's name is held by another program",
+                ));
             }
             fs::rename(tmp, final_target)?;
             if final_target != original && *disposal == Disposal::Delete {
@@ -793,7 +922,9 @@ pub fn replace_file_with_retry(
         match result {
             Ok(()) => return Ok(()),
             // The user declined deleting a file that could not be recycled: don't ask again.
-            Err(err) if attempt >= MAX_ATTEMPTS || err.kind() == std::io::ErrorKind::Interrupted => {
+            Err(err)
+                if attempt >= MAX_ATTEMPTS || err.kind() == std::io::ErrorKind::Interrupted =>
+            {
                 return Err(err)
             }
             Err(_) => {
@@ -834,8 +965,15 @@ impl OriginalAttributes {
 /// Restores creation, access and modification dates, then the read-only flag.
 pub fn restore_attributes(path: &Path, attrs: &OriginalAttributes) -> std::io::Result<()> {
     #[cfg(test)]
-    if ATTRIBUTES_FAIL_ON.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|n| path.file_name().is_some_and(|f| f == n.as_str())) {
-        return Err(std::io::Error::other("test: dates and attributes can't be set"));
+    if ATTRIBUTES_FAIL_ON
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .any(|n| path.file_name().is_some_and(|f| f == n.as_str()))
+    {
+        return Err(std::io::Error::other(
+            "test: dates and attributes can't be set",
+        ));
     }
     clear_readonly(path);
     {
@@ -864,7 +1002,13 @@ pub fn restore_attributes(path: &Path, attrs: &OriginalAttributes) -> std::io::R
         let current = std::os::windows::fs::MetadataExt::file_attributes(&fs::metadata(path)?);
         let wide = wide(path);
         // SAFETY: `wide` is NUL-terminated and lives through the call.
-        if unsafe { windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), current | attrs.flags) } == 0 {
+        if unsafe {
+            windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(
+                wide.as_ptr(),
+                current | attrs.flags,
+            )
+        } == 0
+        {
             return Err(std::io::Error::last_os_error());
         }
     }
@@ -920,7 +1064,11 @@ mod tests {
         assert_eq!(meta.modified().unwrap(), old);
         assert!(meta.permissions().readonly());
         #[cfg(windows)]
-        assert_eq!(std::os::windows::fs::MetadataExt::file_attributes(&meta) & KEPT_FLAGS, 0x2 | 0x2000, "hidden and not-indexed kept");
+        assert_eq!(
+            std::os::windows::fs::MetadataExt::file_attributes(&meta) & KEPT_FLAGS,
+            0x2 | 0x2000,
+            "hidden and not-indexed kept"
+        );
         remove_file_if_exists(&path).unwrap();
         assert!(!path.exists());
     }
@@ -931,7 +1079,9 @@ mod tests {
         let mut dir = std::env::temp_dir().join(format!("mo-recycle-long-{}", std::process::id()));
         let top = dir.clone();
         for i in 0..5 {
-            dir.push(format!("folder {i} with a long name to pass the old limit of Windows paths"));
+            dir.push(format!(
+                "folder {i} with a long name to pass the old limit of Windows paths"
+            ));
         }
         fs::create_dir_all(&dir).unwrap();
         let (orig, tmp) = (dir.join("clip.mp4"), dir.join("clip.mediaopti.w1.mp4"));
@@ -971,7 +1121,10 @@ mod tests {
             assert_eq!(fs::read(&orig).unwrap(), b"new");
         }
         assert_eq!(fs::read_to_string(&backup).unwrap(), "original 1");
-        assert_eq!(fs::read_to_string(backup.with_file_name("clip (2).mp4")).unwrap(), "original 2");
+        assert_eq!(
+            fs::read_to_string(backup.with_file_name("clip (2).mp4")).unwrap(),
+            "original 2"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1021,8 +1174,10 @@ mod tests {
         for t in threads {
             t.join().unwrap();
         }
-        let kept: std::collections::BTreeSet<String> =
-            fs::read_dir(backup.parent().unwrap()).unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+        let kept: std::collections::BTreeSet<String> = fs::read_dir(backup.parent().unwrap())
+            .unwrap()
+            .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
+            .collect();
         assert_eq!(kept.len(), 200, "every original's backup is kept");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1084,11 +1239,19 @@ mod tests {
         fs::write(&tmp, b"new").unwrap();
         const FILE_SHARE_READ: u32 = 1;
         const FILE_SHARE_WRITE: u32 = 2;
-        let viewer = fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE).open(&orig).unwrap();
+        let viewer = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(&orig)
+            .unwrap();
         assert!(replace_file_with_retry(&tmp, &orig, &orig, &Disposal::Delete).is_err());
         drop(viewer);
         assert_eq!(fs::read(&orig).unwrap(), b"original");
-        assert_eq!(fs::read(&tmp).unwrap(), b"new", "the new version is kept for a later run");
+        assert_eq!(
+            fs::read(&tmp).unwrap(),
+            b"new",
+            "the new version is kept for a later run"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1102,7 +1265,12 @@ mod tests {
         let orig = dir.join("clip.mp4");
         fs::write(&orig, b"original").unwrap();
         let backup = dir.join("backup").join("clip.mp4");
-        let result = replace_file_with_retry(&dir.join("clip.mediaopti.w1.mp4"), &orig, &orig, &Disposal::MoveTo(backup.clone()));
+        let result = replace_file_with_retry(
+            &dir.join("clip.mediaopti.w1.mp4"),
+            &orig,
+            &orig,
+            &Disposal::MoveTo(backup.clone()),
+        );
         assert!(result.is_err());
         assert_eq!(fs::read(&orig).unwrap(), b"original");
         assert!(!backup.exists());
@@ -1117,8 +1285,17 @@ mod tests {
         let me = std::process::id();
         // 4294967 is far above any real process id on Windows.
         let dead = ["mediaopti-img-4294967-3", "mediaopti-vmaf-4294967-0.json"];
-        let kept = [format!("mediaopti-img-{me}-1"), "mediaopti-img-4294967-x".into(), "mediaopti-img-notes".into(), "my-mediaopti-img-4294967-3".into()];
-        for d in dead.iter().map(|s| (*s).to_string()).chain(kept.iter().cloned()) {
+        let kept = [
+            format!("mediaopti-img-{me}-1"),
+            "mediaopti-img-4294967-x".into(),
+            "mediaopti-img-notes".into(),
+            "my-mediaopti-img-4294967-3".into(),
+        ];
+        for d in dead
+            .iter()
+            .map(|s| (*s).to_string())
+            .chain(kept.iter().cloned())
+        {
             if d.ends_with(".json") {
                 fs::write(dir.join(&d), b"{}").unwrap();
             } else {
@@ -1127,7 +1304,10 @@ mod tests {
         }
         assert_eq!(clean_stale_work(&dir), 2);
         assert!(dead.iter().all(|d| !dir.join(d).exists()));
-        assert!(kept.iter().all(|d| dir.join(d).exists()), "only dead runs' exact names are removed");
+        assert!(
+            kept.iter().all(|d| dir.join(d).exists()),
+            "only dead runs' exact names are removed"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1146,7 +1326,11 @@ mod tests {
         fs::write(dir.join("b.png"), b"user file").unwrap();
         assert!(claim_new_name(&dir.join("b.png")).is_err());
         release_claim(&dir.join("b.png"));
-        assert_eq!(fs::read(dir.join("b.png")).unwrap(), b"user file", "never removes a real file");
+        assert_eq!(
+            fs::read(dir.join("b.png")).unwrap(),
+            b"user file",
+            "never removes a real file"
+        );
         release_claim(&target);
         assert!(!target.exists());
         let _ = fs::remove_dir_all(&dir);

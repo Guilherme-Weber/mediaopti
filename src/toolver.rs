@@ -45,7 +45,8 @@ fn version_args(name: &str) -> Option<&'static [&'static str]> {
 
 /// The version in a tool's output: the first "1.2" or "1.2.3", with pingo's "[rc3]" kept.
 pub fn parse_version(text: &str) -> Option<String> {
-    static RE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"\bv?(\d+\.\d+(?:\.\d+)?)(?:\s*\[(\w+)\])?").unwrap());
+    static RE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\bv?(\d+\.\d+(?:\.\d+)?)(?:\s*\[(\w+)\])?").unwrap());
     let c = RE.captures(text)?;
     Some(match c.get(2) {
         Some(tag) => format!("{} {}", &c[1], tag.as_str()),
@@ -56,8 +57,17 @@ pub fn parse_version(text: &str) -> Option<String> {
 /// Orders versions: numbers first, then a final release after its "rc" ones.
 fn version_key(v: &str) -> (Vec<u32>, u32) {
     let mut parts = v.split(' ');
-    let nums = parts.next().unwrap_or_default().split('.').filter_map(|n| n.parse().ok()).collect();
-    let stage = parts.next().map_or(u32::MAX, |tag| tag.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or(0));
+    let nums = parts
+        .next()
+        .unwrap_or_default()
+        .split('.')
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    let stage = parts.next().map_or(u32::MAX, |tag| {
+        tag.trim_start_matches(|c: char| !c.is_ascii_digit())
+            .parse()
+            .unwrap_or(0)
+    });
     (nums, stage)
 }
 
@@ -72,7 +82,15 @@ fn output_of(program: &Path, args: &[&str], limit: Duration) -> Option<String> {
     let args = args.iter().map(std::ffi::OsString::from).collect();
     let gate = Gate::default();
     // Many tools print their banner with a non-zero exit code: what they printed counts.
-    let ran = tools::run(program, args, None, Capture::BytesUpTo(1 << 20), limit, &gate).ok()?;
+    let ran = tools::run(
+        program,
+        args,
+        None,
+        Capture::BytesUpTo(1 << 20),
+        limit,
+        &gate,
+    )
+    .ok()?;
     let mut text = String::from_utf8_lossy(&ran.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&ran.stderr));
     Some(text)
@@ -89,7 +107,8 @@ pub fn version_of(name: &str, program: &Path) -> Option<String> {
 fn recorded_version(name: &str, program: &Path) -> Option<String> {
     program.ancestors().skip(1).take(2).find_map(|d| {
         let text = std::fs::read_to_string(d.join("versions.json")).ok()?;
-        let map: HashMap<String, String> = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+        let map: HashMap<String, String> =
+            serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
         map.get(name).cloned()
     })
 }
@@ -107,7 +126,11 @@ fn scoop_version(program: &Path) -> Option<String> {
 /// all at once; about a second).
 pub fn list(tools: &Tools, _data_dir: &Path) -> Vec<ToolVersion> {
     let mut found: Vec<(&'static str, PathBuf)> = vec![("ffmpeg", tools.ffmpeg.clone())];
-    found.extend(NAMES.iter().filter_map(|n| tools.get(n).map(|p| (*n, p.to_path_buf()))));
+    found.extend(
+        NAMES
+            .iter()
+            .filter_map(|n| tools.get(n).map(|p| (*n, p.to_path_buf()))),
+    );
     std::thread::scope(|s| {
         let handles: Vec<_> = found
             .iter()
@@ -118,7 +141,11 @@ pub fn list(tools: &Tools, _data_dir: &Path) -> Vec<ToolVersion> {
                         .or_else(|| scoop_version(path))
                         .unwrap_or_else(|| "unknown".into());
                     let source = tools.source_of(name).label();
-                    ToolVersion { name, version, source }
+                    ToolVersion {
+                        name,
+                        version,
+                        source,
+                    }
                 })
             })
             .collect();
@@ -131,17 +158,25 @@ fn staging(data_dir: &Path) -> PathBuf {
 }
 
 fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Looks for newer pingo and beeim versions: downloads them into the staging folder when
 /// `force` or a week has passed since the last look, then compares the staged ones with
 /// the installed ones (older or equal staged copies are removed). Blocking.
-#[expect(clippy::disallowed_methods, reason = "removes downloads in the app's `tools/new` folder")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "removes downloads in the app's `tools/new` folder"
+)]
 pub fn check_downloaded(tools: &Tools, data_dir: &Path, force: bool) -> Result<Vec<Newer>, String> {
     let stage = staging(data_dir);
     let stamp = stage.join("checked.txt");
-    let last = std::fs::read_to_string(&stamp).ok().and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0);
+    let last = std::fs::read_to_string(&stamp)
+        .ok()
+        .and_then(|t| t.trim().parse::<u64>().ok())
+        .unwrap_or(0);
     let mut errors = Vec::new();
     if force || now_secs().saturating_sub(last) >= CHECK_EVERY.as_secs() {
         std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
@@ -166,7 +201,11 @@ pub fn check_downloaded(tools: &Tools, data_dir: &Path, force: bool) -> Result<V
         };
         let have = tools.get(name).and_then(|p| version_of(name, p));
         if have.as_deref().is_none_or(|h| is_newer(&available, h)) {
-            newer.push(Newer { name, have, available });
+            newer.push(Newer {
+                name,
+                have,
+                available,
+            });
         } else {
             let _ = std::fs::remove_file(&staged);
         }
@@ -179,14 +218,18 @@ pub fn check_downloaded(tools: &Tools, data_dir: &Path, force: bool) -> Result<V
 
 /// Puts the staged newer versions in place (the app's own tools folder, which is searched
 /// before the project and PATH folders). Returns what was installed.
-#[expect(clippy::disallowed_methods, reason = "installs a download over the app's own copy of the tool")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "installs a download over the app's own copy of the tool"
+)]
 pub fn install_newer(data_dir: &Path) -> Result<Vec<&'static str>, String> {
     let (stage, dir) = (staging(data_dir), data_dir.join("tools"));
     let mut done = Vec::new();
     for (name, _) in DOWNLOADED {
         let staged = stage.join(format!("{name}.exe"));
         if staged.is_file() {
-            std::fs::rename(&staged, dir.join(format!("{name}.exe"))).map_err(|e| format!("{name}: {e}"))?;
+            std::fs::rename(&staged, dir.join(format!("{name}.exe")))
+                .map_err(|e| format!("{name}: {e}"))?;
             done.push(*name);
         }
     }
@@ -206,8 +249,17 @@ mod tests {
         let limit = Duration::from_secs(60);
         let t = std::time::Instant::now();
         let script = "[Console]::Error.Write('x' * 200000); [Console]::Out.Write('tool v1.2.3')";
-        let out = output_of(Path::new("powershell"), &["-NoProfile", "-Command", script], limit).unwrap();
-        assert!(out.contains("tool v1.2.3"), "{}", &out[..out.len().min(200)]);
+        let out = output_of(
+            Path::new("powershell"),
+            &["-NoProfile", "-Command", script],
+            limit,
+        )
+        .unwrap();
+        assert!(
+            out.contains("tool v1.2.3"),
+            "{}",
+            &out[..out.len().min(200)]
+        );
         assert!(t.elapsed() < limit * 3 / 4, "took {:?}", t.elapsed());
     }
 
@@ -226,8 +278,14 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(parse_version(text).as_deref(), Some(want), "{text}");
         }
-        assert!(is_newer("1.30", "1.29 rc3") && is_newer("1.29", "1.29 rc3") && is_newer("1.29 rc4", "1.29 rc3"));
-        assert!(!is_newer("1.29 rc3", "1.29") && !is_newer("0.29", "0.29") && !is_newer("1.9", "1.10"));
+        assert!(
+            is_newer("1.30", "1.29 rc3")
+                && is_newer("1.29", "1.29 rc3")
+                && is_newer("1.29 rc4", "1.29 rc3")
+        );
+        assert!(
+            !is_newer("1.29 rc3", "1.29") && !is_newer("0.29", "0.29") && !is_newer("1.9", "1.10")
+        );
     }
 
     /// Downloads pingo and beeim from css-ig.net into a temporary data folder and compares
@@ -235,26 +293,41 @@ mod tests {
     #[test]
     #[ignore = "downloads from css-ig.net"]
     fn checks_css_ig_for_new_versions() {
-        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
+        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("bin")
+            .join("ffmpeg.exe");
         let dir = std::env::temp_dir().join(format!("mo-newtools-{}", std::process::id()));
         let tools = Tools::discover(ffmpeg, &dir);
         let newer = check_downloaded(&tools, &dir, true).unwrap();
-        println!("installed: pingo {:?}, beeim {:?}", tools.get("pingo").and_then(|p| version_of("pingo", p)), tools.get("beeim").and_then(|p| version_of("beeim", p)));
+        println!(
+            "installed: pingo {:?}, beeim {:?}",
+            tools.get("pingo").and_then(|p| version_of("pingo", p)),
+            tools.get("beeim").and_then(|p| version_of("beeim", p))
+        );
         println!("newer: {newer:?}");
         for (name, _) in DOWNLOADED {
             let staged = staging(&dir).join(format!("{name}.exe"));
-            assert_eq!(staged.is_file(), newer.iter().any(|n| n.name == *name), "{name}: staged only when newer");
+            assert_eq!(
+                staged.is_file(),
+                newer.iter().any(|n| n.name == *name),
+                "{name}: staged only when newer"
+            );
         }
         // A week hasn't passed: nothing is downloaded again.
         let before = std::fs::read_to_string(staging(&dir).join("checked.txt")).unwrap();
         let _ = check_downloaded(&tools, &dir, false).unwrap();
-        assert_eq!(std::fs::read_to_string(staging(&dir).join("checked.txt")).unwrap(), before);
+        assert_eq!(
+            std::fs::read_to_string(staging(&dir).join("checked.txt")).unwrap(),
+            before
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn bundled_tools_report_their_versions() {
-        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
+        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("bin")
+            .join("ffmpeg.exe");
         if !ffmpeg.exists() {
             return;
         }
@@ -262,7 +335,13 @@ mod tests {
         let tools = Tools::discover(ffmpeg, &dir);
         let list = list(&tools, &dir);
         let ff = list.iter().find(|t| t.name == "ffmpeg").unwrap();
-        assert!(ff.version.chars().next().is_some_and(|c| c.is_ascii_digit()), "{ff:?}");
+        assert!(
+            ff.version
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit()),
+            "{ff:?}"
+        );
         for t in &list {
             println!("{} {} ({})", t.name, t.version, t.source);
         }

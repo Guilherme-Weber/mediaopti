@@ -93,7 +93,9 @@ fn is_adobe(m: u8, d: &[u8]) -> bool {
 }
 
 pub fn exif_orientation(segs: &Segments) -> Option<u16> {
-    segs.iter().find(|(m, d)| *m == 0xE1 && d.starts_with(b"Exif\0\0")).and_then(|(_, d)| tiff_orientation(&d[6..]))
+    segs.iter()
+        .find(|(m, d)| *m == 0xE1 && d.starts_with(b"Exif\0\0"))
+        .and_then(|(_, d)| tiff_orientation(&d[6..]))
 }
 
 /// The orientation tag of EXIF data (a TIFF header and its first IFD), as in JPEG's APP1
@@ -103,11 +105,19 @@ pub fn tiff_orientation(t: &[u8]) -> Option<u16> {
         let le = t.starts_with(b"II");
         let u16_at = |i: usize| -> Option<u16> {
             let b = t.get(i..i + 2)?;
-            Some(if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) })
+            Some(if le {
+                u16::from_le_bytes([b[0], b[1]])
+            } else {
+                u16::from_be_bytes([b[0], b[1]])
+            })
         };
         let u32_at = |i: usize| -> Option<u32> {
             let b = t.get(i..i + 4)?;
-            Some(if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) })
+            Some(if le {
+                u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+            } else {
+                u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+            })
         };
         let ifd = u32_at(4)? as usize;
         let n = u16_at(ifd)? as usize;
@@ -130,7 +140,10 @@ fn rotated(segs: &Segments) -> bool {
 /// APP0/JFIF may change freely.
 pub fn meta_ok(orig: &Segments, new: &Segments, strip: bool) -> bool {
     let ids = |s: &Segments| -> Vec<(u8, Vec<u8>)> {
-        s.iter().filter(|(m, _)| *m != 0xE0).map(|(m, d)| seg_id(*m, d)).collect()
+        s.iter()
+            .filter(|(m, _)| *m != 0xE0)
+            .map(|(m, d)| seg_id(*m, d))
+            .collect()
     };
     let (o, n) = (ids(orig), ids(new));
     if rotated(orig) && exif_orientation(new) != exif_orientation(orig) {
@@ -139,7 +152,9 @@ pub fn meta_ok(orig: &Segments, new: &Segments, strip: bool) -> bool {
     let must: Vec<&(u8, Vec<u8>)> = if strip {
         o.iter()
             .filter(|(m, id)| {
-                is_icc(*m, id) || is_adobe(*m, id) || (rotated(orig) && *m == 0xE1 && id.as_slice() == b"Exif")
+                is_icc(*m, id)
+                    || is_adobe(*m, id)
+                    || (rotated(orig) && *m == 0xE1 && id.as_slice() == b"Exif")
             })
             .collect()
     } else {
@@ -153,14 +168,19 @@ pub fn meta_ok(orig: &Segments, new: &Segments, strip: bool) -> bool {
 pub fn keep_for_reencode(segs: &Segments, strip: bool) -> Segments {
     segs.iter()
         .filter(|(m, d)| *m != 0xE0 && !is_adobe(*m, d))
-        .filter(|(m, d)| !strip || is_icc(*m, d) || (rotated(segs) && *m == 0xE1 && d.starts_with(b"Exif")))
+        .filter(|(m, d)| {
+            !strip || is_icc(*m, d) || (rotated(segs) && *m == 0xE1 && d.starts_with(b"Exif"))
+        })
         .cloned()
         .collect()
 }
 
 /// `segs` without the Adobe marker (to check re-encoded files, which drop it on purpose).
 pub fn without_adobe(segs: &Segments) -> Segments {
-    segs.iter().filter(|(m, d)| !is_adobe(*m, d)).cloned().collect()
+    segs.iter()
+        .filter(|(m, d)| !is_adobe(*m, d))
+        .cloned()
+        .collect()
 }
 
 /// The frame (SOF) marker of a JPEG: 0xC0 baseline, 0xC1 extended, 0xC2 progressive...
@@ -277,7 +297,9 @@ const SAMSUNG_TRAILER_MAX: usize = 64 * 1024;
 /// Streams a JPEG from disk (64 KiB buffer, never loads the full file into RAM) to classify
 /// its end-of-image and any trailing bytes in a single pass.
 pub fn inspect_trailer(path: &Path) -> JpegTrailer {
-    let Ok(file) = std::fs::File::open(path) else { return JpegTrailer::Truncated };
+    let Ok(file) = std::fs::File::open(path) else {
+        return JpegTrailer::Truncated;
+    };
     let mut f = BufReader::with_capacity(64 * 1024, file);
     inspect_trailer_from(&mut f)
 }
@@ -287,7 +309,11 @@ pub(crate) fn inspect_trailer_from<R: BufRead + Seek>(f: &mut R) -> JpegTrailer 
         return JpegTrailer::Truncated;
     };
     let mut tail = Vec::new();
-    if f.by_ref().take((SAMSUNG_TRAILER_MAX + 1) as u64).read_to_end(&mut tail).is_err() {
+    if f.by_ref()
+        .take((SAMSUNG_TRAILER_MAX + 1) as u64)
+        .read_to_end(&mut tail)
+        .is_err()
+    {
         return JpegTrailer::Truncated;
     }
     if tail.is_empty() {
@@ -402,9 +428,9 @@ fn is_samsung_metadata_trailer(t: &[u8]) -> bool {
 }
 
 const STD_LUMA: [u32; 64] = [
-    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17,
-    22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78,
-    87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56,
+    14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113,
+    92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
 ];
 
 /// Estimated libjpeg-style quality (1-100) from the luminance quantization table.
@@ -449,12 +475,19 @@ fn quality_from_bytes(data: &[u8]) -> Option<f64> {
                 if tq == 0 {
                     let table = data.get(k + 1..k + 1 + n)?;
                     let sum: u32 = if pq == 1 {
-                        table.chunks(2).map(|c| u32::from(u16::from_be_bytes([c[0], c[1]]))).sum()
+                        table
+                            .chunks(2)
+                            .map(|c| u32::from(u16::from_be_bytes([c[0], c[1]])))
+                            .sum()
                     } else {
                         table.iter().map(|&b| u32::from(b)).sum()
                     };
                     let scale = 100.0 * f64::from(sum) / f64::from(STD_LUMA.iter().sum::<u32>());
-                    let q = if scale <= 100.0 { (200.0 - scale) / 2.0 } else { 5000.0 / scale };
+                    let q = if scale <= 100.0 {
+                        (200.0 - scale) / 2.0
+                    } else {
+                        5000.0 / scale
+                    };
                     return Some(q.clamp(1.0, 100.0));
                 }
                 k += 1 + n;
@@ -501,15 +534,30 @@ mod tests {
 
     #[test]
     fn segments_orientation_and_guards() {
-        let orig = segments_from(&mut std::io::Cursor::new(jpeg(&[(0xE1, exif(6)), (0xE2, b"ICC_PROFILE\0x".to_vec()), (0xFE, b"hi".to_vec())]))).unwrap();
+        let orig = segments_from(&mut std::io::Cursor::new(jpeg(&[
+            (0xE1, exif(6)),
+            (0xE2, b"ICC_PROFILE\0x".to_vec()),
+            (0xFE, b"hi".to_vec()),
+        ])))
+        .unwrap();
         assert_eq!(orig.len(), 3);
         assert_eq!(exif_orientation(&orig), Some(6));
-        let only_icc = segments_from(&mut std::io::Cursor::new(jpeg(&[(0xE2, b"ICC_PROFILE\0x".to_vec())]))).unwrap();
-        assert!(!meta_ok(&orig, &only_icc, true), "rotation must survive even when stripping");
+        let only_icc = segments_from(&mut std::io::Cursor::new(jpeg(&[(
+            0xE2,
+            b"ICC_PROFILE\0x".to_vec(),
+        )])))
+        .unwrap();
+        assert!(
+            !meta_ok(&orig, &only_icc, true),
+            "rotation must survive even when stripping"
+        );
         let kept = keep_for_reencode(&orig, true);
         assert_eq!(kept.len(), 2, "ICC and EXIF (rotated)");
         assert!(meta_ok(&orig, &kept, true));
-        assert!(!meta_ok(&orig, &kept, false), "comment lost while keeping metadata");
+        assert!(
+            !meta_ok(&orig, &kept, false),
+            "comment lost while keeping metadata"
+        );
         assert!(meta_ok(&orig, &orig, false));
     }
 
@@ -541,10 +589,18 @@ mod tests {
             let mut j = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, len, b'E', b'x', b'i', b'f'];
             j.extend(seg(0xDB, &[0; 65]));
             j.extend([0xFF, 0xDA, 0, 2, 1, 2, 3, 0xFF, 0xD9]);
-            assert_eq!(segments_from(&mut std::io::Cursor::new(&j)), None, "length {len}");
+            assert_eq!(
+                segments_from(&mut std::io::Cursor::new(&j)),
+                None,
+                "length {len}"
+            );
             let mut com = vec![0xFF, 0xD8, 0xFF, 0xFE, 0, len];
             com.extend([0xFF, 0xD9]);
-            assert_eq!(segments_from(&mut std::io::Cursor::new(&com)), None, "COM length {len}");
+            assert_eq!(
+                segments_from(&mut std::io::Cursor::new(&com)),
+                None,
+                "COM length {len}"
+            );
         }
     }
 
@@ -553,18 +609,36 @@ mod tests {
         // Entropy data with a stuffed FF 00 and a restart marker, then EOI and a second image.
         let mut j = vec![0xFF, 0xD8];
         j.extend(seg(0xDB, &[0; 65]));
-        j.extend([0xFF, 0xDA, 0, 2, 1, 0xFF, 0x00, 2, 0xFF, 0xD3, 3, 0xFF, 0xD9]);
+        j.extend([
+            0xFF, 0xDA, 0, 2, 1, 0xFF, 0x00, 2, 0xFF, 0xD3, 3, 0xFF, 0xD9,
+        ]);
         let end = j.len();
         j.extend([0xFF, 0xD8, 0xFF, 0xD9]);
         assert_eq!(find_eoi(&mut std::io::Cursor::new(&j)), Some(end as u64));
-        assert_eq!(find_eoi(&mut std::io::Cursor::new(&j[..end - 1])), None, "truncated");
+        assert_eq!(
+            find_eoi(&mut std::io::Cursor::new(&j[..end - 1])),
+            None,
+            "truncated"
+        );
 
-        assert_eq!(inspect_trailer_from(&mut std::io::Cursor::new(&j[..end])), JpegTrailer::Clean);
+        assert_eq!(
+            inspect_trailer_from(&mut std::io::Cursor::new(&j[..end])),
+            JpegTrailer::Clean
+        );
         let mut padded = j[..end].to_vec();
         padded.extend(std::iter::repeat_n(0u8, 64));
-        assert_eq!(inspect_trailer_from(&mut std::io::Cursor::new(&padded)), JpegTrailer::Clean);
-        assert_eq!(inspect_trailer_from(&mut std::io::Cursor::new(&j)), JpegTrailer::OtherData);
-        assert_eq!(inspect_trailer_from(&mut std::io::Cursor::new(&j[..end - 1])), JpegTrailer::Truncated);
+        assert_eq!(
+            inspect_trailer_from(&mut std::io::Cursor::new(&padded)),
+            JpegTrailer::Clean
+        );
+        assert_eq!(
+            inspect_trailer_from(&mut std::io::Cursor::new(&j)),
+            JpegTrailer::OtherData
+        );
+        assert_eq!(
+            inspect_trailer_from(&mut std::io::Cursor::new(&j[..end - 1])),
+            JpegTrailer::Truncated
+        );
     }
 
     #[test]
@@ -609,7 +683,9 @@ mod tests {
         std::fs::write(&path, raw).unwrap();
         let segs = segments(&path).unwrap();
         assert_eq!(segs.len(), 21);
-        assert!(segs.last().is_some_and(|(m, d)| *m == 0xE2 && d == b"ICC_PROFILE\0tail-icc"));
+        assert!(segs
+            .last()
+            .is_some_and(|(m, d)| *m == 0xE2 && d == b"ICC_PROFILE\0tail-icc"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -13,18 +13,28 @@ fn production_sources() -> Vec<(PathBuf, String)> {
                 if path.file_name().is_some_and(|n| n != "engine_tests") {
                     walk(&path, out);
                 }
-            } else if path.extension().is_some_and(|e| e == "rs") && path.file_name().is_some_and(|n| n != "architecture.rs") {
+            } else if path.extension().is_some_and(|e| e == "rs")
+                && path.file_name().is_some_and(|n| n != "architecture.rs")
+            {
                 out.push(path);
             }
         }
     }
     let mut files = Vec::new();
-    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+    walk(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
     files
         .into_iter()
         .map(|path| {
-            let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-            let code = text.find("#[cfg(test)]\nmod tests").map_or(text.as_str(), |cut| &text[..cut]).to_owned();
+            let text = std::fs::read_to_string(&path)
+                .unwrap()
+                .replace("\r\n", "\n");
+            let code = text
+                .find("#[cfg(test)]\nmod tests")
+                .map_or(text.as_str(), |cut| &text[..cut])
+                .to_owned();
             (path, code)
         })
         .collect()
@@ -32,7 +42,11 @@ fn production_sources() -> Vec<(PathBuf, String)> {
 
 fn location(path: &Path, code: &str, at: usize) -> String {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    format!("{}:{}", path.strip_prefix(&src).unwrap_or(path).display(), code[..at].lines().count())
+    format!(
+        "{}:{}",
+        path.strip_prefix(&src).unwrap_or(path).display(),
+        code[..at].lines().count()
+    )
 }
 
 #[test]

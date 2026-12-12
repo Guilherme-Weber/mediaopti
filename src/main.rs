@@ -20,9 +20,9 @@ macro_rules! skip_test {
 }
 
 mod app;
-mod archive;
 #[cfg(test)]
 mod architecture;
+mod archive;
 mod args;
 mod audio;
 mod budget;
@@ -44,7 +44,8 @@ mod update;
 mod video_spec;
 
 fn main() -> Result<(), slint::PlatformError> {
-    let appdata = std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    let appdata =
+        std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
     let data_dir = appdata.join("mediaopti");
     let _ = std::fs::create_dir_all(&data_dir);
     logfile::install_panic_hook(data_dir.join("logs"));
@@ -59,7 +60,10 @@ fn main() -> Result<(), slint::PlatformError> {
     let started = std::time::Instant::now();
     let instance = loop {
         let instance = system::SingleInstance::acquire(r"Local\mediaopti-single-instance");
-        if instance.is_some() || !after_update || started.elapsed() > std::time::Duration::from_secs(30) {
+        if instance.is_some()
+            || !after_update
+            || started.elapsed() > std::time::Duration::from_secs(30)
+        {
             break instance;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -68,7 +72,10 @@ fn main() -> Result<(), slint::PlatformError> {
         // Its window comes to the front instead of a message (the system box ignores the
         // app's theme); the message only when that window can't be found.
         if !system::show_running_instance() {
-            #[expect(clippy::disallowed_types, reason = "a second instance whose window can't be found: there is no app window to ask in")]
+            #[expect(
+                clippy::disallowed_types,
+                reason = "a second instance whose window can't be found: there is no app window to ask in"
+            )]
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Info)
                 .set_title("mediaopti")

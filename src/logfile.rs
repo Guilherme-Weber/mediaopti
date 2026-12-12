@@ -49,7 +49,11 @@ impl FileLog {
     }
 
     fn open_file(path: &Path) -> Option<(File, u64)> {
-        let file = OpenOptions::new().create(true).append(true).open(path).ok()?;
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .ok()?;
         let size = file.metadata().map_or(0, |m| m.len());
         Some((file, size))
     }
@@ -61,8 +65,14 @@ impl FileLog {
     pub fn write_line(&self, message: &str) {
         let line = format!("{} {message}\r\n", system::local_datetime());
         {
-            let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if state.as_ref().is_some_and(|(_, size)| *size + line.len() as u64 > MAX_LOG_BYTES) {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state
+                .as_ref()
+                .is_some_and(|(_, size)| *size + line.len() as u64 > MAX_LOG_BYTES)
+            {
                 *state = None; // close before renaming
                 let _ = fs::rename(&self.path, &self.rotated);
                 *state = Self::open_file(&self.path);
@@ -74,9 +84,16 @@ impl FileLog {
             }
         }
         if is_failure_message(message) {
-            let mut failures = self.failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut failures = self
+                .failures
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if failures.is_none() {
-                *failures = OpenOptions::new().create(true).append(true).open(&self.failures_path).ok();
+                *failures = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&self.failures_path)
+                    .ok();
             }
             if let Some(file) = failures.as_mut() {
                 let _ = file.write_all(line.as_bytes());
@@ -119,10 +136,17 @@ fn return_addresses() -> (usize, Vec<usize>) {
         use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
         let mut frames = [std::ptr::null_mut(); 62];
         // SAFETY: the buffer holds 62 pointers, as passed; no hash is asked for.
-        let n = unsafe { RtlCaptureStackBackTrace(0, 62, frames.as_mut_ptr(), std::ptr::null_mut()) };
+        let n =
+            unsafe { RtlCaptureStackBackTrace(0, 62, frames.as_mut_ptr(), std::ptr::null_mut()) };
         // SAFETY: a null name asks for the executable's own module, which is always loaded.
         let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-        (base, frames[..usize::from(n)].iter().map(|&f| f as usize).collect())
+        (
+            base,
+            frames[..usize::from(n)]
+                .iter()
+                .map(|&f| f as usize)
+                .collect(),
+        )
     }
 }
 
@@ -136,7 +160,10 @@ mod tests {
     fn return_addresses_point_into_the_executable() {
         let (base, frames) = return_addresses();
         assert!(base != 0 && frames.len() > 2);
-        assert!(frames.iter().any(|&f| f > base && f - base < 256 << 20), "{base:#x} {frames:x?}");
+        assert!(
+            frames.iter().any(|&f| f > base && f - base < 256 << 20),
+            "{base:#x} {frames:x?}"
+        );
     }
 
     #[test]
@@ -145,15 +172,22 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let log = FileLog::open(&dir);
         log.write_line("first line");
-        assert!(fs::read_to_string(dir.join("mediaopti.log")).unwrap().contains("first line"));
+        assert!(fs::read_to_string(dir.join("mediaopti.log"))
+            .unwrap()
+            .contains("first line"));
 
         // Force a rotation by pretending the file is already full.
         log.state.lock().unwrap().as_mut().unwrap().1 = MAX_LOG_BYTES;
         log.write_line("after rotation");
-        assert!(fs::read_to_string(dir.join("mediaopti.1.log")).unwrap().contains("first line"));
+        assert!(fs::read_to_string(dir.join("mediaopti.1.log"))
+            .unwrap()
+            .contains("first line"));
         let current = fs::read_to_string(dir.join("mediaopti.log")).unwrap();
         assert!(current.contains("after rotation") && !current.contains("first line"));
-        assert!(!dir.join("failures.log").exists(), "normal lines do not create failures.log");
+        assert!(
+            !dir.join("failures.log").exists(),
+            "normal lines do not create failures.log"
+        );
 
         // Failure lines are persisted to failures.log and survive multiple rotations.
         log.write_line("[Worker 1] Failed on clip.mp4: corrupt");
@@ -162,7 +196,11 @@ mod tests {
         log.state.lock().unwrap().as_mut().unwrap().1 = MAX_LOG_BYTES;
         log.write_line("[Images] Failed on broken.png: damaged");
         let fails = fs::read_to_string(dir.join("failures.log")).unwrap();
-        assert!(fails.contains("Failed on clip.mp4") && fails.contains("Failed on broken.png") && !fails.contains("rotate 1"));
+        assert!(
+            fails.contains("Failed on clip.mp4")
+                && fails.contains("Failed on broken.png")
+                && !fails.contains("rotate 1")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

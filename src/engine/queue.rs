@@ -27,13 +27,17 @@ pub(super) fn stage_limits(slots: usize) -> [usize; 3] {
 /// When audio or documents are the active CPU stage (and images haven't started yet), returns
 /// `(stage_limit, stage_label)` so the UI's "CPU jobs" tile can explain why fewer than all
 /// `slots` files are running at once (e.g. `7 of 7 (documents)` instead of `7 of 15 slots`).
-pub(crate) fn active_stage_limit(type_progress: &[(usize, usize, usize); 4], slots: usize) -> Option<(usize, &'static str)> {
+pub(crate) fn active_stage_limit(
+    type_progress: &[(usize, usize, usize); 4],
+    slots: usize,
+) -> Option<(usize, &'static str)> {
     // type_progress: [0]=videos, [1]=audio, [2]=documents, [3]=images -> (done, total, active).
     if type_progress[3].2 > 0 {
         return None;
     }
     let limits = stage_limits(slots);
-    if type_progress[1].0 < type_progress[1].1 && type_progress[1].2 > 0 && type_progress[2].2 == 0 {
+    if type_progress[1].0 < type_progress[1].1 && type_progress[1].2 > 0 && type_progress[2].2 == 0
+    {
         return Some((limits[0].min(slots), "audio"));
     }
     if type_progress[2].0 < type_progress[2].1 && type_progress[2].2 > 0 {
@@ -56,7 +60,9 @@ fn max_heavy_images(slots: usize) -> usize {
 pub(super) enum Place {
     Generated,
     /// Its category is switched off (`gif`: an animated GIF kept as a GIF).
-    Off { gif: bool },
+    Off {
+        gif: bool,
+    },
     Known,
     Failed,
     Cpu,
@@ -120,7 +126,11 @@ pub(super) struct WorkQueue {
 /// The scanned files not already in `loaded` (compared by reference).
 fn only_new(loaded: &[PathBuf], files: Vec<PathBuf>, sizes: Vec<u64>) -> Vec<(PathBuf, u64)> {
     let known: HashSet<&Path> = loaded.iter().map(PathBuf::as_path).collect();
-    files.into_iter().zip(sizes).filter(|(f, _)| !known.contains(f.as_path())).collect()
+    files
+        .into_iter()
+        .zip(sizes)
+        .filter(|(f, _)| !known.contains(f.as_path()))
+        .collect()
 }
 
 impl WorkQueue {
@@ -170,7 +180,11 @@ impl WorkQueue {
     }
 
     pub(super) fn animated_candidates(&self) -> Vec<PathBuf> {
-        self.files.iter().filter(|f| args::is_animated_picture(f)).cloned().collect()
+        self.files
+            .iter()
+            .filter(|f| args::is_animated_picture(f))
+            .cloned()
+            .collect()
     }
 
     pub(super) fn set_static_gifs(&mut self, statics: HashSet<PathBuf>) {
@@ -187,7 +201,11 @@ impl WorkQueue {
     }
 
     pub(super) fn cpu_stage_counts(&self) -> [usize; 3] {
-        [self.cpu_queues[0].len(), self.cpu_queues[1].len(), self.cpu_queues[2].len()]
+        [
+            self.cpu_queues[0].len(),
+            self.cpu_queues[1].len(),
+            self.cpu_queues[2].len(),
+        ]
     }
 
     pub(super) fn cpu_active(&self) -> [usize; 3] {
@@ -250,7 +268,11 @@ impl WorkQueue {
 
     /// The first `limit` files waiting, in processing order: (name, type, size).
     pub(super) fn preview(&self, limit: usize) -> Vec<(String, &'static str, u64)> {
-        let videos = self.pending_queue.iter().skip(self.queue_cursor).map(|&i| (i, "Video"));
+        let videos = self
+            .pending_queue
+            .iter()
+            .skip(self.queue_cursor)
+            .map(|&i| (i, "Video"));
         let cpu = ["Audio", "Document", "Image"]
             .iter()
             .enumerate()
@@ -260,7 +282,11 @@ impl WorkQueue {
             .take(limit)
             .map(|(i, kind)| {
                 let i = i as usize;
-                (self.display_name(&self.files[i]), kind, self.file_sizes.get(i).copied().unwrap_or(0))
+                (
+                    self.display_name(&self.files[i]),
+                    kind,
+                    self.file_sizes.get(i).copied().unwrap_or(0),
+                )
             })
             .collect()
     }
@@ -272,7 +298,9 @@ impl WorkQueue {
     pub(super) fn is_image_job(&self, file: &Path, size: u64, options: &Options) -> bool {
         match Kind::of(file) {
             // With videos switched off, big animated GIFs are optimized as GIFs.
-            Some(Kind::Gif) => size < options.gif_min_bytes || self.static_gifs.contains(file) || !options.videos,
+            Some(Kind::Gif) => {
+                size < options.gif_min_bytes || self.static_gifs.contains(file) || !options.videos
+            }
             Some(_) => true,
             None => false,
         }
@@ -281,7 +309,9 @@ impl WorkQueue {
     /// Whether the settings let the CPU workers take this file: conversions follow their
     /// conversion gate, everything else its category switch.
     pub(super) fn cpu_job_enabled(file: &Path, options: &Options) -> bool {
-        let Some(kind) = Kind::of(file) else { return false };
+        let Some(kind) = Kind::of(file) else {
+            return false;
+        };
         let on = match kind.stage() {
             0 => options.audio != ImageMode::Off,
             1 => options.docs,
@@ -315,7 +345,11 @@ impl WorkQueue {
 
     /// The image pass requested for `file` under `options`.
     pub(super) fn image_pass_for(file: &Path, options: &Options) -> history::Pass {
-        history::Pass::image(Self::lossy_for(file, options), options.strip && options.redo_stripped, Self::target_for(file, options))
+        history::Pass::image(
+            Self::lossy_for(file, options),
+            options.strip && options.redo_stripped,
+            Self::target_for(file, options),
+        )
     }
 
     /// History pass request for a file under `options`.
@@ -328,14 +362,22 @@ impl WorkQueue {
     }
 
     /// Where a scanned file goes under `options` and `history`.
-    pub(super) fn place(&self, file: &Path, size: u64, options: &Options, history: &History) -> Place {
+    pub(super) fn place(
+        &self,
+        file: &Path,
+        size: u64,
+        options: &Options,
+        history: &History,
+    ) -> Place {
         if is_generated_name(file) {
             Place::Generated
         } else if self.is_image_job(file, size, options) {
             if !Self::cpu_job_enabled(file, options) {
                 // Not remembered: they may be optimized once switched on. Count GIFs that stay
                 // GIFs (still, or under the video size limit) only while videos are enabled.
-                Place::Off { gif: args::is_gif(file) && options.videos }
+                Place::Off {
+                    gif: args::is_gif(file) && options.videos,
+                }
             } else if history.contains_pass(file, Self::image_pass_for(file, options)) {
                 Place::Known
             } else if self.failed.contains(file) {
@@ -589,11 +631,18 @@ impl WorkQueue {
         self.ensure_file_index();
         let h = Self::path_hash(file);
         if let Some(&i) = self.file_index.as_ref().and_then(|m| m.get(&h)) {
-            if self.files.get(i as usize).is_some_and(|f| f.as_os_str() == file.as_os_str()) {
+            if self
+                .files
+                .get(i as usize)
+                .is_some_and(|f| f.as_os_str() == file.as_os_str())
+            {
                 return Some(i);
             }
         }
-        self.files.iter().position(|f| f.as_os_str() == file.as_os_str()).map(|i| i as u32)
+        self.files
+            .iter()
+            .position(|f| f.as_os_str() == file.as_os_str())
+            .map(|i| i as u32)
     }
 
     /// Adds a scanned file to `files`, returning its index for the queues.
@@ -713,9 +762,9 @@ impl WorkQueue {
                 return CpuClaim::Wait;
             }
             let front_heavy = stage == 2
-                && self.cpu_queues[stage]
-                    .front()
-                    .is_some_and(|&i| self.file_sizes.get(i as usize).copied().unwrap_or(0) >= HEAVY_IMAGE_BYTES);
+                && self.cpu_queues[stage].front().is_some_and(|&i| {
+                    self.file_sizes.get(i as usize).copied().unwrap_or(0) >= HEAVY_IMAGE_BYTES
+                });
             let from_back = if front_heavy && self.heavy_images_active >= max_heavy {
                 while let Some(&back) = self.cpu_queues[stage].back() {
                     let file = &self.files[back as usize];
@@ -725,9 +774,9 @@ impl WorkQueue {
                         break;
                     }
                 }
-                self.cpu_queues[stage]
-                    .back()
-                    .is_some_and(|&i| self.file_sizes.get(i as usize).copied().unwrap_or(0) < HEAVY_IMAGE_BYTES)
+                self.cpu_queues[stage].back().is_some_and(|&i| {
+                    self.file_sizes.get(i as usize).copied().unwrap_or(0) < HEAVY_IMAGE_BYTES
+                })
             } else {
                 false
             };
@@ -739,7 +788,8 @@ impl WorkQueue {
             }) else {
                 continue;
             };
-            let heavy = stage == 2 && self.file_sizes.get(idx as usize).copied().unwrap_or(0) >= HEAVY_IMAGE_BYTES;
+            let heavy = stage == 2
+                && self.file_sizes.get(idx as usize).copied().unwrap_or(0) >= HEAVY_IMAGE_BYTES;
             let file = self.files[idx as usize].clone();
             self.cpu_active[stage] += 1;
             if heavy {
@@ -750,7 +800,10 @@ impl WorkQueue {
                 self.stage_logged[stage] = true;
                 let (what, how) = match stage {
                     0 => ("audio files", format!("{} at a time", limits[0])),
-                    1 => ("documents", format!("{} at a time, pages/images on idle cores", limits[1])),
+                    1 => (
+                        "documents",
+                        format!("{} at a time, pages/images on idle cores", limits[1]),
+                    ),
                     _ => ("images", "on every free core".to_string()),
                 };
                 format!("Now processing {left} {what}, {how}")
@@ -777,10 +830,14 @@ impl WorkQueue {
     pub(super) fn drop_cpu_kind(&mut self, kind: Kind) -> usize {
         let s = kind.stage();
         let rest = std::mem::take(&mut self.cpu_queues[s]);
-        let (dropped, kept): (VecDeque<u32>, VecDeque<u32>) =
-            rest.into_iter().partition(|&i| Kind::of(&self.files[i as usize]) == Some(kind));
+        let (dropped, kept): (VecDeque<u32>, VecDeque<u32>) = rest
+            .into_iter()
+            .partition(|&i| Kind::of(&self.files[i as usize]) == Some(kind));
         self.cpu_queues[s] = kept;
-        let bytes: u64 = dropped.iter().map(|&i| self.file_sizes.get(i as usize).copied().unwrap_or(0)).sum();
+        let bytes: u64 = dropped
+            .iter()
+            .map(|&i| self.file_sizes.get(i as usize).copied().unwrap_or(0))
+            .sum();
         self.queue_bytes[s + 1] = self.queue_bytes[s + 1].saturating_sub(bytes);
         self.queue_revision += 1;
         dropped.len()
@@ -827,10 +884,16 @@ mod tests {
     fn heavy_images_pair_with_light_images_in_the_queue() {
         let mut q = WorkQueue::new();
         for i in 0..5u64 {
-            q.add_file(PathBuf::from(format!("heavy{i}.png")), (20 - i) * 1024 * 1024);
+            q.add_file(
+                PathBuf::from(format!("heavy{i}.png")),
+                (20 - i) * 1024 * 1024,
+            );
         }
         for i in 0..4u64 {
-            q.add_file(PathBuf::from(format!("light{i}.png")), (500 - i * 100) * 1024);
+            q.add_file(
+                PathBuf::from(format!("light{i}.png")),
+                (500 - i * 100) * 1024,
+            );
         }
         q.rebuild(&Options::default(), &empty_history());
 
@@ -838,21 +901,27 @@ mod tests {
         while let CpuClaim::File(p, _, heavy, _) = q.claim_cpu(false, 15) {
             claimed.push((p.file_name().unwrap().to_string_lossy().into_owned(), heavy));
         }
-        assert_eq!(claimed[..3], [
-            ("heavy0.png".into(), true),
-            ("heavy1.png".into(), true),
-            ("heavy2.png".into(), true),
-        ]);
-        assert_eq!(claimed[3..7], [
-            ("light3.png".into(), false),
-            ("light2.png".into(), false),
-            ("light1.png".into(), false),
-            ("light0.png".into(), false),
-        ]);
-        assert_eq!(claimed[7..], [
-            ("heavy3.png".into(), true),
-            ("heavy4.png".into(), true),
-        ]);
+        assert_eq!(
+            claimed[..3],
+            [
+                ("heavy0.png".into(), true),
+                ("heavy1.png".into(), true),
+                ("heavy2.png".into(), true),
+            ]
+        );
+        assert_eq!(
+            claimed[3..7],
+            [
+                ("light3.png".into(), false),
+                ("light2.png".into(), false),
+                ("light1.png".into(), false),
+                ("light0.png".into(), false),
+            ]
+        );
+        assert_eq!(
+            claimed[7..],
+            [("heavy3.png".into(), true), ("heavy4.png".into(), true),]
+        );
     }
 
     #[test]
@@ -869,7 +938,13 @@ mod tests {
         assert_eq!(dropped, 2);
         assert_eq!(q.queue_counts()[3], (1, 3_000));
         assert!(q.revision() > rev0);
-        assert_eq!(q.preview(10).into_iter().map(|(n, _, _)| n).collect::<Vec<_>>(), vec!["c.jpg"]);
+        assert_eq!(
+            q.preview(10)
+                .into_iter()
+                .map(|(n, _, _)| n)
+                .collect::<Vec<_>>(),
+            vec!["c.jpg"]
+        );
     }
 
     #[test]
@@ -897,10 +972,24 @@ mod tests {
         let mut q = WorkQueue::new();
         let opts = Options::default();
         let hist = empty_history();
-        q.apply_scan(vec![PathBuf::from("a.mp4")], vec![10_000], HashSet::new(), true, false, &opts, &hist);
+        q.apply_scan(
+            vec![PathBuf::from("a.mp4")],
+            vec![10_000],
+            HashSet::new(),
+            true,
+            false,
+            &opts,
+            &hist,
+        );
 
         let (v, stages) = q.append_during_run(
-            vec![PathBuf::from("a.mp4"), PathBuf::from("b.mp4"), PathBuf::from("s.flac"), PathBuf::from("d.pdf"), PathBuf::from("p.png")],
+            vec![
+                PathBuf::from("a.mp4"),
+                PathBuf::from("b.mp4"),
+                PathBuf::from("s.flac"),
+                PathBuf::from("d.pdf"),
+                PathBuf::from("p.png"),
+            ],
             vec![10_000, 8_000, 4_000, 3_000, 2_000],
             &HashSet::new(),
             &opts,
@@ -951,10 +1040,21 @@ mod bench {
     /// This process's private memory in MB (PowerShell, good enough for a benchmark).
     fn private_mb() -> f64 {
         let out = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &format!("(Get-Process -Id {}).PrivateMemorySize64", std::process::id())])
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!(
+                    "(Get-Process -Id {}).PrivateMemorySize64",
+                    std::process::id()
+                ),
+            ])
             .output()
             .unwrap();
-        String::from_utf8_lossy(&out.stdout).trim().parse::<f64>().unwrap_or(0.0) / 1_048_576.0
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .parse::<f64>()
+            .unwrap_or(0.0)
+            / 1_048_576.0
     }
 
     /// Queue work with a library-sized folder (1 million files, no real files needed): how long
@@ -966,17 +1066,34 @@ mod bench {
     fn queue_scale() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let data = std::env::temp_dir().join(format!("mo-queue-bench-{}", std::process::id()));
-        let engine = Engine::new(Box::new(Quiet), &data, PathBuf::from("ffmpeg.exe"), rt.handle().clone());
-        engine.apply_options(Options { images: ImageMode::Lossy, audio: ImageMode::Lossy, ..Options::default() });
+        let engine = Engine::new(
+            Box::new(Quiet),
+            &data,
+            PathBuf::from("ffmpeg.exe"),
+            rt.handle().clone(),
+        );
+        engine.apply_options(Options {
+            images: ImageMode::Lossy,
+            audio: ImageMode::Lossy,
+            ..Options::default()
+        });
         const N: usize = 1_000_000;
-        let exts = ["png", "png", "png", "png", "png", "png", "png", "jpg", "jpg", "mp4", "flac", "pdf"];
+        let exts = [
+            "png", "png", "png", "png", "png", "png", "png", "jpg", "jpg", "mp4", "flac", "pdf",
+        ];
         let m0 = private_mb();
         {
             let mut inner = engine.lock();
-            inner.queue.begin_scan(PathBuf::from(r"F:\USER\Pictures"), None, false);
+            inner
+                .queue
+                .begin_scan(PathBuf::from(r"F:\USER\Pictures"), None, false);
             for i in 0..N {
                 inner.queue.add_file(
-                    PathBuf::from(format!(r"F:\USER\Pictures\Some Folder {}\Another Level\file number {i}.{}", i / 1000, exts[i % exts.len()])),
+                    PathBuf::from(format!(
+                        r"F:\USER\Pictures\Some Folder {}\Another Level\file number {i}.{}",
+                        i / 1000,
+                        exts[i % exts.len()]
+                    )),
                     100_000 + i as u64,
                 );
             }
@@ -987,17 +1104,31 @@ mod bench {
             f();
             println!("{what}: {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
         };
-        time("rebuild_queue (lock held)", &mut || engine.lock().rebuild_queue());
+        time("rebuild_queue (lock held)", &mut || {
+            engine.lock().rebuild_queue()
+        });
         let m2 = private_mb();
-        time("queue_preview(5000)", &mut || drop(engine.queue_preview(5000)));
+        time("queue_preview(5000)", &mut || {
+            drop(engine.queue_preview(5000))
+        });
         time("history clear + rebuild (clear_history)", &mut || {
             let mut inner = engine.lock();
             inner.history.clear();
             inner.rebuild_queue();
         });
         let inner = engine.lock();
-        println!("queued: {} videos, {} CPU files", inner.queue.videos_waiting(), inner.queue.cpu_waiting());
-        println!("memory: files {:.0} MB ({:.0} B/file), queues {:.0} MB ({:.0} B/file)", m1 - m0, (m1 - m0) * 1_048_576.0 / N as f64, m2 - m1, (m2 - m1) * 1_048_576.0 / N as f64);
+        println!(
+            "queued: {} videos, {} CPU files",
+            inner.queue.videos_waiting(),
+            inner.queue.cpu_waiting()
+        );
+        println!(
+            "memory: files {:.0} MB ({:.0} B/file), queues {:.0} MB ({:.0} B/file)",
+            m1 - m0,
+            (m1 - m0) * 1_048_576.0 / N as f64,
+            m2 - m1,
+            (m2 - m1) * 1_048_576.0 / N as f64
+        );
         drop(inner);
         let _ = std::fs::remove_dir_all(&data);
     }

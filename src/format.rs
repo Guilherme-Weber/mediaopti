@@ -420,7 +420,8 @@ impl Kind {
             "opus" => Some(Self::Opus),
             "bmp" => Some(Self::Bmp),
             "tga" => Some(Self::Tga),
-            "docx" | "xlsx" | "pptx" | "docm" | "xlsm" | "pptm" | "odt" | "ods" | "odp" | "odg" | "epub" => Some(Self::Doc),
+            "docx" | "xlsx" | "pptx" | "docm" | "xlsm" | "pptm" | "odt" | "ods" | "odp" | "odg"
+            | "epub" => Some(Self::Doc),
             "zip" => Some(Self::Zip),
             "cbz" => Some(Self::Cbz),
             "cbr" => Some(Self::Cbr),
@@ -431,7 +432,8 @@ impl Kind {
 }
 
 pub fn ext_lower(path: &Path) -> String {
-    path.extension().map_or_default(|e| e.to_string_lossy().to_lowercase())
+    path.extension()
+        .map_or_default(|e| e.to_string_lossy().to_lowercase())
 }
 
 pub fn is_gif(path: &Path) -> bool {
@@ -541,13 +543,19 @@ pub fn is_animated_and_valid_webp(mut reader: impl std::io::Read) -> bool {
                     return false;
                 }
                 let anim = vp8x[0] & 0x02 != 0;
-                let width = 1 + (u32::from(vp8x[4]) | (u32::from(vp8x[5]) << 8) | (u32::from(vp8x[6]) << 16));
-                let height = 1 + (u32::from(vp8x[7]) | (u32::from(vp8x[8]) << 8) | (u32::from(vp8x[9]) << 16));
+                let width = 1
+                    + (u32::from(vp8x[4]) | (u32::from(vp8x[5]) << 8) | (u32::from(vp8x[6]) << 16));
+                let height = 1
+                    + (u32::from(vp8x[7]) | (u32::from(vp8x[8]) << 8) | (u32::from(vp8x[9]) << 16));
                 if !anim || width < 16 || height < 16 {
                     return false;
                 }
                 has_anim_flag = true;
-                if padded > 10 && std::io::copy(&mut reader.by_ref().take(padded - 10), &mut std::io::sink()).unwrap_or(0) != padded - 10 {
+                if padded > 10
+                    && std::io::copy(&mut reader.by_ref().take(padded - 10), &mut std::io::sink())
+                        .unwrap_or(0)
+                        != padded - 10
+                {
                     return false;
                 }
             }
@@ -559,12 +567,18 @@ pub fn is_animated_and_valid_webp(mut reader: impl std::io::Read) -> bool {
                 if frames >= 2 {
                     return true;
                 }
-                if std::io::copy(&mut reader.by_ref().take(padded), &mut std::io::sink()).unwrap_or(0) != padded {
+                if std::io::copy(&mut reader.by_ref().take(padded), &mut std::io::sink())
+                    .unwrap_or(0)
+                    != padded
+                {
                     return false;
                 }
             }
             _ => {
-                if std::io::copy(&mut reader.by_ref().take(padded), &mut std::io::sink()).unwrap_or(0) != padded {
+                if std::io::copy(&mut reader.by_ref().take(padded), &mut std::io::sink())
+                    .unwrap_or(0)
+                    != padded
+                {
                     return false;
                 }
             }
@@ -608,7 +622,9 @@ mod tests {
         assert!(!is_animated_and_valid_gif(Cursor::new(gif(32, 32, 1, 10))));
         assert!(is_animated_and_valid_gif(Cursor::new(gif(32, 32, 2, 10))));
         assert!(!is_animated_and_valid_gif(Cursor::new(gif(1, 1, 5, 10)))); // spacer
-        assert!(!is_animated_and_valid_gif(Cursor::new(b"not a gif at all".to_vec())));
+        assert!(!is_animated_and_valid_gif(Cursor::new(
+            b"not a gif at all".to_vec()
+        )));
     }
 
     #[test]
@@ -636,11 +652,21 @@ mod tests {
             out.extend_from_slice(&body);
             out
         };
-        assert!(is_animated_and_valid_webp(Cursor::new(make(64, 64, true, 2))));
-        assert!(!is_animated_and_valid_webp(Cursor::new(make(64, 64, true, 1))));
-        assert!(!is_animated_and_valid_webp(Cursor::new(make(64, 64, false, 2))));
-        assert!(!is_animated_and_valid_webp(Cursor::new(make(8, 8, true, 3))));
-        assert!(!is_animated_and_valid_webp(Cursor::new(b"not a webp".to_vec())));
+        assert!(is_animated_and_valid_webp(Cursor::new(make(
+            64, 64, true, 2
+        ))));
+        assert!(!is_animated_and_valid_webp(Cursor::new(make(
+            64, 64, true, 1
+        ))));
+        assert!(!is_animated_and_valid_webp(Cursor::new(make(
+            64, 64, false, 2
+        ))));
+        assert!(!is_animated_and_valid_webp(Cursor::new(make(
+            8, 8, true, 3
+        ))));
+        assert!(!is_animated_and_valid_webp(Cursor::new(
+            b"not a webp".to_vec()
+        )));
     }
 
     #[test]
@@ -668,8 +694,20 @@ mod tests {
         assert!(is_scanned_media(Path::new("a.opus")));
         assert!(is_scanned_media(Path::new("a.zip")));
         assert!(!is_scanned_media(Path::new("readme.txt")));
-        assert!(could_be_source(Path::new("a.wav"), Path::new("a.mediaopti.i1.flac"), false));
-        assert!(!could_be_source(Path::new("a.png"), Path::new("a.mediaopti.i1.flac"), false));
-        assert!(could_be_source(Path::new("a.gif"), Path::new("a.mediaopti.w1.mp4"), true));
+        assert!(could_be_source(
+            Path::new("a.wav"),
+            Path::new("a.mediaopti.i1.flac"),
+            false
+        ));
+        assert!(!could_be_source(
+            Path::new("a.png"),
+            Path::new("a.mediaopti.i1.flac"),
+            false
+        ));
+        assert!(could_be_source(
+            Path::new("a.gif"),
+            Path::new("a.mediaopti.w1.mp4"),
+            true
+        ));
     }
 }

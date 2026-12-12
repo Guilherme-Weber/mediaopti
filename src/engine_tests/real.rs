@@ -7,7 +7,9 @@ use super::*;
 #[test]
 #[ignore = "benchmark on a real folder (MEDIAOPTI_BENCH_DIR)"]
 fn bench_folder() {
-    let (Some(ff), Ok(src)) = (ffmpeg(), std::env::var("MEDIAOPTI_BENCH_DIR")) else { return };
+    let (Some(ff), Ok(src)) = (ffmpeg(), std::env::var("MEDIAOPTI_BENCH_DIR")) else {
+        return;
+    };
     let root = test_dir("bench");
     let media = root.join("media");
     std::fs::create_dir_all(&media).unwrap();
@@ -20,16 +22,35 @@ fn bench_folder() {
     let rt = runtime();
     let (engine, rec) = new_engine(&rt, &root, ff);
     // MEDIAOPTI_BENCH_CONVERT=1: conversions on (BMP/TGA -> PNG, WAV -> FLAC, CBR -> CBZ).
-    let convert = std::env::var("MEDIAOPTI_BENCH_CONVERT").ok().and_then(|e| e.parse::<u32>().ok()).is_some_and(|v| v != 0);
+    let convert = std::env::var("MEDIAOPTI_BENCH_CONVERT")
+        .ok()
+        .and_then(|e| e.parse::<u32>().ok())
+        .is_some_and(|v| v != 0);
     // MEDIAOPTI_BENCH_DOCS=1: visually lossless PDF images.
-    let docs = std::env::var("MEDIAOPTI_BENCH_DOCS").ok().and_then(|e| e.parse::<u32>().ok()).is_some_and(|v| v != 0);
+    let docs = std::env::var("MEDIAOPTI_BENCH_DOCS")
+        .ok()
+        .and_then(|e| e.parse::<u32>().ok())
+        .is_some_and(|v| v != 0);
     // MEDIAOPTI_BENCH_JOBS=<n>: parallel video encodes (default 2).
-    let jobs: u32 = std::env::var("MEDIAOPTI_BENCH_JOBS").ok().and_then(|e| e.parse().ok()).unwrap_or(2);
+    let jobs: u32 = std::env::var("MEDIAOPTI_BENCH_JOBS")
+        .ok()
+        .and_then(|e| e.parse().ok())
+        .unwrap_or(2);
     // MEDIAOPTI_BENCH_LOSSLESS=1: pictures and cover art lossless only.
-    let lossless = std::env::var("MEDIAOPTI_BENCH_LOSSLESS").ok().and_then(|e| e.parse::<u32>().ok()).is_some_and(|v| v != 0);
-    let mode = if lossless { ImageMode::Lossless } else { ImageMode::Lossy };
+    let lossless = std::env::var("MEDIAOPTI_BENCH_LOSSLESS")
+        .ok()
+        .and_then(|e| e.parse::<u32>().ok())
+        .is_some_and(|v| v != 0);
+    let mode = if lossless {
+        ImageMode::Lossless
+    } else {
+        ImageMode::Lossy
+    };
     // MEDIAOPTI_BENCH_TARGET=93|85|80: the picture quality floor (default 93).
-    let target: u32 = std::env::var("MEDIAOPTI_BENCH_TARGET").ok().and_then(|e| e.parse().ok()).unwrap_or(93);
+    let target: u32 = std::env::var("MEDIAOPTI_BENCH_TARGET")
+        .ok()
+        .and_then(|e| e.parse().ok())
+        .unwrap_or(93);
     let raw = || Options {
         images: mode,
         audio: mode,
@@ -37,7 +58,11 @@ fn bench_folder() {
         // The app's defaults, not the tests': GIFs over 1 MB to video, VMAF 93 retry.
         gif_min_bytes: 1024 * 1024,
         vmaf_floor: Some(93.0),
-        convert: if convert { Conversions::ALL } else { Conversions::NONE },
+        convert: if convert {
+            Conversions::ALL
+        } else {
+            Conversions::NONE
+        },
         lossy_docs: docs,
         ..opts("av1_nvenc", jobs)
     };
@@ -48,18 +73,28 @@ fn bench_folder() {
         engine.clone().run_batch(raw()).await;
     });
     let secs = t.elapsed().as_secs_f64();
-    let after: u64 = std::fs::read_dir(&media).unwrap().filter_map(Result::ok).map(|e| e.metadata().unwrap().len()).sum();
+    let after: u64 = std::fs::read_dir(&media)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.metadata().unwrap().len())
+        .sum();
     let s = engine.snapshot();
     let logs = rec.logs.lock().unwrap();
     // MEDIAOPTI_BENCH_LOG=1: the whole log, not only failures and totals.
     let all = std::env::var_os("MEDIAOPTI_BENCH_LOG").is_some();
-    for l in logs.iter().filter(|l| all || l.contains("Failed") || l.starts_with("Done") || l.starts_with("Images:")) {
+    for l in logs.iter().filter(|l| {
+        all || l.contains("Failed") || l.starts_with("Done") || l.starts_with("Images:")
+    }) {
         println!("{l}");
     }
     println!(
         "{} images in {secs:.0}s ({:.2} s/image wall), {:.1} MB -> {:.1} MB ({:.2}% saved)",
         s.type_progress[1..].iter().map(|t| t.0).sum::<usize>(),
-        secs / s.type_progress[1..].iter().map(|t| t.0).sum::<usize>().max(1) as f64,
+        secs / s.type_progress[1..]
+            .iter()
+            .map(|t| t.0)
+            .sum::<usize>()
+            .max(1) as f64,
         before as f64 / 1048576.0,
         after as f64 / 1048576.0,
         100.0 * (before - after) as f64 / before as f64
@@ -84,14 +119,26 @@ fn bench_folder() {
 #[test]
 #[ignore = "real run on a folder of copies (MEDIAOPTI_REAL_DIR)"]
 fn real_folder_run() {
-    let (Some(ff), Ok(dir), Ok(data)) = (ffmpeg(), std::env::var("MEDIAOPTI_REAL_DIR"), std::env::var("MEDIAOPTI_REAL_DATA")) else {
+    let (Some(ff), Ok(dir), Ok(data)) = (
+        ffmpeg(),
+        std::env::var("MEDIAOPTI_REAL_DIR"),
+        std::env::var("MEDIAOPTI_REAL_DATA"),
+    ) else {
         return;
     };
     let rt = runtime();
     let rec = Arc::new(Recorder::default());
-    let engine = Engine::new(Box::new(RecorderUi(rec.clone())), Path::new(&data), ff, rt.handle().clone());
+    let engine = Engine::new(
+        Box::new(RecorderUi(rec.clone())),
+        Path::new(&data),
+        ff,
+        rt.handle().clone(),
+    );
     // The author's batchviproc settings (AV1, quality 20) and mediaopti's defaults otherwise.
-    let real_images: u32 = std::env::var("MEDIAOPTI_REAL_IMAGES").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+    let real_images: u32 = std::env::var("MEDIAOPTI_REAL_IMAGES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2);
     let (images, image_target) = match real_images {
         0 => (ImageMode::Off, 93),
         1 => (ImageMode::Lossless, 93),
@@ -103,7 +150,10 @@ fn real_folder_run() {
         crf: 20,
         preset: "slow".into(),
         encoder: "av1_nvenc".into(),
-        concurrency: std::env::var("MEDIAOPTI_BENCH_JOBS").ok().and_then(|v| v.parse().ok()).unwrap_or(2),
+        concurrency: std::env::var("MEDIAOPTI_BENCH_JOBS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2),
         originals: Originals::BackupFolder(None),
         gif_min_bytes: 1024 * 1024,
         vmaf_floor: Some(93.0),
@@ -137,17 +187,31 @@ fn real_folder_run() {
 #[ignore = "VMAF of real original/encode pairs (MEDIAOPTI_VMAF_PAIRS)"]
 fn vmaf_of_real_pairs() {
     use crate::engine::ffmpeg::VideoRunner;
-    let (Some(ff), Ok(pairs)) = (ffmpeg(), std::env::var("MEDIAOPTI_VMAF_PAIRS")) else { return };
+    let (Some(ff), Ok(pairs)) = (ffmpeg(), std::env::var("MEDIAOPTI_VMAF_PAIRS")) else {
+        return;
+    };
     let root = test_dir("vmaf-real");
     let rt = runtime();
     let (engine, _) = new_engine(&rt, &root, ff);
     for pair in pairs.split(';').filter(|p| !p.trim().is_empty()) {
-        let [orig, enc, secs] = pair.split('|').collect::<Vec<_>>()[..] else { panic!("bad pair: {pair}") };
+        let [orig, enc, secs] = pair.split('|').collect::<Vec<_>>()[..] else {
+            panic!("bad pair: {pair}")
+        };
         let cancel = tokio_util::sync::CancellationToken::new();
         let t = std::time::Instant::now();
-        let r = rt.block_on(crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(&engine, Path::new(orig), Path::new(enc), secs.parse().unwrap(), None, &cancel));
+        let r = rt.block_on(crate::engine::ffmpeg::FfmpegAdapter.measure_vmaf(
+            &engine,
+            Path::new(orig),
+            Path::new(enc),
+            secs.parse().unwrap(),
+            None,
+            &cancel,
+        ));
         match r {
-            Ok(Ok((mean, worst))) => println!("{orig}: VMAF {mean:.2}, worst 5% {worst:.2} ({:.0} s)", t.elapsed().as_secs_f64()),
+            Ok(Ok((mean, worst))) => println!(
+                "{orig}: VMAF {mean:.2}, worst 5% {worst:.2} ({:.0} s)",
+                t.elapsed().as_secs_f64()
+            ),
             Ok(Err(e)) => println!("{orig}: not measured: {e}"),
             Err(_) => println!("{orig}: stopped"),
         }

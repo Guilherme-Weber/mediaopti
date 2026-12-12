@@ -9,8 +9,13 @@ use super::*;
 #[test]
 #[ignore = "needs MEDIAOPTI_STOP_DIR and an NVIDIA GPU"]
 fn nvenc_encodes_quit_cleanly() {
-    let (Some(ff), Ok(src)) = (ffmpeg(), std::env::var("MEDIAOPTI_STOP_DIR")) else { return };
-    let rounds: u32 = std::env::var("MEDIAOPTI_STOP_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(5);
+    let (Some(ff), Ok(src)) = (ffmpeg(), std::env::var("MEDIAOPTI_STOP_DIR")) else {
+        return;
+    };
+    let rounds: u32 = std::env::var("MEDIAOPTI_STOP_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(5);
     let release = std::env::var("MEDIAOPTI_STOP_MODE").is_ok_and(|m| m == "release");
     for round in 1..=rounds {
         let root = test_dir("nvenc-quit");
@@ -35,11 +40,18 @@ fn nvenc_encodes_quit_cleanly() {
             } else {
                 engine.stop();
             }
-            tokio::time::timeout(Duration::from_secs(60), runner).await.expect("did not stop").unwrap();
+            tokio::time::timeout(Duration::from_secs(60), runner)
+                .await
+                .expect("did not stop")
+                .unwrap();
         });
         let logs = rec.logs.lock().unwrap().join("\n");
         let killed = logs.matches("did not quit").count();
-        let temps = std::fs::read_dir(&media).unwrap().filter_map(Result::ok).filter(|e| e.file_name().to_string_lossy().contains(".mediaopti.")).count();
+        let temps = std::fs::read_dir(&media)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti."))
+            .count();
         println!("round {round}: ended in {:.1} s, {killed} encode(s) had to be killed, {temps} temp file(s) left", t.elapsed().as_secs_f64() - 10.0);
         assert_eq!(killed, 0, "{logs}");
         drop(rt);
@@ -68,16 +80,25 @@ fn stop_kills_ffmpeg_and_keeps_originals() {
         tokio::time::sleep(Duration::from_secs(3)).await;
         assert_eq!(engine.snapshot().status, Status::Running);
         engine.stop();
-        tokio::time::timeout(Duration::from_secs(15), runner).await
-            .expect("batch did not stop within 15s").unwrap();
+        tokio::time::timeout(Duration::from_secs(15), runner)
+            .await
+            .expect("batch did not stop within 15s")
+            .unwrap();
     });
 
     let logs = rec.logs.lock().unwrap().join("\n");
     println!("{logs}");
     let s = engine.snapshot();
     assert_eq!(s.status, Status::Ready, "{logs}");
-    assert_eq!(std::fs::metadata(&long).unwrap().len(), size_before, "original changed");
-    assert!(!videos.join("long.mediaopti.w1.mp4").exists(), "temp file left behind");
+    assert_eq!(
+        std::fs::metadata(&long).unwrap().len(),
+        size_before,
+        "original changed"
+    );
+    assert!(
+        !videos.join("long.mediaopti.w1.mp4").exists(),
+        "temp file left behind"
+    );
     assert!(logs.contains("Stopped while processing long.mp4"), "{logs}");
 
     let _ = std::fs::remove_dir_all(&root);
@@ -87,7 +108,12 @@ fn stop_kills_ffmpeg_and_keeps_originals() {
 /// Waits until the single worker reports progress above 0%.
 async fn wait_for_progress(engine: &Arc<Engine>) -> i64 {
     for _ in 0..200 {
-        let pct = engine.snapshot().telemetry.workers.first().map_or(0, |w| w.percent);
+        let pct = engine
+            .snapshot()
+            .telemetry
+            .workers
+            .first()
+            .map_or(0, |w| w.percent);
         if pct > 0 {
             return pct;
         }
@@ -133,15 +159,20 @@ fn pause_ends_ffmpeg_and_resume_finishes() {
         tokio::time::sleep(Duration::from_secs(pause_secs)).await;
         let after = engine.snapshot();
         assert_eq!(after.status, Status::Paused);
-        assert!(after.telemetry.workers.is_empty(), "a file is still being processed while paused");
+        assert!(
+            after.telemetry.workers.is_empty(),
+            "a file is still being processed while paused"
+        );
         assert_eq!(after.telemetry.total_fps, 0);
         assert!(!temp.exists(), "the stopped encode's output was left");
         assert_eq!(after.completed_this_run, 0);
 
         engine.set_paused(false);
         assert_eq!(engine.snapshot().status, Status::Running);
-        tokio::time::timeout(Duration::from_secs(120), runner).await
-            .expect("batch did not finish after resume").unwrap();
+        tokio::time::timeout(Duration::from_secs(120), runner)
+            .await
+            .expect("batch did not finish after resume")
+            .unwrap();
     });
 
     let logs = rec.logs.lock().unwrap().join("\n");
@@ -150,7 +181,10 @@ fn pause_ends_ffmpeg_and_resume_finishes() {
     assert_eq!(s.status, Status::Done, "{logs}");
     assert_eq!(s.compressed_this_run + s.kept_this_run, 2, "{logs}");
     assert_eq!(s.failed_this_run, 0, "{logs}");
-    assert!(logs.contains("Paused: 1 file(s) in progress stopped"), "{logs}");
+    assert!(
+        logs.contains("Paused: 1 file(s) in progress stopped"),
+        "{logs}"
+    );
     assert!(logs.contains("Resumed"), "{logs}");
     assert!(!logs.contains("Stall watchdog"), "{logs}");
     let _ = std::fs::remove_dir_all(&root);
@@ -170,7 +204,12 @@ fn pause_releases_memory_and_resume_redoes_the_files() {
     lossless_video(&ff, 12, "1280x720", &videos.join("a.mp4"));
     lossless_video(&ff, 12, "1280x720", &videos.join("b.mp4"));
     lossless_video(&ff, 3, "640x360", &videos.join("c.mp4"));
-    let temps = [videos.join("a.mediaopti.w1.mp4"), videos.join("a.mediaopti.w2.mp4"), videos.join("b.mediaopti.w1.mp4"), videos.join("b.mediaopti.w2.mp4")];
+    let temps = [
+        videos.join("a.mediaopti.w1.mp4"),
+        videos.join("a.mediaopti.w2.mp4"),
+        videos.join("b.mediaopti.w1.mp4"),
+        videos.join("b.mediaopti.w2.mp4"),
+    ];
 
     let rt = runtime();
     let (engine, rec) = new_engine(&rt, &root, ff);
@@ -185,14 +224,22 @@ fn pause_releases_memory_and_resume_redoes_the_files() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         let s = engine.snapshot();
-        assert!(s.telemetry.workers.is_empty(), "jobs still running after release");
+        assert!(
+            s.telemetry.workers.is_empty(),
+            "jobs still running after release"
+        );
         assert_eq!(s.status, Status::Paused);
         assert_eq!(s.completed_this_run, 0);
-        assert!(temps.iter().all(|t| !t.exists()), "a temp output was left behind");
+        assert!(
+            temps.iter().all(|t| !t.exists()),
+            "a temp output was left behind"
+        );
 
         engine.set_paused(false);
-        tokio::time::timeout(Duration::from_secs(180), runner).await
-            .expect("batch did not finish after resume").unwrap();
+        tokio::time::timeout(Duration::from_secs(180), runner)
+            .await
+            .expect("batch did not finish after resume")
+            .unwrap();
     });
 
     let logs = rec.logs.lock().unwrap().join("\n");
@@ -203,7 +250,11 @@ fn pause_releases_memory_and_resume_redoes_the_files() {
     assert_eq!(s.compressed_this_run + s.kept_this_run, 3, "{logs}");
     assert_eq!(s.failed_this_run, 0, "{logs}");
     assert!(logs.contains("on Resume its encode starts again"), "{logs}");
-    let left: Vec<_> = std::fs::read_dir(&videos).unwrap().filter_map(Result::ok).map(|e| e.file_name()).collect();
+    let left: Vec<_> = std::fs::read_dir(&videos)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name())
+        .collect();
     assert_eq!(left.len(), 3, "{left:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -214,9 +265,19 @@ fn pause_releases_memory_and_resume_redoes_the_files() {
 #[test]
 #[ignore = "needs MEDIAOPTI_PAUSE_DIR; long"]
 fn pause_for_a_game() {
-    let (Some(ff), Ok(src)) = (ffmpeg(), std::env::var("MEDIAOPTI_PAUSE_DIR")) else { return };
-    let secs = |k: &str, d: u64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-    let (at, for_) = (secs("MEDIAOPTI_PAUSE_AT", 15), secs("MEDIAOPTI_PAUSE_FOR", 60));
+    let (Some(ff), Ok(src)) = (ffmpeg(), std::env::var("MEDIAOPTI_PAUSE_DIR")) else {
+        return;
+    };
+    let secs = |k: &str, d: u64| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
+    let (at, for_) = (
+        secs("MEDIAOPTI_PAUSE_AT", 15),
+        secs("MEDIAOPTI_PAUSE_FOR", 60),
+    );
     let root = test_dir("pause-game");
     let media = root.join("media");
     std::fs::create_dir_all(&media).unwrap();
@@ -227,7 +288,11 @@ fn pause_for_a_game() {
     }
     let rt = runtime();
     let (engine, rec) = new_engine(&rt, &root, ff);
-    let raw = || Options { images: ImageMode::Lossy, audio: ImageMode::Lossy, ..opts("av1_nvenc", 4) };
+    let raw = || Options {
+        images: ImageMode::Lossy,
+        audio: ImageMode::Lossy,
+        ..opts("av1_nvenc", 4)
+    };
     let t = std::time::Instant::now();
     rt.block_on(async {
         engine.apply_options(raw());
@@ -239,13 +304,22 @@ fn pause_for_a_game() {
         tokio::time::sleep(Duration::from_secs(for_)).await;
         engine.set_paused(false);
         println!("RESUMED at {:.0}s", t.elapsed().as_secs_f64());
-        tokio::time::timeout(Duration::from_secs(1800), runner).await.expect("did not finish").unwrap();
+        tokio::time::timeout(Duration::from_secs(1800), runner)
+            .await
+            .expect("did not finish")
+            .unwrap();
     });
     for l in rec.logs.lock().unwrap().iter() {
         println!("{l}");
     }
     let s = engine.snapshot();
-    println!("END at {:.0}s: completed {} of {}, failed {}", t.elapsed().as_secs_f64(), s.completed_this_run, s.run_total, s.failed_this_run);
+    println!(
+        "END at {:.0}s: completed {} of {}, failed {}",
+        t.elapsed().as_secs_f64(),
+        s.completed_this_run,
+        s.run_total,
+        s.failed_this_run
+    );
     if let Some(keep) = std::env::var_os("MEDIAOPTI_BENCH_KEEP") {
         let _ = std::fs::remove_dir_all(&keep);
         std::fs::rename(&media, &keep).unwrap();
@@ -276,14 +350,23 @@ fn stop_while_paused_keeps_originals() {
         engine.set_paused(true);
         tokio::time::sleep(Duration::from_secs(1)).await;
         engine.stop();
-        tokio::time::timeout(Duration::from_secs(15), runner).await
-            .expect("batch did not stop within 15s").unwrap();
+        tokio::time::timeout(Duration::from_secs(15), runner)
+            .await
+            .expect("batch did not stop within 15s")
+            .unwrap();
     });
 
     let logs = rec.logs.lock().unwrap().join("\n");
     assert_eq!(engine.snapshot().status, Status::Ready, "{logs}");
     assert!(!engine.is_paused());
-    assert_eq!(std::fs::metadata(&long).unwrap().len(), size_before, "original changed");
-    assert!(!videos.join("long.mediaopti.w1.mp4").exists(), "temp file left behind");
+    assert_eq!(
+        std::fs::metadata(&long).unwrap().len(),
+        size_before,
+        "original changed"
+    );
+    assert!(
+        !videos.join("long.mediaopti.w1.mp4").exists(),
+        "temp file left behind"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

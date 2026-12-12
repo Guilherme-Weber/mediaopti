@@ -24,7 +24,11 @@ const MAX_ENTRY_IMAGE: u64 = 256 * 1024 * 1024;
 const MIN_ENTRY_IMAGE: usize = 256;
 
 /// Entries that mark a digitally signed document: rewriting would break the signature.
-const SIGNATURE_MARKERS: &[&str] = &["_xmlsignatures/", "META-INF/documentsignatures.xml", "META-INF/signatures.xml"];
+const SIGNATURE_MARKERS: &[&str] = &[
+    "_xmlsignatures/",
+    "META-INF/documentsignatures.xml",
+    "META-INF/signatures.xml",
+];
 
 pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, RunError> {
     let r = match kind {
@@ -85,12 +89,20 @@ fn image_kind(name: &str) -> Option<Kind> {
 type Better = (Vec<u8>, Vec<String>, Option<f64>);
 
 /// Optimizes one image entry in its own temp folder.
-fn optimize_entry(ictx: &Ctx, kind: Kind, data: &[u8], work: &Path) -> Result<Option<Better>, RunError> {
+fn optimize_entry(
+    ictx: &Ctx,
+    kind: Kind,
+    data: &[u8],
+    work: &Path,
+) -> Result<Option<Better>, RunError> {
     if data.len() <= MIN_ENTRY_IMAGE {
         return Ok(None);
     }
     // `image::optimize_embedded` gates big lossy searches internally through `BigLossyGate`.
-    Ok(image::optimize_embedded(ictx, kind, data, work)?.map(|e| (e.bytes, e.steps, e.lossy_score)))
+    Ok(
+        image::optimize_embedded(ictx, kind, data, work)?
+            .map(|e| (e.bytes, e.steps, e.lossy_score)),
+    )
 }
 
 /// Pictures read ahead and optimized together: at most this many, or this many bytes.
@@ -107,8 +119,16 @@ type Done = (usize, Vec<u8>, Vec<String>, Option<f64>);
 /// at a time (no idle slots, or a single page), its tools use every thread (`threads: 0`,
 /// memory-checked) like standalone pictures. Returns, per page, its index, bytes (optimized
 /// or not), steps, and optional lossy score.
-fn optimize_pages(ictx: &Ctx, pages: Vec<Page>, work: &Path, progress: Option<&Progress>) -> Result<Vec<Done>, RunError> {
-    let single_ctx = Ctx { threads: 0, ..ictx.clone() };
+fn optimize_pages(
+    ictx: &Ctx,
+    pages: Vec<Page>,
+    work: &Path,
+    progress: Option<&Progress>,
+) -> Result<Vec<Done>, RunError> {
+    let single_ctx = Ctx {
+        threads: 0,
+        ..ictx.clone()
+    };
     let (results, _) = ictx.budget.parallel_on_slots(
         ictx.slots.as_ref(),
         pages,
@@ -129,7 +149,10 @@ fn label(base: &str, n: usize, steps: &BTreeSet<String>) -> String {
     if n == 0 {
         base.to_string()
     } else {
-        format!("{base}[{n} img: {}]", steps.iter().cloned().collect::<Vec<_>>().join("+"))
+        format!(
+            "{base}[{n} img: {}]",
+            steps.iter().cloned().collect::<Vec<_>>().join("+")
+        )
     }
 }
 
@@ -144,14 +167,22 @@ struct Expected {
 /// Reopens `path` and reads every entry through its CRC check; names, order, storage and
 /// CRCs must be as expected.
 fn verify(path: &Path, expected: &[Expected]) -> Result<bool, Error> {
-    let Ok(mut z) = ZipArchive::new(BufReader::new(File::open(path)?)) else { return Ok(false) };
+    let Ok(mut z) = ZipArchive::new(BufReader::new(File::open(path)?)) else {
+        return Ok(false);
+    };
     if z.len() != expected.len() {
         return Ok(false);
     }
     for (i, want) in expected.iter().enumerate() {
-        let Ok(mut f) = z.by_index(i) else { return Ok(false) };
+        let Ok(mut f) = z.by_index(i) else {
+            return Ok(false);
+        };
         let stored = f.compression() == CompressionMethod::Stored;
-        if f.name_raw() != want.name.as_slice() || f.crc32() != want.crc || stored != want.stored || f.is_dir() != want.dir {
+        if f.name_raw() != want.name.as_slice()
+            || f.crc32() != want.crc
+            || stored != want.stored
+            || f.is_dir() != want.dir
+        {
             return Ok(false);
         }
         // Reading to the end checks the CRC of the decompressed data.
@@ -168,15 +199,24 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
         return Ok(Optimized::skipped("not a valid zip"));
     };
     for i in 0..zin.len() {
-        let Ok(f) = zin.by_index_raw(i) else { return Ok(Optimized::skipped("damaged zip")) };
+        let Ok(f) = zin.by_index_raw(i) else {
+            return Ok(Optimized::skipped("damaged zip"));
+        };
         if f.encrypted() {
             return Ok(Optimized::skipped("encrypted: skipped"));
         }
-        if !matches!(f.compression(), CompressionMethod::Stored | CompressionMethod::Deflated) {
-            return Ok(Optimized::skipped("unsupported zip compression (e.g. LZMA/Deflate64): skipped"));
+        if !matches!(
+            f.compression(),
+            CompressionMethod::Stored | CompressionMethod::Deflated
+        ) {
+            return Ok(Optimized::skipped(
+                "unsupported zip compression (e.g. LZMA/Deflate64): skipped",
+            ));
         }
         let Ok(name) = std::str::from_utf8(f.name_raw()) else {
-            return Ok(Optimized::skipped("non-UTF-8 file name inside the zip: skipped"));
+            return Ok(Optimized::skipped(
+                "non-UTF-8 file name inside the zip: skipped",
+            ));
         };
         if SIGNATURE_MARKERS.iter().any(|m| name.starts_with(m)) {
             return Ok(Optimized::skipped("digitally signed: skipped"));
@@ -185,13 +225,19 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
     let ictx = inner_ctx(ctx, kind);
     ctx.phase("pictures", &[]);
     if let Some(p) = &ctx.progress {
-        let pictures = (0..zin.len()).filter(|&i| zin.name_for_index(i).is_some_and(|n| n.as_ref().is_ok_and(|n| image_kind(n).is_some()))).count();
+        let pictures = (0..zin.len())
+            .filter(|&i| {
+                zin.name_for_index(i)
+                    .is_some_and(|n| n.as_ref().is_ok_and(|n| image_kind(n).is_some()))
+            })
+            .count();
         p.set_total(pictures);
     }
     let out = work.join(format!("repack.{}", crate::args::ext_lower(src)));
     let mut zout = ZipWriter::new(BufWriter::new(File::create(&out)?));
     zout.set_raw_comment(zin.comment().into())?;
-    let (mut expected, mut n_img, mut steps, mut lossy_score) = (Vec::new(), 0, BTreeSet::new(), None);
+    let (mut expected, mut n_img, mut steps, mut lossy_score) =
+        (Vec::new(), 0, BTreeSet::new(), None);
     let mut start = 0;
     while start < zin.len() {
         // Read a batch of pictures ahead and optimize them together...
@@ -199,7 +245,9 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
         while end < zin.len() && pages.len() < BATCH_IMAGES && bytes < BATCH_BYTES {
             let mut f = zin.by_index(end)?;
             let name = f.name().map(std::borrow::Cow::into_owned)?;
-            if let Some(k) = image_kind(&name).filter(|_| !f.is_dir() && f.size() <= MAX_ENTRY_IMAGE) {
+            if let Some(k) =
+                image_kind(&name).filter(|_| !f.is_dir() && f.size() <= MAX_ENTRY_IMAGE)
+            {
                 let mut data = Vec::with_capacity(f.size() as usize);
                 f.read_to_end(&mut data)?;
                 bytes += data.len() as u64;
@@ -209,15 +257,23 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
         }
         type DonePage = (Vec<u8>, Vec<String>, Option<f64>);
         let mut done: HashMap<usize, DonePage> =
-            optimize_pages(&ictx, pages, work, ctx.progress.as_deref())?.into_iter().map(|(i, b, s, sc)| (i, (b, s, sc))).collect();
+            optimize_pages(&ictx, pages, work, ctx.progress.as_deref())?
+                .into_iter()
+                .map(|(i, b, s, sc)| (i, (b, s, sc)))
+                .collect();
         // ...then write the entries of the batch in their order.
         for i in start..end {
             let mut f = zin.by_index(i)?;
             let name = f.name().map(std::borrow::Cow::into_owned)?;
             let stored = f.compression() == CompressionMethod::Stored;
-            let mut options = f.options().into_full_options().with_file_comment(f.comment());
+            let mut options = f
+                .options()
+                .into_full_options()
+                .with_file_comment(f.comment());
             if !stored {
-                options = options.compression_method(CompressionMethod::Deflated).compression_level(Some(9));
+                options = options
+                    .compression_method(CompressionMethod::Deflated)
+                    .compression_level(Some(9));
             }
             let mut crc = f.crc32();
             if f.is_dir() {
@@ -236,7 +292,12 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
                 io::copy(&mut f, &mut zout)?;
             }
             // `add_directory` always writes a folder stored (it has no data either way).
-            expected.push(Expected { name: f.name_raw().to_vec(), crc, stored: stored || f.is_dir(), dir: f.is_dir() });
+            expected.push(Expected {
+                name: f.name_raw().to_vec(),
+                crc,
+                stored: stored || f.is_dir(),
+                dir: f.is_dir(),
+            });
         }
         start = end;
     }
@@ -245,7 +306,10 @@ fn repack(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimized, E
     if !smaller || !verify(&out, &expected)? {
         return Ok(Optimized::nothing());
     }
-    Ok(Optimized::found(Some(out), vec![label("zip-repack", n_img, &steps)]).with_lossy_score(lossy_score))
+    Ok(
+        Optimized::found(Some(out), vec![label("zip-repack", n_img, &steps)])
+            .with_lossy_score(lossy_score),
+    )
 }
 
 struct ZipEntryExpect {
@@ -258,7 +322,10 @@ struct ZipEntryExpect {
 /// Plain `.zip` archive: recompressed losslessly at maximum Deflate effort (`ect -9 -zip`).
 /// Every entry's raw name, order, uncompressed size and CRC-32 are verified by decompressing
 /// the whole result before it can replace the original.
-#[expect(clippy::disallowed_methods, reason = "copies the source into the job's own work folder")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "copies the source into the job's own work folder"
+)]
 fn recompress_zip(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
     let Some(ect) = ctx.tools.get("ect") else {
         return Ok(Optimized::skipped("ect is missing"));
@@ -271,19 +338,31 @@ fn recompress_zip(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error
     }
     let mut expected = Vec::with_capacity(zin.len());
     for i in 0..zin.len() {
-        let Ok(f) = zin.by_index_raw(i) else { return Ok(Optimized::skipped("damaged zip")) };
+        let Ok(f) = zin.by_index_raw(i) else {
+            return Ok(Optimized::skipped("damaged zip"));
+        };
         if f.encrypted() {
             return Ok(Optimized::skipped("encrypted: skipped"));
         }
-        if !matches!(f.compression(), CompressionMethod::Stored | CompressionMethod::Deflated) {
-            return Ok(Optimized::skipped("unsupported zip compression (e.g. LZMA/Deflate64): skipped"));
+        if !matches!(
+            f.compression(),
+            CompressionMethod::Stored | CompressionMethod::Deflated
+        ) {
+            return Ok(Optimized::skipped(
+                "unsupported zip compression (e.g. LZMA/Deflate64): skipped",
+            ));
         }
         if let Ok(name) = std::str::from_utf8(f.name_raw()) {
             if SIGNATURE_MARKERS.iter().any(|m| name.starts_with(m)) {
                 return Ok(Optimized::skipped("digitally signed: skipped"));
             }
         }
-        expected.push(ZipEntryExpect { name: f.name_raw().to_vec(), crc: f.crc32(), size: f.size(), dir: f.is_dir() });
+        expected.push(ZipEntryExpect {
+            name: f.name_raw().to_vec(),
+            crc: f.crc32(),
+            size: f.size(),
+            dir: f.is_dir(),
+        });
     }
     drop(zin);
 
@@ -314,8 +393,14 @@ fn recompress_zip(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error
         return Ok(Optimized::nothing());
     }
     for (i, want) in expected.iter().enumerate() {
-        let Ok(mut f) = zout.by_index(i) else { return Ok(Optimized::nothing()) };
-        if f.name_raw() != want.name.as_slice() || f.crc32() != want.crc || f.size() != want.size || f.is_dir() != want.dir {
+        let Ok(mut f) = zout.by_index(i) else {
+            return Ok(Optimized::nothing());
+        };
+        if f.name_raw() != want.name.as_slice()
+            || f.crc32() != want.crc
+            || f.size() != want.size
+            || f.is_dir() != want.dir
+        {
             return Ok(Optimized::nothing());
         }
         if io::copy(&mut f, &mut io::sink()).is_err() {
@@ -345,10 +430,18 @@ pub fn same_as_folder(ctx: &Ctx, dir: &Path, cbz: &Path, work: &Path) -> Result<
             }
         }
     }
-    let Ok(mut z) = File::open(cbz).map(BufReader::new).map_err(|_| ()).and_then(|f| ZipArchive::new(f).map_err(|_| ())) else { return Ok(false) };
+    let Ok(mut z) = File::open(cbz)
+        .map(BufReader::new)
+        .map_err(|_| ())
+        .and_then(|f| ZipArchive::new(f).map_err(|_| ()))
+    else {
+        return Ok(false);
+    };
     let mut names: Vec<String> = Vec::new();
     for i in 0..z.len() {
-        let Ok(f) = z.by_index(i) else { return Ok(false) };
+        let Ok(f) = z.by_index(i) else {
+            return Ok(false);
+        };
         if !f.is_dir() {
             names.push(f.name().unwrap_or_default().to_string());
         }
@@ -362,7 +455,9 @@ pub fn same_as_folder(ctx: &Ctx, dir: &Path, cbz: &Path, work: &Path) -> Result<
     let cmp = work.join("cmp");
     let _ = std::fs::create_dir_all(&cmp);
     for name in names {
-        let Ok(mut f) = z.by_name(&name) else { return Ok(false) };
+        let Ok(mut f) = z.by_name(&name) else {
+            return Ok(false);
+        };
         let mut data = Vec::new();
         if f.read_to_end(&mut data).is_err() {
             return Ok(false);
@@ -371,7 +466,9 @@ pub fn same_as_folder(ctx: &Ctx, dir: &Path, cbz: &Path, work: &Path) -> Result<
         if std::fs::read(&orig).is_ok_and(|o| crc32(&o) == crc32(&data)) {
             continue;
         }
-        let Some(kind) = image_kind(&name) else { return Ok(false) };
+        let Some(kind) = image_kind(&name) else {
+            return Ok(false);
+        };
         let copy = cmp.join(format!("page.{}", kind.spec().canonical_ext));
         let same = std::fs::write(&copy, &data).is_ok() && image::same_picture(ctx, &orig, &copy)?;
         if !same {
@@ -397,10 +494,19 @@ struct RarEntry {
 /// "2019-03-04 12:34:56.1234567" (local time, as 7-Zip lists it).
 fn parse_7z_time(s: &str) -> Option<DateTime> {
     let (date, time) = s.split_once(' ')?;
-    let d: Vec<u16> = date.split('-').map(|p| p.parse().ok()).collect::<Option<_>>()?;
-    let t: Vec<u8> = time.split(['.', ':']).take(3).map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let d: Vec<u16> = date
+        .split('-')
+        .map(|p| p.parse().ok())
+        .collect::<Option<_>>()?;
+    let t: Vec<u8> = time
+        .split(['.', ':'])
+        .take(3)
+        .map(|p| p.parse().ok())
+        .collect::<Option<_>>()?;
     match (d.as_slice(), t.as_slice()) {
-        ([y, mo, da], [h, mi, se]) => DateTime::from_date_and_time((*y).max(1980), *mo as u8, *da as u8, *h, *mi, *se).ok(),
+        ([y, mo, da], [h, mi, se]) => {
+            DateTime::from_date_and_time((*y).max(1980), *mo as u8, *da as u8, *h, *mi, *se).ok()
+        }
         _ => None,
     }
 }
@@ -418,7 +524,9 @@ fn parse_7z_listing(stdout: &str) -> Result<Vec<RarEntry>, &'static str> {
     let mut files = Vec::new();
     for block in text.split("\n\n") {
         let d: HashMap<&str, &str> = block.lines().filter_map(|l| l.split_once(" = ")).collect();
-        let Some(path) = d.get("Path").filter(|p| !p.is_empty()) else { continue };
+        let Some(path) = d.get("Path").filter(|p| !p.is_empty()) else {
+            continue;
+        };
         if d.get("Encrypted") == Some(&"+") {
             return Err("encrypted: skipped");
         }
@@ -443,8 +551,17 @@ fn parse_7z_listing(stdout: &str) -> Result<Vec<RarEntry>, &'static str> {
 /// CBR (RAR) -> CBZ (ZIP): the same files in the same order, images optimized (as comics:
 /// lossy follows the image setting), each extracted file checked against its CRC.
 fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
-    let Some(sz) = ctx.tools.get("7z") else { return Ok(Optimized::skipped("7-Zip is missing")) };
-    let listing = tools::run(sz, crate::os_args!["l", "-slt", "-ba", "-sccUTF-8", src], None, Capture::Bytes, ctx.timeout, &ctx.gate)?;
+    let Some(sz) = ctx.tools.get("7z") else {
+        return Ok(Optimized::skipped("7-Zip is missing"));
+    };
+    let listing = tools::run(
+        sz,
+        crate::os_args!["l", "-slt", "-ba", "-sccUTF-8", src],
+        None,
+        Capture::Bytes,
+        ctx.timeout,
+        &ctx.gate,
+    )?;
     if !listing.success {
         return Ok(Optimized::skipped("7-Zip cannot read it"));
     }
@@ -456,17 +573,32 @@ fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
     let mut out_arg = std::ffi::OsString::from("-o");
     out_arg.push(&xdir);
     ctx.phase("extracting", &[src]);
-    if !tools::run(sz, crate::os_args!["x", "-y", "-sccUTF-8", out_arg, src], None, Capture::None, ctx.timeout, &ctx.gate)?.success {
+    if !tools::run(
+        sz,
+        crate::os_args!["x", "-y", "-sccUTF-8", out_arg, src],
+        None,
+        Capture::None,
+        ctx.timeout,
+        &ctx.gate,
+    )?
+    .success
+    {
         return Ok(Optimized::skipped("7-Zip could not extract it"));
     }
     let ictx = inner_ctx(ctx, Kind::Cbr);
     ctx.phase("pictures", &[]);
     if let Some(p) = &ctx.progress {
-        p.set_total(files.iter().filter(|e| image_kind(&e.path).is_some()).count());
+        p.set_total(
+            files
+                .iter()
+                .filter(|e| image_kind(&e.path).is_some())
+                .count(),
+        );
     }
     let out = work.join("out.cbz");
     let mut zout = ZipWriter::new(BufWriter::new(File::create(&out)?));
-    let (mut expected, mut n_img, mut steps, mut lossy_score) = (Vec::new(), 0, BTreeSet::new(), None);
+    let (mut expected, mut n_img, mut steps, mut lossy_score) =
+        (Vec::new(), 0, BTreeSet::new(), None);
     let mut i = 0;
     while i < files.len() {
         // Read files (each checked against its CRC) until a batch of pictures is ready...
@@ -475,7 +607,10 @@ fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
             let e = &files[i];
             let data = std::fs::read(xdir.join(&e.path))?;
             if e.crc.is_some_and(|c| c != crc32(&data)) {
-                return Ok(Optimized::skipped(&format!("an extracted file does not match its CRC: {}", e.path)));
+                return Ok(Optimized::skipped(&format!(
+                    "an extracted file does not match its CRC: {}",
+                    e.path
+                )));
             }
             pictures += usize::from(image_kind(&e.path).is_some());
             bytes += data.len() as u64;
@@ -483,8 +618,13 @@ fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
             i += 1;
         }
         // ...optimize its pictures together, then write the files in their order.
-        let (pages, others): (Vec<_>, Vec<_>) = batch.into_iter().partition(|(j, _)| image_kind(&files[*j].path).is_some());
-        let pages = pages.into_iter().filter_map(|(j, d)| Some((j, image_kind(&files[j].path)?, d))).collect();
+        let (pages, others): (Vec<_>, Vec<_>) = batch
+            .into_iter()
+            .partition(|(j, _)| image_kind(&files[*j].path).is_some());
+        let pages = pages
+            .into_iter()
+            .filter_map(|(j, d)| Some((j, image_kind(&files[j].path)?, d)))
+            .collect();
         let mut ready = optimize_pages(&ictx, pages, work, ctx.progress.as_deref())?;
         ready.extend(others.into_iter().map(|(j, d)| (j, d, Vec::new(), None)));
         ready.sort_by_key(|r| r.0);
@@ -499,7 +639,12 @@ fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
             }
             write_cbz_entry(&mut zout, e, &name, kind.is_some(), &data)?;
             let stored = kind.is_some() || name.to_ascii_lowercase().ends_with(".webp");
-            expected.push(Expected { name: name.into_bytes(), crc: crc32(&data), stored, dir: false });
+            expected.push(Expected {
+                name: name.into_bytes(),
+                crc: crc32(&data),
+                stored,
+                dir: false,
+            });
         }
     }
     zout.finish()?.flush()?;
@@ -507,16 +652,29 @@ fn cbr(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
         return Ok(Optimized::skipped("the CBZ did not verify: kept"));
     }
     let step = label("to-cbz", n_img, &steps);
-    Ok(Optimized { new_ext: Some("cbz"), ..Optimized::found(Some(out), vec![step]).with_lossy_score(lossy_score) })
+    Ok(Optimized {
+        new_ext: Some("cbz"),
+        ..Optimized::found(Some(out), vec![step]).with_lossy_score(lossy_score)
+    })
 }
 
 /// Adds one file of a CBR to the new CBZ.
-fn write_cbz_entry(zout: &mut ZipWriter<BufWriter<File>>, e: &RarEntry, name: &str, picture: bool, data: &[u8]) -> Result<(), Error> {
+fn write_cbz_entry(
+    zout: &mut ZipWriter<BufWriter<File>>,
+    e: &RarEntry,
+    name: &str,
+    picture: bool,
+    data: &[u8],
+) -> Result<(), Error> {
     {
         // Already-compressed pictures are stored; everything else deflated.
         let stored = picture || name.to_ascii_lowercase().ends_with(".webp");
         let options = SimpleFileOptions::default()
-            .compression_method(if stored { CompressionMethod::Stored } else { CompressionMethod::Deflated })
+            .compression_method(if stored {
+                CompressionMethod::Stored
+            } else {
+                CompressionMethod::Deflated
+            })
             .compression_level((!stored).then_some(9))
             .last_modified_time(e.modified.unwrap_or_else(DateTime::default_for_write))
             .large_file(data.len() as u64 >= u64::from(u32::MAX));
@@ -532,15 +690,30 @@ mod tests {
     use crate::tools::Tools;
 
     fn ctx() -> Option<Ctx> {
-        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin").join("ffmpeg.exe");
+        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("bin")
+            .join("ffmpeg.exe");
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
-        (ffmpeg.exists() && ["oxipng", "7z"].iter().all(|n| t.has(n))).then(|| image::test_ctx(t, true))
+        (ffmpeg.exists() && ["oxipng", "7z"].iter().all(|n| t.has(n)))
+            .then(|| image::test_ctx(t, true))
     }
 
     fn png_bytes(c: &Ctx, dir: &Path) -> Vec<u8> {
         let p = dir.join("pic.png");
         let ok = std::process::Command::new(&c.tools.ffmpeg)
-            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=s=320x240,trim=end_frame=1", "-frames:v", "1", "-compression_level", "0"])
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "mandelbrot=s=320x240,trim=end_frame=1",
+                "-frames:v",
+                "1",
+                "-compression_level",
+                "0",
+            ])
             .arg(&p)
             .status()
             .unwrap()
@@ -554,7 +727,11 @@ mod tests {
         (0..z.len())
             .map(|i| {
                 let f = z.by_index(i).unwrap();
-                (f.name().unwrap().into_owned(), f.compression() == CompressionMethod::Stored, f.crc32())
+                (
+                    f.name().unwrap().into_owned(),
+                    f.compression() == CompressionMethod::Stored,
+                    f.crc32(),
+                )
             })
             .collect()
     }
@@ -578,7 +755,8 @@ mod tests {
             let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
             let fast = SimpleFileOptions::default().compression_level(Some(1));
             z.start_file("mimetype", stored).unwrap();
-            z.write_all(b"application/vnd.oasis.opendocument.text").unwrap();
+            z.write_all(b"application/vnd.oasis.opendocument.text")
+                .unwrap();
             z.start_file("content.xml", fast).unwrap();
             z.write_all(text.as_bytes()).unwrap();
             z.add_directory("Pictures/", fast).unwrap();
@@ -589,24 +767,52 @@ mod tests {
             let work = dir.join(format!("w-{name}"));
             std::fs::create_dir_all(&work).unwrap();
             let r = optimize(&c, kind, &src, &work).unwrap();
-            let best = r.best.unwrap_or_else(|| panic!("{name}: no gain {:?}", r.note));
-            println!("{name}: {} -> {} {:?}", std::fs::metadata(&src).unwrap().len(), std::fs::metadata(&best).unwrap().len(), r.steps);
+            let best = r
+                .best
+                .unwrap_or_else(|| panic!("{name}: no gain {:?}", r.note));
+            println!(
+                "{name}: {} -> {} {:?}",
+                std::fs::metadata(&src).unwrap().len(),
+                std::fs::metadata(&best).unwrap().len(),
+                r.steps
+            );
             let (a, b) = (entries(&src), entries(&best));
-            assert_eq!(a.iter().map(|e| (&e.0, e.1)).collect::<Vec<_>>(), b.iter().map(|e| (&e.0, e.1)).collect::<Vec<_>>(), "{name}: layout changed");
+            assert_eq!(
+                a.iter().map(|e| (&e.0, e.1)).collect::<Vec<_>>(),
+                b.iter().map(|e| (&e.0, e.1)).collect::<Vec<_>>(),
+                "{name}: layout changed"
+            );
             assert_eq!(a[1].2, b[1].2, "{name}: text changed");
             assert_ne!(a[3].2, b[3].2, "{name}: picture not optimized");
             if kind == Kind::Doc {
-                assert!(!r.steps[0].contains('='), "documents must stay lossless: {:?}", r.steps);
+                assert!(
+                    !r.steps[0].contains('='),
+                    "documents must stay lossless: {:?}",
+                    r.steps
+                );
             }
         }
 
         // An encrypted zip is left alone.
         let enc = dir.join("secret.cbz");
         let sz = c.tools.get("7z").unwrap();
-        let ok = std::process::Command::new(sz).arg("a").arg("-tzip").arg("-pxyz").arg(&enc).arg(dir.join("pic.png")).output().unwrap().status.success();
+        let ok = std::process::Command::new(sz)
+            .arg("a")
+            .arg("-tzip")
+            .arg("-pxyz")
+            .arg(&enc)
+            .arg(dir.join("pic.png"))
+            .output()
+            .unwrap()
+            .status
+            .success();
         assert!(ok);
         let r = optimize(&c, Kind::Cbz, &enc, &dir).unwrap();
-        assert!(r.best.is_none() && r.note.as_deref().is_some_and(|n| n.contains("encrypted")), "{:?}", r.note);
+        assert!(
+            r.best.is_none() && r.note.as_deref().is_some_and(|n| n.contains("encrypted")),
+            "{:?}",
+            r.note
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -627,10 +833,17 @@ mod tests {
         let mut z = ZipWriter::new(File::create(&src).unwrap());
         let deflated = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         z.start_file("pages/", deflated).unwrap(); // a folder, written as Java does
-        z.start_file("pages/01.png", SimpleFileOptions::default().compression_method(CompressionMethod::Stored)).unwrap();
+        z.start_file(
+            "pages/01.png",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .unwrap();
         z.write_all(&pic).unwrap();
         z.finish().unwrap();
-        assert!(!entries(&src)[0].1, "the folder entry is deflated in the original");
+        assert!(
+            !entries(&src)[0].1,
+            "the folder entry is deflated in the original"
+        );
         let work = dir.join("w");
         std::fs::create_dir_all(&work).unwrap();
         let r = optimize(&c, Kind::Cbz, &src, &work).unwrap();
@@ -672,7 +885,11 @@ mod tests {
         let r = optimize(&c, Kind::Cbz, &src, &work).unwrap();
         let best = r.best.expect("smaller");
         let (a, b) = (entries(&src), entries(&best));
-        assert_eq!(a.iter().map(|e| &e.0).collect::<Vec<_>>(), b.iter().map(|e| &e.0).collect::<Vec<_>>(), "order kept");
+        assert_eq!(
+            a.iter().map(|e| &e.0).collect::<Vec<_>>(),
+            b.iter().map(|e| &e.0).collect::<Vec<_>>(),
+            "order kept"
+        );
         for (x, y) in a.iter().zip(&b) {
             if x.0.ends_with(".png") {
                 assert_ne!(x.2, y.2, "{} not optimized", x.0);
@@ -680,7 +897,11 @@ mod tests {
                 assert_eq!(x.2, y.2, "{} changed", x.0);
             }
         }
-        assert!(r.steps[0].contains(&format!("[{pages} img")), "{:?}", r.steps);
+        assert!(
+            r.steps[0].contains(&format!("[{pages} img")),
+            "{:?}",
+            r.steps
+        );
         assert_eq!(slots.borrow_idle(10), 3, "borrowed slots returned");
         assert_eq!(progress.get(), Some((pages, pages)), "every page counted");
         let _ = std::fs::remove_dir_all(&dir);
@@ -699,7 +920,11 @@ mod tests {
         let src = dir.join("legacy.cbz");
         {
             let mut z = ZipWriter::new(File::create(&src).unwrap());
-            z.start_file("page01.txt", SimpleFileOptions::default().compression_method(CompressionMethod::Stored)).unwrap();
+            z.start_file(
+                "page01.txt",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+            )
+            .unwrap();
             z.write_all(b"hello").unwrap();
             z.finish().unwrap();
         }
@@ -716,7 +941,11 @@ mod tests {
         let work = dir.join("w");
         std::fs::create_dir_all(&work).unwrap();
         let r = optimize(&c, Kind::Cbz, &src, &work).unwrap();
-        assert!(r.best.is_none() && r.note.as_deref().is_some_and(|n| n.contains("non-UTF-8")), "{:?}", r.note);
+        assert!(
+            r.best.is_none() && r.note.as_deref().is_some_and(|n| n.contains("non-UTF-8")),
+            "{:?}",
+            r.note
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -735,8 +964,13 @@ mod tests {
         let payload = "mediaopti zip maximum recompression test line\n".repeat(4000);
         {
             let mut z = ZipWriter::new(File::create(&src).unwrap());
-            z.start_file("notes.txt", SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(1)))
-                .unwrap();
+            z.start_file(
+                "notes.txt",
+                SimpleFileOptions::default()
+                    .compression_method(CompressionMethod::Deflated)
+                    .compression_level(Some(1)),
+            )
+            .unwrap();
             z.write_all(payload.as_bytes()).unwrap();
             z.finish().unwrap();
         }
@@ -749,7 +983,10 @@ mod tests {
         assert_eq!(r.steps, ["ect-zip-9"]);
         let mut z = ZipArchive::new(File::open(&best).unwrap()).unwrap();
         let mut got = String::new();
-        z.by_name("notes.txt").unwrap().read_to_string(&mut got).unwrap();
+        z.by_name("notes.txt")
+            .unwrap()
+            .read_to_string(&mut got)
+            .unwrap();
         assert_eq!(got, payload);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -763,8 +1000,17 @@ mod tests {
         assert_eq!(entries[0].crc, Some(0x01A2_B3C4));
         assert!(entries[0].modified.is_some());
 
-        assert_eq!(parse_7z_listing("").err(), Some("empty archive (or not one 7-Zip lists)"));
-        assert_eq!(parse_7z_listing("Path = secret.jpg\nEncrypted = +\n").err(), Some("encrypted: skipped"));
-        assert_eq!(parse_7z_listing("Path = ../evil.jpg\n").err(), Some("unsafe path inside the archive: skipped"));
+        assert_eq!(
+            parse_7z_listing("").err(),
+            Some("empty archive (or not one 7-Zip lists)")
+        );
+        assert_eq!(
+            parse_7z_listing("Path = secret.jpg\nEncrypted = +\n").err(),
+            Some("encrypted: skipped")
+        );
+        assert_eq!(
+            parse_7z_listing("Path = ../evil.jpg\n").err(),
+            Some("unsafe path inside the archive: skipped")
+        );
     }
 }

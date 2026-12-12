@@ -3,7 +3,9 @@
 //! The engine runs on tokio threads and reports through the [`Ui`] trait; updates are
 //! collected in an inbox and applied on the UI thread in one batch per event-loop turn.
 
-use crate::args::{Conversions, ImageMode, Options, Originals, ALLOWED_GIF_MIN_MB, ALLOWED_VMAF_FLOOR, NO_GIFS};
+use crate::args::{
+    Conversions, ImageMode, Options, Originals, ALLOWED_GIF_MIN_MB, ALLOWED_VMAF_FLOOR, NO_GIFS,
+};
 use crate::engine::{Engine, StateDto, Status, Ui};
 use crate::i18n;
 use crate::system;
@@ -99,7 +101,12 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
     );
 
     // Settings
-    window.set_system_temp(std::env::temp_dir().to_string_lossy().trim_end_matches('\\').into());
+    window.set_system_temp(
+        std::env::temp_dir()
+            .to_string_lossy()
+            .trim_end_matches('\\')
+            .into(),
+    );
     let (store, prefs_problem) = SettingsStore::load(data_dir.join("ui-settings.json"));
     if let Some(problem) = prefs_problem {
         engine.log(problem);
@@ -117,7 +124,10 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
     let metric_model = Rc::new(VecModel::<Metric>::default());
     window.set_log_lines(log_model.clone().into());
     window.set_workers(worker_model.clone().into());
-    let (files_left, files_right) = (Rc::new(VecModel::<FileRow>::default()), Rc::new(VecModel::<FileRow>::default()));
+    let (files_left, files_right) = (
+        Rc::new(VecModel::<FileRow>::default()),
+        Rc::new(VecModel::<FileRow>::default()),
+    );
     window.set_files_left(files_left.clone().into());
     window.set_files_right(files_right.clone().into());
     window.set_metrics(metric_model.clone().into());
@@ -190,10 +200,15 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
                 match crate::toolver::install_newer(engine.data_dir()) {
                     Ok(done) if !done.is_empty() => {
                         engine.reload_tools();
-                        engine.log(format!("Installed the new {} from css-ig.net", done.join(" and ")));
+                        engine.log(format!(
+                            "Installed the new {} from css-ig.net",
+                            done.join(" and ")
+                        ));
                     }
                     Ok(_) => {}
-                    Err(why) => engine.log(format!("Could not install the new tool versions ({why})")),
+                    Err(why) => {
+                        engine.log(format!("Could not install the new tool versions ({why})"))
+                    }
                 }
                 tool_info(&engine, &inbox, false);
             });
@@ -207,8 +222,12 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         let store = store.clone();
         window.on_toggle_part(move |index| {
             let Some(w) = weak.upgrade() else { return };
-            let Ok(index) = usize::try_from(index) else { return };
-            let Some(on) = store.borrow_mut().toggle_max_part(index) else { return };
+            let Ok(index) = usize::try_from(index) else {
+                return;
+            };
+            let Some(on) = store.borrow_mut().toggle_max_part(index) else {
+                return;
+            };
             let parts = w.get_adv_parts();
             if let Some(mut part) = parts.row_data(index) {
                 part.on = on;
@@ -224,7 +243,12 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         window.on_advanced_changed(move || {
             let Some(w) = weak.upgrade() else { return };
             let mut s = store.borrow_mut();
-            s.set_advanced(w.get_gpu_decoding(), w.get_drop_data(), w.get_strip(), w.get_redo_stripped());
+            s.set_advanced(
+                w.get_gpu_decoding(),
+                w.get_drop_data(),
+                w.get_strip(),
+                w.get_redo_stripped(),
+            );
             save_advanced(&w, &engine, &s);
         });
     }
@@ -259,8 +283,13 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         window.on_install_update(move || install_update(&engine, &inbox));
     }
     window.on_open_release_page(|| {
-        if let Some(page) = with_controller(|c| c.presenter.about.found_release().map(|r| r.page.clone())).flatten() {
-            #[expect(clippy::disallowed_methods, reason = "Explorer opens a page for the user, detached; not a tool run")]
+        if let Some(page) =
+            with_controller(|c| c.presenter.about.found_release().map(|r| r.page.clone())).flatten()
+        {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Explorer opens a page for the user, detached; not a tool run"
+            )]
             let _ = system::spawn_detached(std::process::Command::new("explorer").arg(&page));
         }
     });
@@ -274,7 +303,9 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             let handle = w.window().window_handle();
             // Several folders can be picked at once (Ctrl or Shift + click).
             let picked = rfd::FileDialog::new()
-                .set_title(i18n::tr("Choose one or more folders (Ctrl + click for several)"))
+                .set_title(i18n::tr(
+                    "Choose one or more folders (Ctrl + click for several)",
+                ))
                 .set_parent(&handle)
                 .pick_folders()
                 .unwrap_or_default();
@@ -296,7 +327,10 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             let Some(w) = weak.upgrade() else { return };
             let store = store.borrow();
             store.save();
-            match decide_start(w.get_update_running(), engine.loaded_drive_root().as_deref()) {
+            match decide_start(
+                w.get_update_running(),
+                engine.loaded_drive_root().as_deref(),
+            ) {
                 StartDecision::BlockedByUpdate => {}
                 StartDecision::ConfirmDrive(dlg) => show_confirm(&w, &pending, &dlg),
                 StartDecision::StartNow => engine.start(store.to_options()),
@@ -359,7 +393,10 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
     {
         let dir = data_dir.to_path_buf();
         window.on_open_data_folder(move || {
-            #[expect(clippy::disallowed_methods, reason = "Explorer opens a folder for the user, detached; not a tool run")]
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Explorer opens a folder for the user, detached; not a tool run"
+            )]
             let _ = system::spawn_detached(std::process::Command::new("explorer").arg(&dir));
         });
     }
@@ -385,7 +422,10 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         let store = store.clone();
         window.on_language_changed(move || {
             let Some(w) = weak.upgrade() else { return };
-            let lang = i18n::Lang::ALL.get(w.get_language_index().max(0) as usize).copied().unwrap_or(i18n::Lang::En);
+            let lang = i18n::Lang::ALL
+                .get(w.get_language_index().max(0) as usize)
+                .copied()
+                .unwrap_or(i18n::Lang::En);
             i18n::set(lang);
             set_choice_labels(&w);
             let mut s = store.borrow_mut();
@@ -401,7 +441,10 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         let logs_dir = data_dir.join("logs");
         window.on_open_logs(move || {
             let _ = std::fs::create_dir_all(&logs_dir);
-            #[expect(clippy::disallowed_methods, reason = "Explorer opens the logs folder for the user, detached; not a tool run")]
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Explorer opens the logs folder for the user, detached; not a tool run"
+            )]
             let _ = system::spawn_detached(std::process::Command::new("explorer").arg(&logs_dir));
         });
     }
@@ -502,7 +545,9 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             match event {
                 // The software renderer repaints only what changed; after a minimize/restore
                 // or resize Windows has dropped the window's pixels, so everything is redrawn.
-                WindowEvent::Resized(_) | WindowEvent::Occluded(false) | WindowEvent::Focused(true) => {
+                WindowEvent::Resized(_)
+                | WindowEvent::Occluded(false)
+                | WindowEvent::Focused(true) => {
                     if let Some(w) = weak.upgrade() {
                         w.set_repaint_all(!w.get_repaint_all());
                     }
@@ -513,12 +558,16 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
                     hover(false);
                     dropped.borrow_mut().push(path.clone());
                     let (dropped, engine) = (dropped.clone(), engine.clone());
-                    timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(250), move || {
-                        let items = std::mem::take(&mut *dropped.borrow_mut());
-                        if !items.is_empty() {
-                            engine.spawn_add_items(items);
-                        }
-                    });
+                    timer.start(
+                        slint::TimerMode::SingleShot,
+                        std::time::Duration::from_millis(250),
+                        move || {
+                            let items = std::mem::take(&mut *dropped.borrow_mut());
+                            if !items.is_empty() {
+                                engine.spawn_add_items(items);
+                            }
+                        },
+                    );
                 }
                 _ => {}
             }
@@ -650,7 +699,10 @@ fn spawn_update_check(engine: &Arc<Engine>, inbox: &Arc<Inbox>, scratch: PathBuf
         crate::update::remove_leftovers();
         let result = crate::update::check(&scratch);
         if let Ok(Some(release)) = &result {
-            engine.log(format!("mediaopti {} is available (About > Update and restart)", release.version));
+            engine.log(format!(
+                "mediaopti {} is available (About > Update and restart)",
+                release.version
+            ));
         }
         inbox.push_about(AboutEvent::UpdateChecked(result));
     });
@@ -674,7 +726,11 @@ fn install_update(engine: &Arc<Engine>, inbox: &Arc<Inbox>) {
 
 fn icon_font() -> &'static str {
     let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
-    if Path::new(&windir).join("Fonts").join("SegoeIcons.ttf").exists() {
+    if Path::new(&windir)
+        .join("Fonts")
+        .join("SegoeIcons.ttf")
+        .exists()
+    {
         "Segoe Fluent Icons"
     } else {
         "Segoe MDL2 Assets"
@@ -689,20 +745,30 @@ mod tests {
     #[test]
     fn the_log_keeps_its_last_lines() {
         let model = VecModel::<SharedString>::default();
-        append_log(&model, (0..MAX_LOG_LINES - 2).map(|i| i.to_string()).collect());
+        append_log(
+            &model,
+            (0..MAX_LOG_LINES - 2).map(|i| i.to_string()).collect(),
+        );
         assert_eq!(model.row_count(), MAX_LOG_LINES - 2);
         append_log(&model, vec!["a", "b", "c"]);
         assert_eq!(model.row_count(), MAX_LOG_LINES);
         assert_eq!(model.row_data(0).unwrap(), "1");
         assert_eq!(model.row_data(MAX_LOG_LINES - 1).unwrap(), "c");
-        append_log(&model, (0..MAX_LOG_LINES + 7).map(|i| format!("n{i}")).collect());
+        append_log(
+            &model,
+            (0..MAX_LOG_LINES + 7).map(|i| format!("n{i}")).collect(),
+        );
         assert_eq!(model.row_count(), MAX_LOG_LINES);
         assert_eq!(model.row_data(0).unwrap(), "n7");
     }
 
     #[test]
     fn parses_launch_args() {
-        let l = Launch::from_args(["--verbose", "--start", r"D:\Videos"].map(String::from).into_iter());
+        let l = Launch::from_args(
+            ["--verbose", "--start", r"D:\Videos"]
+                .map(String::from)
+                .into_iter(),
+        );
         assert!(l.start);
         assert_eq!(l.folder, Some(PathBuf::from(r"D:\Videos")));
     }

@@ -3,8 +3,8 @@
 use super::ffmpeg::AttemptStatus;
 use super::Engine;
 use crate::args::{self, Options};
-use crate::video_spec::{self, Mode};
 use crate::system;
+use crate::video_spec::{self, Mode};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::Ordering;
@@ -62,10 +62,15 @@ pub(super) enum Step {
 impl VideoResume {
     /// Removes its parked files (dropped, or the batch ended without resuming it).
     pub(super) fn discard(&self) {
-        for p in self.keep.iter().map(|(_, p)| p).chain(self.steps.values().filter_map(|s| match s {
-            Step::Encoded(_, p) => Some(p),
-            _ => None,
-        })) {
+        for p in self
+            .keep
+            .iter()
+            .map(|(_, p)| p)
+            .chain(self.steps.values().filter_map(|s| match s {
+                Step::Encoded(_, p) => Some(p),
+                _ => None,
+            }))
+        {
             let _ = system::remove_file_if_exists(p);
         }
     }
@@ -80,7 +85,10 @@ pub(super) fn park_names(input: &Path, ext: &str) -> (PathBuf, PathBuf) {
     let mut names = (PathBuf::new(), PathBuf::new());
     for _ in 0..1500 {
         let n = 7000 + (NEXT.fetch_add(1, Ordering::Relaxed) % 1500) * 2;
-        names = (video_spec::temp_name_with(input, n, ext), video_spec::temp_name_with(input, n + 1, ext));
+        names = (
+            video_spec::temp_name_with(input, n, ext),
+            video_spec::temp_name_with(input, n + 1, ext),
+        );
         if !names.0.exists() && !names.1.exists() {
             break;
         }
@@ -129,7 +137,11 @@ pub(super) fn pairing_filters(pairing: Pairing) -> (String, String) {
         Pairing::Timestamps => ("setpts=PTS-STARTPTS".into(), "setpts=PTS-STARTPTS".into()),
         Pairing::Index(k) => {
             let side = |drop: i32| {
-                let trim = if drop > 0 { format!("trim=start_frame={drop},") } else { String::new() };
+                let trim = if drop > 0 {
+                    format!("trim=start_frame={drop},")
+                } else {
+                    String::new()
+                };
                 format!("{trim}settb=1/25,setpts=N")
             };
             (side(-k), side(k))
@@ -154,7 +166,9 @@ pub(super) fn alignment_graph(candidates: &[Pairing], stats: &[String]) -> Strin
             Pairing::Timestamps => ("null".to_string(), "null".to_string()),
             p => pairing_filters(*p),
         };
-        graph.push_str(&format!(";[d{i}]{d}[dd{i}];[o{i}]{o}[oo{i}];[dd{i}][oo{i}]psnr=shortest=1:stats_file={file}"));
+        graph.push_str(&format!(
+            ";[d{i}]{d}[dd{i}];[o{i}]{o}[oo{i}];[dd{i}][oo{i}]psnr=shortest=1:stats_file={file}"
+        ));
     }
     graph
 }
@@ -172,8 +186,14 @@ pub(super) fn mean_psnr_y(stats: &str) -> Option<f64> {
 /// The pairing to measure with: the best index shift when it beats the timestamps by
 /// `SHIFT_MARGIN_DB`, else the timestamps (also when they could not be compared).
 pub(super) fn choose_pairing(measured: &[(Pairing, f64)]) -> Pairing {
-    let by_time = measured.iter().find(|(p, _)| *p == Pairing::Timestamps).map(|m| m.1);
-    let best = measured.iter().filter(|(p, _)| *p != Pairing::Timestamps).max_by(|a, b| a.1.total_cmp(&b.1));
+    let by_time = measured
+        .iter()
+        .find(|(p, _)| *p == Pairing::Timestamps)
+        .map(|m| m.1);
+    let best = measured
+        .iter()
+        .filter(|(p, _)| *p != Pairing::Timestamps)
+        .max_by(|a, b| a.1.total_cmp(&b.1));
     match (by_time, best) {
         (Some(t), Some(&(p, v))) if v > t + SHIFT_MARGIN_DB => p,
         _ => Pairing::Timestamps,
@@ -211,7 +231,10 @@ impl Engine {
     /// step is the one predicted to get under the original size. If its quality fails, one
     /// gentler step is tried once.
     #[allow(clippy::too_many_arguments)]
-    #[expect(clippy::disallowed_methods, reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file"
+    )]
     pub(super) async fn quality_retry(
         self: &Arc<Self>,
         worker_id: u32,
@@ -251,9 +274,16 @@ impl Engine {
         let mut stepped_back = false;
         let mut notes: Vec<String> = Vec::new();
         let finish = |engine: &Arc<Self>, best: Option<(u32, f64, f64)>, notes: &[String]| {
-            let (engine, keep, tmp, notes) = (Arc::clone(engine), keep.clone(), tmp.to_path_buf(), notes.join("; "));
+            let (engine, keep, tmp, notes) = (
+                Arc::clone(engine),
+                keep.clone(),
+                tmp.to_path_buf(),
+                notes.join("; "),
+            );
             async move {
-                let Some((boost, vmaf, worst)) = best else { return Retry::Rejected(notes) };
+                let Some((boost, vmaf, worst)) = best else {
+                    return Retry::Rejected(notes);
+                };
                 let k = keep.clone();
                 match engine.blocking(move || std::fs::rename(&k, &tmp)).await {
                     Ok(()) => Retry::Accepted { boost, vmaf, worst },
@@ -277,7 +307,11 @@ impl Engine {
                 Some(Step::Size(s) | Step::Measured(s, _)) => *s,
                 Some(Step::Encoded(s, parked)) => {
                     let (from, to) = (parked.clone(), tmp.to_path_buf());
-                    if self.blocking(move || std::fs::rename(from, to)).await.is_err() {
+                    if self
+                        .blocking(move || std::fs::rename(from, to))
+                        .await
+                        .is_err()
+                    {
                         notes.push(format!("the +{boost} output kept during the pause is gone"));
                         return finish(self, best, &notes).await;
                     }
@@ -286,8 +320,13 @@ impl Engine {
                 }
                 None => {
                     self.reset_worker(worker_id, display, &format!("quality retry +{boost}"));
-                    let step_plan = video_spec::EncodePlan { cq_boost: boost, ..base_plan.clone() };
-                    let attempt = self.encode(worker_id, input, tmp, display, step_plan, cancel).await;
+                    let step_plan = video_spec::EncodePlan {
+                        cq_boost: boost,
+                        ..base_plan.clone()
+                    };
+                    let attempt = self
+                        .encode(worker_id, input, tmp, display, step_plan, cancel)
+                        .await;
                     match attempt.status {
                         AttemptStatus::Stopped => {
                             self.park(&keep, &park_keep, best.map(|b| b.0), memo).await;
@@ -302,12 +341,16 @@ impl Engine {
                         }
                     }
                     let t = tmp.to_path_buf();
-                    self.blocking(move || std::fs::metadata(t).map_or(f64::MAX, |m| m.len() as f64)).await
+                    self.blocking(move || std::fs::metadata(t).map_or(f64::MAX, |m| m.len() as f64))
+                        .await
                 }
             };
             if size >= in_size * 0.99 {
                 memo.steps.insert(boost, Step::Size(size));
-                notes.push(format!("+{boost}: still {:.0}% of the original", size / in_size * 100.0));
+                notes.push(format!(
+                    "+{boost}: still {:.0}% of the original",
+                    size / in_size * 100.0
+                ));
                 self.log_remove(tmp);
                 if best.is_none() && !stepped_back && k + 1 < STEPS.len() && !tried[k + 1] {
                     k += 1;
@@ -318,11 +361,19 @@ impl Engine {
             let mut measured = if let Some(Step::Measured(_, m)) = &done {
                 m.clone()
             } else {
-                self.reset_worker(worker_id, display, &format!("measuring quality at +{boost}"));
+                self.reset_worker(
+                    worker_id,
+                    display,
+                    &format!("measuring quality at +{boost}"),
+                );
                 self.send_state(false);
-                match self.measure_vmaf(input, tmp, duration_sec, None, cancel).await {
+                match self
+                    .measure_vmaf(input, tmp, duration_sec, None, cancel)
+                    .await
+                {
                     Err(Stopped) => {
-                        self.park_measuring(tmp, &park_encoded, boost, size, memo).await;
+                        self.park_measuring(tmp, &park_encoded, boost, size, memo)
+                            .await;
                         self.park(&keep, &park_keep, best.map(|b| b.0), memo).await;
                         return Retry::Stopped;
                     }
@@ -346,28 +397,41 @@ impl Engine {
                         }
                     }
                 }
-                measured = match self.measure_vmaf(input, tmp, duration_sec, Some(2), cancel).await {
+                measured = match self
+                    .measure_vmaf(input, tmp, duration_sec, Some(2), cancel)
+                    .await
+                {
                     Err(Stopped) => {
-                        self.park_measuring(tmp, &park_encoded, boost, size, memo).await;
+                        self.park_measuring(tmp, &park_encoded, boost, size, memo)
+                            .await;
                         self.park(&keep, &park_keep, best.map(|b| b.0), memo).await;
                         return Retry::Stopped;
                     }
                     Ok(m) => m,
                 };
             }
-            memo.steps.insert(boost, Step::Measured(size, measured.clone()));
+            memo.steps
+                .insert(boost, Step::Measured(size, measured.clone()));
             match measured {
                 Ok((vmaf, worst)) if vmaf >= floor && worst >= floor - 5.0 => {
                     // Replayed: the output is the parked best (if this step was it) or gone
                     // (a later step beat it before the pause, and will again).
                     let source = match (&done, &parked_keep) {
-                        (Some(Step::Measured(..)), Some((b, parked))) if *b == boost => Some(parked.clone()),
+                        (Some(Step::Measured(..)), Some((b, parked))) if *b == boost => {
+                            Some(parked.clone())
+                        }
                         (Some(Step::Measured(..)), _) => None,
                         _ => Some(tmp.to_path_buf()),
                     };
                     let kp = keep.clone();
                     let kept = match source {
-                        Some(t) => self.blocking(move || system::remove_file_if_exists(&kp).and_then(|()| std::fs::rename(&t, &kp))).await,
+                        Some(t) => {
+                            self.blocking(move || {
+                                system::remove_file_if_exists(&kp)
+                                    .and_then(|()| std::fs::rename(&t, &kp))
+                            })
+                            .await
+                        }
                         None => Ok(()),
                     };
                     if let Err(err) = kept {
@@ -387,7 +451,9 @@ impl Engine {
                     return finish(self, best, &notes).await;
                 }
                 Ok((vmaf, worst)) => {
-                    notes.push(format!("+{boost}: VMAF {vmaf:.1} (worst 5%: {worst:.1}) is below {floor:.0}"));
+                    notes.push(format!(
+                        "+{boost}: VMAF {vmaf:.1} (worst 5%: {worst:.1}) is below {floor:.0}"
+                    ));
                     self.log_remove(tmp);
                     if best.is_none() && k > 0 && !tried[k - 1] && !stepped_back {
                         stepped_back = true;
@@ -406,21 +472,49 @@ impl Engine {
     }
 
     /// Pause ended a measurement: the step's output is parked, to be measured on Resume.
-    #[expect(clippy::disallowed_methods, reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file")]
-    async fn park_measuring(&self, tmp: &Path, parked: &Path, boost: u32, size: f64, memo: &mut VideoResume) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file"
+    )]
+    async fn park_measuring(
+        &self,
+        tmp: &Path,
+        parked: &Path,
+        boost: u32,
+        size: f64,
+        memo: &mut VideoResume,
+    ) {
         let (from, to) = (tmp.to_path_buf(), parked.to_path_buf());
-        if self.blocking(move || std::fs::rename(from, to)).await.is_ok() {
-            memo.steps.insert(boost, Step::Encoded(size, parked.to_path_buf()));
+        if self
+            .blocking(move || std::fs::rename(from, to))
+            .await
+            .is_ok()
+        {
+            memo.steps
+                .insert(boost, Step::Encoded(size, parked.to_path_buf()));
         }
     }
 
     /// Pause ended the retry: the best output so far is parked for Resume.
-    #[expect(clippy::disallowed_methods, reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file")]
-    async fn park(&self, keep: &Path, park_keep: &Path, best_boost: Option<u32>, memo: &mut VideoResume) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file"
+    )]
+    async fn park(
+        &self,
+        keep: &Path,
+        park_keep: &Path,
+        best_boost: Option<u32>,
+        memo: &mut VideoResume,
+    ) {
         match best_boost {
             Some(b) => {
                 let (from, to) = (keep.to_path_buf(), park_keep.to_path_buf());
-                if self.blocking(move || std::fs::rename(from, to)).await.is_ok() {
+                if self
+                    .blocking(move || std::fs::rename(from, to))
+                    .await
+                    .is_ok()
+                {
                     memo.keep = Some((b, park_keep.to_path_buf()));
                 }
             }
@@ -443,11 +537,16 @@ impl Engine {
         cancel: &CancellationToken,
     ) -> Result<Result<(f64, f64), String>, Stopped> {
         let windows: Vec<(f64, f64)> = if duration_sec > 30.0 {
-            [0.2, 0.5, 0.8].iter().map(|f| ((duration_sec * f - 4.0).max(0.0), 8.0)).collect()
+            [0.2, 0.5, 0.8]
+                .iter()
+                .map(|f| ((duration_sec * f - 4.0).max(0.0), 8.0))
+                .collect()
         } else {
             vec![(0.0, 0.0)] // whole video
         };
-        let threads = threads.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).max(1)));
+        let threads = threads.unwrap_or_else(|| {
+            std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).max(1))
+        });
         let log_dir = std::env::temp_dir();
         // Unique per measurement; only [A-Za-z0-9-.] so it is safe inside the filter graph.
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -463,11 +562,22 @@ impl Engine {
                 let mut a: Vec<String> = vec!["-hide_banner".into(), "-v".into(), "error".into()];
                 for file in [encoded, original] {
                     if length > 0.0 {
-                        a.extend(["-ss".into(), format!("{start:.2}"), "-t".into(), format!("{length:.2}")]);
+                        a.extend([
+                            "-ss".into(),
+                            format!("{start:.2}"),
+                            "-t".into(),
+                            format!("{length:.2}"),
+                        ]);
                     }
                     a.extend(["-i".into(), file.to_string_lossy().into_owned()]);
                 }
-                a.extend(["-lavfi".into(), graph, "-f".into(), "null".into(), "-".into()]);
+                a.extend([
+                    "-lavfi".into(),
+                    graph,
+                    "-f".into(),
+                    "null".into(),
+                    "-".into(),
+                ]);
                 a
             };
             let pairing = self.align_window(&inputs, &log_dir, &base, cancel).await?;
@@ -482,12 +592,17 @@ impl Engine {
             );
             let log_path = log_dir.join(&log_name);
             let ran = self.run_measurement(&inputs(graph), &log_dir, cancel).await;
-            let parsed = std::fs::read_to_string(&log_path).ok().and_then(|t| vmaf_frame_scores(&t));
+            let parsed = std::fs::read_to_string(&log_path)
+                .ok()
+                .and_then(|t| vmaf_frame_scores(&t));
             let _ = system::remove_file_if_exists(&log_path);
             match (ran?, parsed) {
                 (Ok((true, _)), Some(frames)) if !frames.is_empty() => scores.extend(frames),
                 (Ok((_, stderr)), _) => {
-                    let line = stderr.lines().find(|l| !l.trim().is_empty()).unwrap_or("no frames scored");
+                    let line = stderr
+                        .lines()
+                        .find(|l| !l.trim().is_empty())
+                        .unwrap_or("no frames scored");
                     return Ok(Err(line.trim().to_string()));
                 }
                 (Err(err), _) => return Ok(Err(err)),
@@ -508,12 +623,23 @@ impl Engine {
         cancel: &CancellationToken,
     ) -> Result<Pairing, Stopped> {
         let candidates: Vec<Pairing> = pairings().collect();
-        let stats: Vec<String> = (0..candidates.len()).map(|i| format!("{base}-p{i}.log")).collect();
-        let ran = self.run_measurement(&inputs(alignment_graph(&candidates, &stats)), log_dir, cancel).await;
+        let stats: Vec<String> = (0..candidates.len())
+            .map(|i| format!("{base}-p{i}.log"))
+            .collect();
+        let ran = self
+            .run_measurement(
+                &inputs(alignment_graph(&candidates, &stats)),
+                log_dir,
+                cancel,
+            )
+            .await;
         let mut measured = Vec::new();
         for (pairing, name) in candidates.iter().zip(&stats) {
             let path = log_dir.join(name);
-            if let Some(v) = std::fs::read_to_string(&path).ok().and_then(|t| mean_psnr_y(&t)) {
+            if let Some(v) = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| mean_psnr_y(&t))
+            {
                 measured.push((*pairing, v));
             }
             let _ = system::remove_file_if_exists(&path);
@@ -526,8 +652,16 @@ impl Engine {
 
     /// Runs one measuring ffmpeg (`args`, in `dir`) to its end: `Ok(Ok((success, stderr)))`,
     /// `Ok(Err(..))` if it could not start, `Err` on Stop or Pause.
-    #[expect(clippy::disallowed_methods, reason = "the VMAF runner: decode only (no NVENC), killed and waited for on Pause/Stop")]
-    async fn run_measurement(&self, args: &[String], dir: &Path, cancel: &CancellationToken) -> Result<Result<(bool, String), String>, Stopped> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the VMAF runner: decode only (no NVENC), killed and waited for on Pause/Stop"
+    )]
+    async fn run_measurement(
+        &self,
+        args: &[String],
+        dir: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Result<(bool, String), String>, Stopped> {
         if !self.wait_for_vmaf_memory(cancel).await {
             return Err(Stopped);
         }
@@ -619,7 +753,10 @@ mod tests {
     fn parked_names_never_collide() {
         let dir = std::env::temp_dir().join(format!("mo-park-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (a, b) = (park_names(&dir.join("clip.avi"), "mp4"), park_names(&dir.join("clip.mkv"), "mp4"));
+        let (a, b) = (
+            park_names(&dir.join("clip.avi"), "mp4"),
+            park_names(&dir.join("clip.mkv"), "mp4"),
+        );
         let all = [&a.0, &a.1, &b.0, &b.1];
         for (i, x) in all.iter().enumerate() {
             assert!(crate::engine::replace::is_orphan_temp(x), "{}", x.display());
@@ -636,18 +773,63 @@ mod tests {
     fn frame_pairing_is_chosen_by_psnr() {
         use Pairing::{Index, Timestamps};
         // A shift is used only when it pairs clearly better than the timestamps.
-        assert_eq!(choose_pairing(&[(Timestamps, 33.1), (Index(0), 33.1), (Index(1), 39.1), (Index(-1), 30.9)]), Index(1));
-        assert_eq!(choose_pairing(&[(Timestamps, 40.0), (Index(-1), 40.4)]), Index(-1));
-        assert_eq!(choose_pairing(&[(Timestamps, 40.0), (Index(0), 40.05)]), Timestamps);
-        assert_eq!(choose_pairing(&[(Timestamps, 100.0), (Index(0), 100.0), (Index(3), 100.0)]), Timestamps, "a still picture ties");
-        assert_eq!(choose_pairing(&[(Index(2), 45.0)]), Timestamps, "timestamps not compared: as before");
+        assert_eq!(
+            choose_pairing(&[
+                (Timestamps, 33.1),
+                (Index(0), 33.1),
+                (Index(1), 39.1),
+                (Index(-1), 30.9)
+            ]),
+            Index(1)
+        );
+        assert_eq!(
+            choose_pairing(&[(Timestamps, 40.0), (Index(-1), 40.4)]),
+            Index(-1)
+        );
+        assert_eq!(
+            choose_pairing(&[(Timestamps, 40.0), (Index(0), 40.05)]),
+            Timestamps
+        );
+        assert_eq!(
+            choose_pairing(&[(Timestamps, 100.0), (Index(0), 100.0), (Index(3), 100.0)]),
+            Timestamps,
+            "a still picture ties"
+        );
+        assert_eq!(
+            choose_pairing(&[(Index(2), 45.0)]),
+            Timestamps,
+            "timestamps not compared: as before"
+        );
         assert_eq!(choose_pairing(&[]), Timestamps);
-        assert_eq!(pairing_filters(Timestamps), ("setpts=PTS-STARTPTS".to_string(), "setpts=PTS-STARTPTS".to_string()));
-        assert_eq!(pairing_filters(Index(2)), ("settb=1/25,setpts=N".to_string(), "trim=start_frame=2,settb=1/25,setpts=N".to_string()));
-        assert_eq!(pairing_filters(Index(-3)).0, "trim=start_frame=3,settb=1/25,setpts=N");
-        assert_eq!(pairings().count(), 2 + 2 * MAX_SHIFT as usize, "timestamps and -8..=8");
+        assert_eq!(
+            pairing_filters(Timestamps),
+            (
+                "setpts=PTS-STARTPTS".to_string(),
+                "setpts=PTS-STARTPTS".to_string()
+            )
+        );
+        assert_eq!(
+            pairing_filters(Index(2)),
+            (
+                "settb=1/25,setpts=N".to_string(),
+                "trim=start_frame=2,settb=1/25,setpts=N".to_string()
+            )
+        );
+        assert_eq!(
+            pairing_filters(Index(-3)).0,
+            "trim=start_frame=3,settb=1/25,setpts=N"
+        );
+        assert_eq!(
+            pairings().count(),
+            2 + 2 * MAX_SHIFT as usize,
+            "timestamps and -8..=8"
+        );
         let graph = alignment_graph(&[Timestamps, Index(1)], &["a.log".into(), "b.log".into()]);
-        assert!(graph.contains("split=2[d0][d1]") && graph.contains("[dd1][oo1]psnr=shortest=1:stats_file=b.log"), "{graph}");
+        assert!(
+            graph.contains("split=2[d0][d1]")
+                && graph.contains("[dd1][oo1]psnr=shortest=1:stats_file=b.log"),
+            "{graph}"
+        );
     }
 
     #[test]
@@ -666,8 +848,10 @@ mod tests {
         assert_eq!(vmaf_frame_scores(r#"{"frames":[{"metrics":{}}]}"#), None);
         let (mean, worst) = summarize_vmaf((1..=100).map(f64::from).collect()).unwrap();
         assert!((mean - 50.5).abs() < 1e-9);
-        assert!((worst - 5.0).abs() < 1e-9, "5th percentile of 1..=100 is 5, got {worst}");
+        assert!(
+            (worst - 5.0).abs() < 1e-9,
+            "5th percentile of 1..=100 is 5, got {worst}"
+        );
         assert_eq!(summarize_vmaf(vec![]), None);
     }
 }
-

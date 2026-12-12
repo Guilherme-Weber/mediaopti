@@ -24,7 +24,10 @@ impl Inbox {
     }
 
     pub(super) fn push_about(&self, event: AboutEvent) {
-        self.about_events.lock().unwrap_or_else(PoisonError::into_inner).push(event);
+        self.about_events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(event);
         self.schedule();
     }
 }
@@ -38,12 +41,20 @@ impl Ui for SlintUi {
     fn log(&self, message: String) {
         self.file_log.write_line(&message);
         let line = format!("[{}] {message}", system::local_time_hms());
-        self.inbox.logs.lock().unwrap_or_else(PoisonError::into_inner).push(line);
+        self.inbox
+            .logs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(line);
         self.inbox.schedule();
     }
 
     fn state(&self, state: &StateDto) {
-        *self.inbox.state.lock().unwrap_or_else(PoisonError::into_inner) = Some(state.clone());
+        *self
+            .inbox
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(state.clone());
         self.inbox.schedule();
     }
 }
@@ -88,9 +99,26 @@ pub(super) struct Controller {
 impl Controller {
     pub(super) fn drain(&mut self) {
         self.inbox.scheduled.store(false, Ordering::Release);
-        let state = self.inbox.state.lock().unwrap_or_else(PoisonError::into_inner).take();
-        let logs = std::mem::take(&mut *self.inbox.logs.lock().unwrap_or_else(PoisonError::into_inner));
-        let about_events = std::mem::take(&mut *self.inbox.about_events.lock().unwrap_or_else(PoisonError::into_inner));
+        let state = self
+            .inbox
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let logs = std::mem::take(
+            &mut *self
+                .inbox
+                .logs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        let about_events = std::mem::take(
+            &mut *self
+                .inbox
+                .about_events
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
 
         if !logs.is_empty() {
             let added = self.presenter.logs.push_batch(&logs);
@@ -126,7 +154,13 @@ impl Controller {
 
     /// After a language switch: the log, queue, main window, and About texts shown again.
     pub(super) fn relanguage(&mut self) {
-        let lines: Vec<LogLine> = self.presenter.logs.all_localized().into_iter().map(LogLine::from).collect();
+        let lines: Vec<LogLine> = self
+            .presenter
+            .logs
+            .all_localized()
+            .into_iter()
+            .map(LogLine::from)
+            .collect();
         self.log_model.set_vec(lines);
         self.queue_shown = None;
         self.render();
@@ -174,7 +208,9 @@ impl Controller {
             return None;
         }
         let release = self.presenter.about.found_release()?.clone();
-        self.presenter.about.apply(AboutEvent::UpdateInstallStarted(release.version.clone()));
+        self.presenter
+            .about
+            .apply(AboutEvent::UpdateInstallStarted(release.version.clone()));
         self.render_about();
         Some(release)
     }
@@ -195,7 +231,10 @@ impl Controller {
             .collect();
         sync_model(&self.count_model, counts);
         let s = &self.presenter.state;
-        let running = matches!(s.status, Status::Running | Status::Paused | Status::Stopping);
+        let running = matches!(
+            s.status,
+            Status::Running | Status::Paused | Status::Stopping
+        );
         let key = (s.queue_revision, running);
         if running || self.queue_shown == Some(key) {
             return;
@@ -220,7 +259,9 @@ impl Controller {
             return;
         };
         self.render_queue(&w);
-        let vm = self.presenter.render(std::time::Instant::now(), crate::engine::cpu_slot_count());
+        let vm = self
+            .presenter
+            .render(std::time::Instant::now(), crate::engine::cpu_slot_count());
 
         w.set_status(vm.status_key.into());
         w.set_status_label(vm.status_label.into());
@@ -311,7 +352,9 @@ pub(super) fn append_log<T: Clone + 'static>(model: &VecModel<T>, logs: Vec<impl
     }
     let keep = MAX_LOG_LINES.saturating_sub(logs.len());
     let old = model.row_count();
-    let mut lines: Vec<T> = (old.saturating_sub(keep)..old).filter_map(|i| model.row_data(i)).collect();
+    let mut lines: Vec<T> = (old.saturating_sub(keep)..old)
+        .filter_map(|i| model.row_data(i))
+        .collect();
     lines.extend(logs.into_iter().map(Into::into));
     let from = lines.len().saturating_sub(MAX_LOG_LINES);
     model.set_vec(lines.split_off(from));

@@ -13,9 +13,17 @@ use tokio_util::sync::CancellationToken;
 /// The deepest folder holding all `paths` (a file counts as its folder). Paths on different
 /// drives have none: the first one's folder is used.
 pub(super) fn common_root(paths: &[PathBuf]) -> PathBuf {
-    let folder = |p: &PathBuf| if p.is_dir() { p.clone() } else { p.parent().map_or_else(|| p.clone(), Path::to_path_buf) };
+    let folder = |p: &PathBuf| {
+        if p.is_dir() {
+            p.clone()
+        } else {
+            p.parent().map_or_else(|| p.clone(), Path::to_path_buf)
+        }
+    };
     let mut iter = paths.iter().map(folder);
-    let Some(mut root) = iter.next() else { return PathBuf::new() };
+    let Some(mut root) = iter.next() else {
+        return PathBuf::new();
+    };
     for p in iter {
         while !p.starts_with(&root) {
             match root.parent() {
@@ -31,14 +39,18 @@ pub(super) fn common_root(paths: &[PathBuf]) -> PathBuf {
 /// For a drive root (no parent), a `mediaopti originals` folder inside it.
 pub(super) fn default_backup_root(scanned: &Path) -> PathBuf {
     match (scanned.parent(), scanned.file_name()) {
-        (Some(parent), Some(name)) => parent.join(format!("{} (originals)", name.to_string_lossy())),
+        (Some(parent), Some(name)) => {
+            parent.join(format!("{} (originals)", name.to_string_lossy()))
+        }
         _ => scanned.join("mediaopti originals"),
     }
 }
 
 /// Size and modification time, to detect a file that changed during processing.
 pub(super) fn file_state(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
-    std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()))
+    std::fs::metadata(path)
+        .ok()
+        .map(|m| (m.len(), m.modified().ok()))
 }
 
 pub(super) struct ScanResult {
@@ -65,9 +77,29 @@ pub(super) struct ScanResult {
 /// Runs through `tools::run` with a time limit: a file that makes ffmpeg hang can't hold up
 /// the scan.
 pub(super) fn media_readable(ffmpeg: &Path, path: &Path) -> Option<bool> {
-    let args = crate::os_args!["-hide_banner", "-v", "error", "-i", path, "-map", "0", "-c", "copy", "-f", "null", "-"];
+    let args = crate::os_args![
+        "-hide_banner",
+        "-v",
+        "error",
+        "-i",
+        path,
+        "-map",
+        "0",
+        "-c",
+        "copy",
+        "-f",
+        "null",
+        "-"
+    ];
     let gate = crate::tools::Gate::new(CancellationToken::new(), None);
-    match crate::tools::run(ffmpeg, args, None, crate::tools::Capture::None, Duration::from_secs(600), &gate) {
+    match crate::tools::run(
+        ffmpeg,
+        args,
+        None,
+        crate::tools::Capture::None,
+        Duration::from_secs(600),
+        &gate,
+    ) {
         Ok(r) => Some(r.success && r.stderr.is_empty()),
         Err(_) => None,
     }
@@ -78,21 +110,36 @@ pub(super) fn media_readable(ffmpeg: &Path, path: &Path) -> Option<bool> {
 pub(super) const BACKUP_FOLDERS: &str = "backup-folders.txt";
 
 pub(super) fn known_backup_folders(data_dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_to_string(data_dir.join(BACKUP_FOLDERS))
-        .map_or_default(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(PathBuf::from).collect())
+    std::fs::read_to_string(data_dir.join(BACKUP_FOLDERS)).map_or_default(|t| {
+        t.lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(PathBuf::from)
+            .collect()
+    })
 }
 
 /// Adds `folder` to the backup folders used so far (once).
 pub(super) fn note_backup_folder(data_dir: &Path, folder: &Path) {
-    if known_backup_folders(data_dir).iter().any(|k| same_path(k, folder)) {
+    if known_backup_folders(data_dir)
+        .iter()
+        .any(|k| same_path(k, folder))
+    {
         return;
     }
-    let _ = crate::history::append_lines(&data_dir.join(BACKUP_FOLDERS), &format!("{}\n", folder.display()), false);
+    let _ = crate::history::append_lines(
+        &data_dir.join(BACKUP_FOLDERS),
+        &format!("{}\n", folder.display()),
+        false,
+    );
 }
 
 /// A path as Windows compares it: case-insensitive, either slash, no trailing one.
 fn path_key(p: &Path) -> String {
-    p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
+    p.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 /// The same path as Windows sees it.
@@ -115,12 +162,16 @@ fn is_system_folder(e: &walkdir::DirEntry) -> bool {
     const HIDDEN_AND_SYSTEM: u32 = 0x2 | 0x4;
     // walkdir 3's own metadata has no attributes: the folder's, without following a link.
     e.file_type().is_dir()
-        && std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.file_attributes() & HIDDEN_AND_SYSTEM == HIDDEN_AND_SYSTEM)
+        && std::fs::symlink_metadata(e.path())
+            .is_ok_and(|m| m.file_attributes() & HIDDEN_AND_SYSTEM == HIDDEN_AND_SYSTEM)
 }
 
 /// Checks which GIFs and WebPs in `files` are static/non-animated (in parallel across up to 8 threads).
 pub(super) fn find_static_gifs(files: &[PathBuf], cancel: Option<&AtomicBool>) -> HashSet<PathBuf> {
-    let pics: Vec<&PathBuf> = files.iter().filter(|p| args::is_animated_picture(p)).collect();
+    let pics: Vec<&PathBuf> = files
+        .iter()
+        .filter(|p| args::is_animated_picture(p))
+        .collect();
     if pics.is_empty() {
         return HashSet::new();
     }
@@ -161,14 +212,26 @@ pub(super) struct ScanConfig<'a> {
 }
 
 pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
-    let ScanConfig { roots, exclude, temp, found, cancel, ffmpeg, journal, settle_temps, check_gifs } = *cfg;
+    let ScanConfig {
+        roots,
+        exclude,
+        temp,
+        found,
+        cancel,
+        ffmpeg,
+        journal,
+        settle_temps,
+        check_gifs,
+    } = *cfg;
     let mut messages = Vec::new();
     let mut cleaned_orphans = 0;
     // Work folders of runs that were killed or crashed.
     let mut stale = vec![std::env::temp_dir()];
     stale.extend(temp.map(Path::to_path_buf));
     for root in roots {
-        stale.extend(crate::budget::volume_root(root).map(|r| r.join(crate::budget::DRIVE_WORK_DIR)));
+        stale.extend(
+            crate::budget::volume_root(root).map(|r| r.join(crate::budget::DRIVE_WORK_DIR)),
+        );
     }
     stale.sort();
     stale.dedup();
@@ -191,7 +254,8 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
             .filter_entry(|e| {
                 e.depth() == 0
                     || (!e.file_name().to_string_lossy().starts_with('.')
-                        && !(e.file_type().is_dir() && (excluded.contains(&path_key(e.path())) || is_system_folder(e))))
+                        && !(e.file_type().is_dir()
+                            && (excluded.contains(&path_key(e.path())) || is_system_folder(e))))
             })
     });
     let mut seen = HashSet::new();
@@ -253,7 +317,12 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
     // Still or animated: read GIF/WebP headers only when Videos is enabled (when Videos is off,
     // GIFs go to images and WebPs are skipped — avoiding opening 65k+ files on an HDD).
     if check_gifs {
-        let anim_paths: Vec<PathBuf> = with_sizes.iter().map(|(p, _)| p).filter(|p| args::is_animated_picture(p)).cloned().collect();
+        let anim_paths: Vec<PathBuf> = with_sizes
+            .iter()
+            .map(|(p, _)| p)
+            .filter(|p| args::is_animated_picture(p))
+            .cloned()
+            .collect();
         static_gifs = find_static_gifs(&anim_paths, Some(cancel));
     }
     if cancel.load(Ordering::Relaxed) {
@@ -302,14 +371,16 @@ impl Engine {
     /// folder becomes their common folder).
     pub fn spawn_load_items(self: &Arc<Self>, items: Vec<PathBuf>) {
         let engine = Arc::clone(self);
-        self.rt.spawn(async move { engine.load_items(items, false).await });
+        self.rt
+            .spawn(async move { engine.load_items(items, false).await });
     }
 
     /// Files and folders dropped on the window: added to the running batch's queues, or to
     /// what is loaded (the start folder becomes their common folder).
     pub fn spawn_add_items(self: &Arc<Self>, items: Vec<PathBuf>) {
         let engine = Arc::clone(self);
-        self.rt.spawn(async move { engine.load_items(items, true).await });
+        self.rt
+            .spawn(async move { engine.load_items(items, true).await });
     }
 
     /// Scans `items` (folders and files). `add`: keep what is loaded (or queued, during a
@@ -322,7 +393,11 @@ impl Engine {
         }
         let (working, old_dir, old_drive_root) = {
             let inner = self.lock();
-            (inner.working, inner.queue.dir().map(Path::to_path_buf), inner.queue.drive_root().map(Path::to_path_buf))
+            (
+                inner.working,
+                inner.queue.dir().map(Path::to_path_buf),
+                inner.queue.drive_root().map(Path::to_path_buf),
+            )
         };
         if working && !add {
             self.log("Stop processing before choosing another folder");
@@ -338,8 +413,15 @@ impl Engine {
         if add {
             all.extend(old_dir.clone());
         }
-        let root = if working { old_dir.clone().unwrap_or_else(|| common_root(&items)) } else { common_root(&all) };
-        let drive_root = items.iter().find(|p| p.is_dir() && is_drive_root(p)).cloned();
+        let root = if working {
+            old_dir.clone().unwrap_or_else(|| common_root(&items))
+        } else {
+            common_root(&all)
+        };
+        let drive_root = items
+            .iter()
+            .find(|p| p.is_dir() && is_drive_root(p))
+            .cloned();
         if !working {
             let mut inner = self.lock();
             inner.queue.begin_scan(root.clone(), drive_root, add);
@@ -360,7 +442,11 @@ impl Engine {
             let inner = self.lock();
             let mut exclude = known_backup_folders(&self.data_dir);
             exclude.extend(inner.backup_root());
-            (exclude, inner.options.temp_dir.clone(), inner.options.videos)
+            (
+                exclude,
+                inner.options.temp_dir.clone(),
+                inner.options.videos,
+            )
         };
         let found = Arc::clone(&self.scan_found);
         found.store(0, Ordering::Relaxed);
@@ -407,8 +493,14 @@ impl Engine {
         if result.cancelled {
             if !working {
                 let mut inner = self.lock();
-                let Inner { queue, options, history, .. } = &mut *inner;
-                inner.status = if queue.cancel_scan(old_dir, old_drive_root, add, options, history) {
+                let Inner {
+                    queue,
+                    options,
+                    history,
+                    ..
+                } = &mut *inner;
+                inner.status = if queue.cancel_scan(old_dir, old_drive_root, add, options, history)
+                {
                     Status::Ready
                 } else {
                     Status::Idle
@@ -419,9 +511,13 @@ impl Engine {
             return;
         }
         self.report_scan_notes(&result);
-        let recognised = self.recognise_by_content(&result.files, &result.sizes).await;
+        let recognised = self
+            .recognise_by_content(&result.files, &result.sizes)
+            .await;
         if recognised > 0 {
-            self.log(format!("{recognised} moved, renamed or copied files recognised as already processed"));
+            self.log(format!(
+                "{recognised} moved, renamed or copied files recognised as already processed"
+            ));
         }
 
         if working {
@@ -436,7 +532,10 @@ impl Engine {
             self.log(msg.clone());
         }
         if result.empty > 0 {
-            self.log(format!("{} empty (0-byte) file(s) left out: nothing to optimize", result.empty));
+            self.log(format!(
+                "{} empty (0-byte) file(s) left out: nothing to optimize",
+                result.empty
+            ));
         }
         if result.unreadable > 0 {
             self.log(format!(
@@ -445,7 +544,10 @@ impl Engine {
             ));
         }
         if result.cleaned_orphans > 0 {
-            self.log(format!("Removed {} leftover temporary (.mediaopti) file(s)", result.cleaned_orphans));
+            self.log(format!(
+                "Removed {} leftover temporary (.mediaopti) file(s)",
+                result.cleaned_orphans
+            ));
         }
     }
 
@@ -453,8 +555,19 @@ impl Engine {
         let (videos, cpu) = {
             let mut inner = self.lock();
             let (videos, stages) = {
-                let Inner { queue, options, history, .. } = &mut *inner;
-                queue.append_during_run(result.files, result.sizes, &result.static_gifs, options, history)
+                let Inner {
+                    queue,
+                    options,
+                    history,
+                    ..
+                } = &mut *inner;
+                queue.append_during_run(
+                    result.files,
+                    result.sizes,
+                    &result.static_gifs,
+                    options,
+                    history,
+                )
             };
             let cpu: usize = stages.iter().sum();
             for (s, n) in stages.into_iter().enumerate() {
@@ -475,13 +588,32 @@ impl Engine {
         self.send_state(true);
     }
 
-    fn finish_scan_idle(self: &Arc<Self>, result: ScanResult, check_gifs: bool, add: bool, root: &Path) {
+    fn finish_scan_idle(
+        self: &Arc<Self>,
+        result: ScanResult,
+        check_gifs: bool,
+        add: bool,
+        root: &Path,
+    ) {
         let (known, generated, small_gifs, videos, cpu, total) = {
             let mut inner = self.lock();
             inner.reset_run_tracking();
             {
-                let Inner { queue, options, history, .. } = &mut *inner;
-                queue.apply_scan(result.files, result.sizes, result.static_gifs, check_gifs, add, options, history);
+                let Inner {
+                    queue,
+                    options,
+                    history,
+                    ..
+                } = &mut *inner;
+                queue.apply_scan(
+                    result.files,
+                    result.sizes,
+                    result.static_gifs,
+                    check_gifs,
+                    add,
+                    options,
+                    history,
+                );
             }
             inner.run = RunStats::default();
             inner.status = Status::Ready;
@@ -500,13 +632,19 @@ impl Engine {
             root.display()
         ));
         if known > 0 {
-            self.log(format!("{known} files are already in the processed history"));
+            self.log(format!(
+                "{known} files are already in the processed history"
+            ));
         }
         if small_gifs > 0 {
-            self.log(format!("{small_gifs} GIF(s) kept as GIF (still, or under the size limit)"));
+            self.log(format!(
+                "{small_gifs} GIF(s) kept as GIF (still, or under the size limit)"
+            ));
         }
         if generated > 0 {
-            self.log(format!("{generated} generated or temporary files will be ignored"));
+            self.log(format!(
+                "{generated} generated or temporary files will be ignored"
+            ));
         }
         self.send_state(true);
     }
@@ -530,7 +668,11 @@ mod tests {
             assert!(is_drive_root(Path::new(root)), "{root}");
         }
         assert!(is_drive_root(Path::new("")), "no common folder");
-        for folder in [r"C:\Users", r"D:\mediaopti-bench\corpus", r"\\server\share\photos"] {
+        for folder in [
+            r"C:\Users",
+            r"D:\mediaopti-bench\corpus",
+            r"\\server\share\photos",
+        ] {
             assert!(!is_drive_root(Path::new(folder)), "{folder}");
         }
         assert!(!is_drive_root(&std::env::temp_dir()));
