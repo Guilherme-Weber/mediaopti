@@ -1,4 +1,4 @@
-# ADR-002: NVENC encodes are asked to quit, never killed
+# ADR 0002: NVENC encodes are asked to quit, never killed
 
 ## Status
 
@@ -32,4 +32,4 @@ failure, because its output is cut off.
 
 - **Kill immediately.** Rejected: driver resets, as above.
 - **Suspend instead of ending.** Rejected for Pause: a suspended encoder keeps its GPU and
-  system memory; see [ADR-003](ADR-003-pause-ends-processes.md).
+  system memory; see [ADR 0003](0003-pause-ends-processes.md).

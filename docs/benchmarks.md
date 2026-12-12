@@ -267,7 +267,7 @@ separately from its metadata:
   staying greyscale.
 - **Why:** not its post-processors. DeflOpt and defluff on mediaopti's Kodak results recovered
   1.5 KB of the 20.5 KB gap. A stronger final deflate does it: ECT at `-9` (mediaopti runs
-  `-6` since November 2026, for speed, see [ADR-006](decisions/ADR-006-maximum-effort-parts.md))
+  `-6` since November 2026, for speed, see [ADR 0006](adr/0006-maximum-effort-parts.md))
   on mediaopti's Kodak results gave 14,533,392 bytes, below FileOptimizer's 14,556,296, in 29 s
   more for the 24 files. Pixels stayed identical. Not adopted: 0.3% more for about five times
   the time of the lossless pass is not worth it on a library of hundreds of thousands of PNGs

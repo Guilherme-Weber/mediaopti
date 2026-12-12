@@ -440,7 +440,7 @@ pub struct Ran {
 }
 
 /// Stop and Pause for external tools: Stop and Pause both cancel running tools via `cancel`
-/// (ADR-003), while `paused` parks worker loops and `BigLossyGate` between files.
+/// (ADR 0003), while `paused` parks worker loops and `BigLossyGate` between files.
 #[derive(Clone, Debug, Default)]
 pub struct Gate {
     pub cancel: CancellationToken,

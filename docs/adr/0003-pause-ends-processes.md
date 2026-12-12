@@ -1,4 +1,4 @@
-# ADR-003: Pause ends every process; videos resume from their last step
+# ADR 0003: Pause ends every process; videos resume from their last step
 
 ## Status
 

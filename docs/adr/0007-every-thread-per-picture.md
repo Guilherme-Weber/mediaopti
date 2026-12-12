@@ -1,4 +1,4 @@
-# ADR-007: A picture job uses every thread, bounded by memory
+# ADR 0007: A picture job uses every thread, bounded by memory
 
 ## Status
 

@@ -1,4 +1,4 @@
-# ADR-006: Maximum effort keeps only ECT on PNG
+# ADR 0006: Maximum effort keeps only ECT on PNG
 
 ## Status
 

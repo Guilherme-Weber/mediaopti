@@ -1,4 +1,4 @@
-# ADR-008: Optimizations measured and not adopted
+# ADR 0008: Optimizations measured and not adopted
 
 ## Status
 

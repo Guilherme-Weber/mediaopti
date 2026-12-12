@@ -47,7 +47,7 @@ Otimizadores de imagem, compressores em lote e transcodificadores de vídeo cobr
 
 ### Quando usar outra ferramenta
 
-- **[Pinga](https://css-ig.net/pinga) ou [pingo](https://css-ig.net/pingo):** você só otimiza PNG e JPEG, ou quer converter para WebP. O `mediaopti` usa o pingo internamente e nunca converte imagens para WebP, AVIF ou JPEG XL ([ADR-005](docs/decisions/ADR-005-no-new-picture-formats.md)).
+- **[Pinga](https://css-ig.net/pinga) ou [pingo](https://css-ig.net/pingo):** você só otimiza PNG e JPEG, ou quer converter para WebP. O `mediaopti` usa o pingo internamente e nunca converte imagens para WebP, AVIF ou JPEG XL ([ADR 0005](docs/adr/0005-no-new-picture-formats.md)).
 - **[FileOptimizer](https://nikkhokkho.sourceforge.io/?page=FileOptimizer):** você precisa compactar formatos que o `mediaopti` ignora de propósito, como executáveis (EXE, DLL) ou arquivos 7Z e GZ.
 - **[HandBrake](https://handbrake.fr):** você quer ajustar cada encode de vídeo manualmente, ou precisa rodar em macOS ou Linux.
 - **[Tdarr](https://github.com/HaveAGitGat/Tdarr):** você transcodifica em várias máquinas ou em Docker com fluxos próprios de plugins.
@@ -121,7 +121,7 @@ A documentação técnica detalhada está em inglês em `docs/`:
 | [docs/how-it-works.md](docs/how-it-works.md) | Pipeline em estágios, admissão `ResourceBudget`, regras de verificação, recuperação de queda e histórico |
 | [docs/formats.md](docs/formats.md) | Métodos, checagens, conversões e formatos deixados intactos |
 | [docs/user-guide.md](docs/user-guide.md) | Controles da fila, CLI, cada configuração, opções avançadas e arquivos em `%APPDATA%\mediaopti` |
-| [docs/decisions/](docs/decisions/) | Oito registros de decisão arquitetural (ADRs) com medições e ideias descartadas |
+| [docs/adr/](docs/adr/) | Oito registros de decisão arquitetural (ADRs) com medições e ideias descartadas |
 | [docs/known-failures.md](docs/known-failures.md) | Causas de falhas reais, linhas de log e correções |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Compilação, suítes de teste, invariantes de segurança e processo de release |
 | [SECURITY.md](SECURITY.md) | Versões suportadas, fronteiras de confiança, verificação de atualizações e reporte de vulnerabilidades |
