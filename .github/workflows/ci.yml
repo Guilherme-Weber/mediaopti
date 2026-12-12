@@ -50,8 +50,9 @@ jobs:
           Expand-Archive -Path $zip -DestinationPath $dest
           Join-Path $dest $name | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           & (Join-Path $dest $name 'cargo-audit.exe') --version
-      # Security: known vulnerabilities in the locked dependencies (RustSec advisory database).
-      # Fails on a vulnerability; "unmaintained" notices are only warnings.
+      # Security: the locked dependencies against the RustSec advisory database. Strict
+      # (.cargo/audit.toml): yanked, unmaintained and unsound crates fail too, unless their ID is
+      # accepted there with a reason.
       - name: Dependency audit
         run: cargo audit
       # Same check as .githooks/pre-commit, for clones without the hook. git grep exits 1 when
