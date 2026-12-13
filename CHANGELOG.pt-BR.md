@@ -21,8 +21,9 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 ### Corrigido
 
 - **Tamanhos no limite da unidade:** um tamanho logo abaixo de 1 MB aparecia como "1023 KB"
-  e um logo abaixo de 1 GB como "1024,0 MB" (na lista de arquivos e no espaço economizado).
-  Agora a unidade segue o valor arredondado: os dois aparecem como "1,0 MB" e "1,0 GB".
+  e um logo abaixo de 1 GB como "1024,0 MB" (na lista de arquivos, no espaço economizado e
+  nas linhas "Economizados" do registro de atividades). Agora a unidade segue o valor
+  arredondado: os dois aparecem como "1,0 MB" e "1,0 GB".
 - **Conferência do tempo dos vídeos:** o número de uma faixa lido da listagem de pacotes do
   ffmpeg dimensionava uma tabela, então um número absurdo nessa listagem podia fazer o
   programa pedir terabytes de memória e fechar. Agora as faixas são procuradas pelo número. O
