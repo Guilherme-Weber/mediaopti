@@ -27,7 +27,7 @@ Etapas sem perdas precisam decodificar pixels ou amostras de áudio idênticos. 
 <details>
 <summary><strong>Mais capturas de tela: página Settings</strong></summary>
 
-<p><strong>Página Settings:</strong> chaves por tipo de mídia, codificador NVENC/x264, piso de VMAF para novas tentativas, limite de GIFs animados e níveis de SSIMULACRA2 para imagens.</p>
+<p><strong>Página Settings</strong>, parte de baixo: qualidade dos PDFs, as conversões sem perdas (ligadas por padrão), a conversão opcional de RAR para 7z (desligada por padrão), o destino dos originais substituídos e as pastas de trabalho. Acima ficam as chaves por tipo de mídia, o codificador NVENC/x264, o piso de VMAF para novas tentativas, o limite de GIFs animados e os níveis de SSIMULACRA2 para imagens.</p>
 <p><img src="docs/images/settings.png" alt="Página Settings do mediaopti" width="100%" /></p>
 
 </details>

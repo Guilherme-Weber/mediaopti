@@ -27,7 +27,7 @@ Lossless steps must decode to identical pixels or audio samples. Lossy pictures 
 <details>
 <summary><strong>More screenshots: Settings page</strong></summary>
 
-<p><strong>Settings page:</strong> per-type toggles, NVENC/x264 encoder controls, VMAF retry floor, animated GIF threshold, and SSIMULACRA2 image quality levels.</p>
+<p><strong>Settings page</strong>, lower part: PDF quality, the lossless conversions (on by default), the optional RAR to 7z conversion (off by default), where replaced originals go, and the work folders. Above it are the per-type toggles, the NVENC/x264 encoder controls, the VMAF retry floor, the animated GIF threshold and the SSIMULACRA2 image quality levels.</p>
 <p><img src="docs/images/settings.png" alt="mediaopti Settings page" width="100%" /></p>
 
 </details>
