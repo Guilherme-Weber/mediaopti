@@ -195,7 +195,7 @@ pub fn format_mb(value: f64) -> String {
 
 /// Bytes as "38 B", "812 KB", "45.2 MB", "1.3 GB".
 pub fn format_bytes(b: u64) -> String {
-    local_decimals(format_bytes_en(b))
+    local_decimals(bytes_en(b))
 }
 
 const KIB: f64 = 1024.0;
@@ -203,7 +203,7 @@ const MIB: f64 = KIB * KIB;
 
 /// The unit is chosen after rounding: 1023.6 KB shows as "1.0 MB" and 1023.97 MB as "1.0 GB",
 /// never as "1024 KB" or "1024.0 MB" (nor capped at "1023 KB", 1 KB short).
-fn format_bytes_en(b: u64) -> String {
+pub fn bytes_en(b: u64) -> String {
     let x = b as f64;
     if b < 1024 {
         format!("{b} B")
@@ -712,9 +712,7 @@ mod tests {
 mod properties {
     use proptest::prelude::*;
 
-    use super::{
-        format_bytes_en, format_duration, format_saved_en, group_thousands, set, Lang, KIB,
-    };
+    use super::{bytes_en, format_duration, format_saved_en, group_thousands, set, Lang, KIB};
 
     /// "45.2 MB" -> (45.2, bytes in a MB).
     fn split_size(text: &str) -> (f64, f64) {
@@ -760,7 +758,7 @@ mod properties {
         /// size rounded to what the text shows.
         #[test]
         fn a_size_shows_its_rounded_value_below_the_next_unit(b in byte_count()) {
-            let text = format_bytes_en(b);
+            let text = bytes_en(b);
             let (shown, unit) = split_size(&text);
             let exact = b as f64 / unit;
             if unit < KIB * KIB * KIB {

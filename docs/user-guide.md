@@ -82,7 +82,10 @@ Each type (videos, images, audio, documents) has its own on/off switch.
   permanently. The backup folder mirrors the scanned folder's structure; by default it sits
   next to the scanned folder as `<folder> (originals)`. For hundreds of thousands of files, use
   the backup folder: the Recycle Bin is slow at that scale and drops its oldest items when it
-  is full.
+  is full. With the Recycle Bin chosen, **Start** compares each drive's Recycle Bin (its
+  maximum size, set in the Recycle Bin's properties, minus what it already holds) with the
+  size of the files queued on that drive, and the activity log warns when the run may not fit
+  ("Recycle Bin: F:\ has room for ...") or when the drive's Recycle Bin is turned off.
 - **Temporary files**: the system temp folder by default. Each job reserves about four times
   its file's size there; when the drive is short of space, the job works in
   `<drive>\.mediaopti-temp` on the file's own drive instead.

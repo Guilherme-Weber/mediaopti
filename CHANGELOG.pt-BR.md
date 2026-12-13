@@ -10,6 +10,14 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Conferência da Lixeira:** com os originais indo para a Lixeira, Iniciar compara a Lixeira
+  de cada unidade (o tamanho máximo menos o que ela já guarda) com os arquivos da fila naquela
+  unidade, e o registro de atividades avisa quando a execução pode passar do limite (o Windows
+  então apaga de vez os itens mais antigos, sem avisar) ou quando a Lixeira da unidade está
+  desativada.
+
 ### Alterado
 
 - **Releases gerados pelo GitHub Actions:** o zip de cada versão agora é gerado a partir do
@@ -21,8 +29,9 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 ### Corrigido
 
 - **Tamanhos no limite da unidade:** um tamanho logo abaixo de 1 MB aparecia como "1023 KB"
-  e um logo abaixo de 1 GB como "1024,0 MB" (na lista de arquivos e no espaço economizado).
-  Agora a unidade segue o valor arredondado: os dois aparecem como "1,0 MB" e "1,0 GB".
+  e um logo abaixo de 1 GB como "1024,0 MB" (na lista de arquivos, no espaço economizado e
+  nas linhas "Economizados" do registro de atividades). Agora a unidade segue o valor
+  arredondado: os dois aparecem como "1,0 MB" e "1,0 GB".
 - **Conferência do tempo dos vídeos:** o número de uma faixa lido da listagem de pacotes do
   ffmpeg dimensionava uma tabela, então um número absurdo nessa listagem podia fazer o
   programa pedir terabytes de memória e fechar. Agora as faixas são procuradas pelo número. O

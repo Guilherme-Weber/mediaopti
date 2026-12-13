@@ -705,17 +705,10 @@ fn max_parts(options: &crate::args::Options) -> image::Max {
     options.max
 }
 
-/// "38 B", "812 KB", "4.5 MB", "1.2 GB".
+/// "38 B", "812 KB", "4.5 MB", "1.2 GB" (in English: a log line), the unit chosen after
+/// rounding.
 fn format_size(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 * 1024 {
-        format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
-    } else if bytes >= 1024 * 1024 {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
-    } else if bytes >= 1024 {
-        format!("{:.0} KB", (bytes as f64 / 1024.0).min(1023.0))
-    } else {
-        format!("{bytes} B")
-    }
+    crate::i18n::bytes_en(bytes)
 }
 
 fn content_of(path: &Path) -> Option<(ContentHash, u64)> {
@@ -1243,8 +1236,11 @@ mod tests {
         assert_eq!(format_size(1023), "1023 B");
         assert_eq!(format_size(1024), "1 KB");
         assert_eq!(format_size(831_488), "812 KB");
-        assert_eq!(format_size(1024 * 1024 - 1), "1023 KB");
+        // The unit is chosen after rounding: never "1024 KB", "1024.0 MB", nor a capped
+        // "1023 KB" for what is 1 MB.
+        assert_eq!(format_size(1024 * 1024 - 1), "1.0 MB");
         assert_eq!(format_size(1024 * 1024), "1.0 MB");
+        assert_eq!(format_size(1024 * 1024 * 1024 - 30_000), "1.0 GB");
         assert_eq!(format_size(1024 * 1024 * 1024), "1.0 GB");
     }
 
