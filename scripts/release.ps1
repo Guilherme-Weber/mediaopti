@@ -188,7 +188,10 @@ try {
     Step 'Publish'
     Run { gh release edit "v$Version" --repo $repo --notes-file $Notes } 'setting the notes'
     Run { gh release edit "v$Version" --repo $repo --draft=false --latest } 'publishing'
-    $digest = (gh release view "v$Version" --repo $repo --json assets -q ".assets[] | select(.name == `"mediaopti-$Version-win64.zip`") | .digest").Trim()
+    # Read in PowerShell, not with a jq filter: Windows PowerShell 5.1 strips the double quotes
+    # inside a native argument, and the filter's string literal broke (3.7.0).
+    $assets = (gh release view "v$Version" --repo $repo --json assets | ConvertFrom-Json).assets
+    $digest = "$(($assets | Where-Object { $_.name -eq "mediaopti-$Version-win64.zip" }).digest)".Trim()
     if ($digest -ne "sha256:$sha") { throw "published digest $digest differs from the checked draft (sha256:$sha)" }
     Write-Host "Released $Version (sha256:$sha)" -ForegroundColor Green
 }
