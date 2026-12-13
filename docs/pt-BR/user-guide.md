@@ -84,7 +84,11 @@ Cada tipo (vídeos, imagens, áudios, documentos) tem a própria chave liga/desl
   Excluir permanentemente. A pasta de backup espelha a estrutura da pasta examinada; por padrão
   ela fica ao lado da pasta examinada, como `<pasta> (originals)`. Para centenas de milhares de
   arquivos, use a pasta de backup: a Lixeira fica lenta nessa escala e descarta os itens mais
-  antigos quando está cheia.
+  antigos quando está cheia. Com a Lixeira escolhida, **Iniciar** compara a Lixeira de cada
+  unidade (o tamanho máximo, definido nas propriedades da Lixeira, menos o que ela já guarda)
+  com o tamanho dos arquivos da fila naquela unidade, e o registro de atividades avisa quando a
+  execução pode não caber ("Lixeira: F:\ tem espaço para mais ...") ou quando a Lixeira da
+  unidade está desativada.
 - **Arquivos temporários**: a pasta temporária do sistema por padrão. Cada tarefa reserva lá
   cerca de quatro vezes o tamanho do seu arquivo; quando falta espaço na unidade, a tarefa
   trabalha em `<unidade>\.mediaopti-temp`, na própria unidade do arquivo.

@@ -123,6 +123,24 @@ pub(super) struct WorkQueue {
     in_progress: HashSet<PathBuf>,
 }
 
+/// The drive part of a path with a trailing separator: `C:\`, `\\server\share\`.
+fn drive_of(path: &Path) -> Option<PathBuf> {
+    match path.components().next()? {
+        std::path::Component::Prefix(p) => Some(match p.kind() {
+            // One key per drive however its letter was typed.
+            std::path::Prefix::Disk(l) | std::path::Prefix::VerbatimDisk(l) => {
+                PathBuf::from(format!(r"{}:\", char::from(l).to_ascii_uppercase()))
+            }
+            _ => {
+                let mut drive = PathBuf::from(p.as_os_str());
+                drive.push(std::path::Component::RootDir);
+                drive
+            }
+        }),
+        _ => None,
+    }
+}
+
 /// The scanned files not already in `loaded` (compared by reference).
 fn only_new(loaded: &[PathBuf], files: Vec<PathBuf>, sizes: Vec<u64>) -> Vec<(PathBuf, u64)> {
     let known: HashSet<&Path> = loaded.iter().map(PathBuf::as_path).collect();
@@ -227,6 +245,22 @@ impl WorkQueue {
             (self.cpu_queues[1].len(), self.queue_bytes[2]),
             (self.cpu_queues[2].len(), self.queue_bytes[3]),
         ]
+    }
+
+    /// Bytes waiting (videos and CPU files) by drive (`C:\`, `\\server\share\`), as
+    /// they were at the scan: an upper bound of what this run can set aside.
+    pub(super) fn waiting_bytes_by_drive(&self) -> std::collections::BTreeMap<PathBuf, u64> {
+        let mut by_drive = std::collections::BTreeMap::new();
+        let waiting = self.pending_queue[self.queue_cursor.min(self.pending_queue.len())..]
+            .iter()
+            .chain(self.cpu_queues.iter().flatten());
+        for &i in waiting {
+            let i = i as usize;
+            if let Some(drive) = self.files.get(i).and_then(|f| drive_of(f)) {
+                *by_drive.entry(drive).or_insert(0) += self.file_sizes.get(i).copied().unwrap_or(0);
+            }
+        }
+        by_drive
     }
 
     pub(super) fn revision(&self) -> u64 {
@@ -945,6 +979,27 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["c.jpg"]
         );
+    }
+
+    #[test]
+    fn waiting_bytes_are_summed_by_drive() {
+        let mut q = WorkQueue::new();
+        q.add_file(PathBuf::from(r"C:\pics\a.png"), 1_000);
+        q.add_file(PathBuf::from(r"c:\pics\b.jpg"), 2_000);
+        q.add_file(PathBuf::from(r"D:\music\c.flac"), 500);
+        q.add_file(PathBuf::from(r"\\nas\share\d.png"), 70);
+        q.add_file(PathBuf::from("relative.png"), 9);
+        q.rebuild(&Options::default(), &empty_history());
+        let by_drive = q.waiting_bytes_by_drive();
+        let total = |d: &str| by_drive.get(Path::new(d)).copied().unwrap_or(0);
+        assert_eq!(
+            total(r"C:\"),
+            3_000,
+            "one key per drive, whatever the letter's case"
+        );
+        assert_eq!(total(r"D:\"), 500);
+        assert_eq!(total(r"\\nas\share\"), 70);
+        assert_eq!(by_drive.values().sum::<u64>(), 3_570, "{by_drive:?}");
     }
 
     #[test]

@@ -2,7 +2,8 @@
 
 use super::vmaf::round1;
 use super::{images, scan, Engine, Inner, Outcome, RunStats, Status};
-use crate::args::{ImageMode, Options};
+use crate::args::{ImageMode, Options, Originals};
+use crate::i18n;
 use crate::progress::WorkerProgress;
 use crate::system::{self, PowerGuard};
 use std::collections::HashSet;
@@ -45,6 +46,33 @@ fn finish_options_with_gifs(inner: &mut Inner, opts: Options, statics: Option<Ha
     if let Some(statics) = statics {
         inner.queue.set_static_gifs(statics);
     }
+}
+
+/// A warning for the log when the Recycle Bin of `drive` may not keep every original this run
+/// sets aside there (`waiting`: the bytes queued on that drive, an upper bound), or `None`.
+/// When it is full, Windows deletes its oldest items for good to make room, silently.
+pub(super) fn recycle_bin_warning(
+    drive: &Path,
+    waiting: u64,
+    bin: system::RecycleBin,
+) -> Option<String> {
+    if bin.turned_off {
+        return Some(format!(
+            "Recycle Bin: turned off on {}, so Windows asks before deleting each replaced original for good. Choose a backup folder in Settings to keep them",
+            drive.display()
+        ));
+    }
+    let limit = bin.limit?;
+    let room = limit.saturating_sub(bin.used);
+    (waiting > room).then(|| {
+        format!(
+            "Recycle Bin: {} has room for {} more (limit {}), and this run may set aside up to {} there. When it is full, Windows deletes its oldest items for good: choose a backup folder in Settings to keep every original",
+            drive.display(),
+            i18n::bytes_en(room),
+            i18n::bytes_en(limit),
+            i18n::bytes_en(waiting)
+        )
+    })
 }
 
 impl Engine {
@@ -176,6 +204,20 @@ impl Engine {
                 mode_label(options.audio, options.image_target)
             ));
             self.log(self.tools().summary());
+        }
+        if options.originals == Originals::RecycleBin {
+            let by_drive = self.lock().queue.waiting_bytes_by_drive();
+            let engine = Arc::clone(&self);
+            // Asking the Recycle Bin its size can take a moment when it holds many items.
+            self.rt.spawn_blocking(move || {
+                for (drive, waiting) in by_drive {
+                    if let Some(line) = system::recycle_bin(&drive)
+                        .and_then(|bin| recycle_bin_warning(&drive, waiting, bin))
+                    {
+                        engine.log(line);
+                    }
+                }
+            });
         }
         // Keeps "running for" of long CPU files current when nothing else updates the window.
         let engine = Arc::clone(&self);
@@ -596,5 +638,61 @@ mod tests {
         engine.apply_options(jobs(2));
         assert_eq!(engine.lock().options.concurrency, 2);
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn warns_when_the_recycle_bin_may_overflow_or_is_turned_off() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        let drive = Path::new(r"F:\");
+        let bin = |used, limit, turned_off| system::RecycleBin {
+            used,
+            limit,
+            turned_off,
+        };
+        // Room left: 10 GB of a 50 GB bin. 9 GB queued fits, 11 GB may not.
+        assert_eq!(
+            recycle_bin_warning(drive, 9 * GB, bin(40 * GB, Some(50 * GB), false)),
+            None
+        );
+        let line = recycle_bin_warning(drive, 11 * GB, bin(40 * GB, Some(50 * GB), false)).unwrap();
+        assert_eq!(
+            line,
+            r"Recycle Bin: F:\ has room for 10.0 GB more (limit 50.0 GB), and this run may set aside up to 11.0 GB there. When it is full, Windows deletes its oldest items for good: choose a backup folder in Settings to keep every original"
+        );
+        // A bin already over its limit (the limit was lowered) has no room at all.
+        assert!(recycle_bin_warning(drive, 1, bin(60 * GB, Some(50 * GB), false)).is_some());
+        // No setting for the drive: Windows' default applies, which can't be read: no warning.
+        assert_eq!(
+            recycle_bin_warning(drive, 900 * GB, bin(0, None, false)),
+            None
+        );
+        // Turned off: always said, whatever the sizes.
+        assert!(recycle_bin_warning(drive, 1, bin(0, Some(50 * GB), true))
+            .unwrap()
+            .contains("turned off on F:\\"));
+    }
+
+    /// The log line is shown in Portuguese through a `msgctxt "log"` template.
+    #[test]
+    fn recycle_bin_warnings_have_a_translation() {
+        let drive = Path::new(r"F:\");
+        let full = system::RecycleBin {
+            used: 0,
+            limit: Some(1024),
+            turned_off: false,
+        };
+        let off = system::RecycleBin {
+            turned_off: true,
+            ..full
+        };
+        i18n::set(i18n::Lang::PtBr);
+        for line in [
+            recycle_bin_warning(drive, 2048, full).unwrap(),
+            recycle_bin_warning(drive, 1, off).unwrap(),
+        ] {
+            let shown = i18n::log_line(&line);
+            assert!(shown.starts_with("Lixeira: "), "{shown}");
+        }
+        i18n::set(i18n::Lang::En);
     }
 }

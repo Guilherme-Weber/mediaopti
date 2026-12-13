@@ -521,6 +521,108 @@ pub fn recycle(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// The Recycle Bin of one drive. Windows keeps up to `limit` bytes there (set per drive in
+/// the Recycle Bin's properties) and, when a new item doesn't fit, deletes its oldest items
+/// for good to make room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecycleBin {
+    /// Bytes in it now.
+    pub used: u64,
+    /// Its maximum size; `None` when the drive has no setting yet (Windows' default applies).
+    pub limit: Option<u64>,
+    /// "Don't move files to the Recycle Bin" is chosen for the drive.
+    pub turned_off: bool,
+}
+
+/// The Recycle Bin of the drive holding `root`, or `None` when the drive has none (network
+/// shares) or Windows can't tell.
+#[cfg(windows)]
+pub fn recycle_bin(root: &Path) -> Option<RecycleBin> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetVolumeNameForVolumeMountPointW, GetVolumePathNameW,
+    };
+    use windows_sys::Win32::UI::Shell::{SHQueryRecycleBinW, SHQUERYRBINFO};
+    let mut mount = [0u16; 1024];
+    // SAFETY: the path is NUL-terminated; `mount` is writable for its length.
+    if unsafe { GetVolumePathNameW(wide(root).as_ptr(), mount.as_mut_ptr(), mount.len() as u32) }
+        == 0
+    {
+        return None;
+    }
+    let mut info = SHQUERYRBINFO {
+        cbSize: size_of::<SHQUERYRBINFO>() as u32,
+        ..SHQUERYRBINFO::default()
+    };
+    // SAFETY: `mount` is NUL-terminated by the call above; `info` is writable and its size is
+    // given in `cbSize`.
+    if unsafe { SHQueryRecycleBinW(mount.as_ptr(), &raw mut info) } != 0 {
+        return None;
+    }
+    let mut name = [0u16; 128];
+    // SAFETY: `mount` is NUL-terminated; `name` is writable for its length.
+    let named = unsafe {
+        GetVolumeNameForVolumeMountPointW(mount.as_ptr(), name.as_mut_ptr(), name.len() as u32)
+    } != 0;
+    let settings = named
+        .then(|| {
+            let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+            volume_guid(&String::from_utf16_lossy(&name[..end])).map(str::to_owned)
+        })
+        .flatten()
+        .map(|guid| {
+            let key = format!(
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{guid}"
+            );
+            (
+                registry_dword(&key, "MaxCapacity"),
+                registry_dword(&key, "NukeOnDelete"),
+            )
+        });
+    let (max_mb, nuke) = settings.unwrap_or((None, None));
+    Some(RecycleBin {
+        used: u64::try_from(info.i64Size).unwrap_or(0),
+        limit: max_mb.map(|mb| u64::from(mb) * 1024 * 1024),
+        turned_off: nuke.is_some_and(|v| v != 0),
+    })
+}
+
+/// `{0ca13b6f-...}` from `\\?\Volume{0ca13b6f-...}\`, the name the Recycle Bin's settings
+/// are kept under.
+fn volume_guid(volume_name: &str) -> Option<&str> {
+    let start = volume_name.find('{')?;
+    let end = volume_name[start..].find('}')? + start;
+    Some(&volume_name[start..=end])
+}
+
+/// A DWORD value under `HKEY_CURRENT_USER\<key>`, if present.
+#[cfg(windows)]
+fn registry_dword(key: &str, value: &str) -> Option<u32> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let to_wide = |s: &str| -> Vec<u16> {
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let (key, value) = (to_wide(key), to_wide(value));
+    let mut data = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: both names are NUL-terminated; `data` is writable for the `size` given.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut data).cast(),
+            &raw mut size,
+        )
+    };
+    (rc == 0).then_some(data)
+}
+
 /// Number of hard links to a file (1 for a normal file). Replacing a hard-linked file
 /// would silently split it from its other names, so such files are left alone.
 pub fn hard_link_count(path: &Path) -> std::io::Result<u32> {
@@ -1108,6 +1210,26 @@ mod tests {
         replace_file_with_retry(&tmp, &orig, &orig, &Disposal::RecycleBin).unwrap();
         assert_eq!(fs::read(&orig).unwrap(), b"new");
         let _ = fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn volume_guid_is_read_from_the_volume_name() {
+        assert_eq!(
+            volume_guid(r"\\?\Volume{0ca13b6f-d6d5-4a88-b108-7d7fb8d4671c}\"),
+            Some("{0ca13b6f-d6d5-4a88-b108-7d7fb8d4671c}")
+        );
+        assert_eq!(volume_guid(r"\\?\Volume{broken\"), None);
+        assert_eq!(volume_guid(""), None);
+    }
+
+    /// Read-only: asks the Recycle Bin of the temp folder's drive how full it is.
+    #[test]
+    fn the_recycle_bin_of_a_local_drive_can_be_read() {
+        let bin = recycle_bin(&std::env::temp_dir()).expect("a local drive has a Recycle Bin");
+        eprintln!("{bin:?}");
+        if let Some(limit) = bin.limit {
+            assert!(limit > 0, "{bin:?}");
+        }
     }
 
     #[test]

@@ -10,6 +10,13 @@ before 3.1.0 are described in their
 
 ## [Unreleased]
 
+### Added
+
+- **Recycle Bin check:** with originals going to the Recycle Bin, Start compares each drive's
+  Recycle Bin (its maximum size minus what it holds) with the files queued on that drive, and
+  the activity log warns when the run may overflow it (Windows then deletes its oldest items
+  for good, silently) or when the drive's Recycle Bin is turned off.
+
 ### Changed
 
 - **Releases built by GitHub Actions:** the release zip is now built from the tagged commit by

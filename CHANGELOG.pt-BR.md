@@ -10,6 +10,14 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Conferência da Lixeira:** com os originais indo para a Lixeira, Iniciar compara a Lixeira
+  de cada unidade (o tamanho máximo menos o que ela já guarda) com os arquivos da fila naquela
+  unidade, e o registro de atividades avisa quando a execução pode passar do limite (o Windows
+  então apaga de vez os itens mais antigos, sem avisar) ou quando a Lixeira da unidade está
+  desativada.
+
 ### Alterado
 
 - **Releases gerados pelo GitHub Actions:** o zip de cada versão agora é gerado a partir do

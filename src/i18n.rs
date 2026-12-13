@@ -712,9 +712,7 @@ mod tests {
 mod properties {
     use proptest::prelude::*;
 
-    use super::{
-        bytes_en, format_duration, format_saved_en, group_thousands, set, Lang, KIB,
-    };
+    use super::{bytes_en, format_duration, format_saved_en, group_thousands, set, Lang, KIB};
 
     /// "45.2 MB" -> (45.2, bytes in a MB).
     fn split_size(text: &str) -> (f64, f64) {

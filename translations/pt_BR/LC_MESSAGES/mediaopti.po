@@ -1266,6 +1266,14 @@ msgid "Starting {} images and other files | images {}, audio {}"
 msgstr "Iniciando {} imagens e outros arquivos | imagens {}, áudio {}"
 
 msgctxt "log"
+msgid "Recycle Bin: {} has room for {} more (limit {}), and this run may set aside up to {} there. When it is full, Windows deletes its oldest items for good: choose a backup folder in Settings to keep every original"
+msgstr "Lixeira: {} tem espaço para mais {} (limite {}), e esta execução pode mandar até {} para lá. Quando ela enche, o Windows apaga de vez os itens mais antigos: escolha uma pasta de backup em Configurações para guardar todos os originais"
+
+msgctxt "log"
+msgid "Recycle Bin: turned off on {}, so Windows asks before deleting each replaced original for good. Choose a backup folder in Settings to keep them"
+msgstr "Lixeira: desativada em {}, então o Windows pergunta antes de apagar de vez cada original substituído. Escolha uma pasta de backup em Configurações para guardá-los"
+
+msgctxt "log"
 msgid "Done. Made smaller {}, kept as they were {}, skipped for now {}, failed {}. Saved {} MB total"
 msgstr "Concluído. Reduzidos {}, mantidos como estavam {}, pulados por enquanto {}, falhas {}. Total economizado: {} MB"
 
