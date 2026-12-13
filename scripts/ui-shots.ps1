@@ -20,7 +20,10 @@
 # (never kills it: an NVENC encoder must not be killed outright). -Size 1180x1500: resizes the
 # window first (no focus needed); Windows keeps it within the screen's height. -ScrollDown 30:
 # with -UntilDone, a second last shot after that many mouse-wheel notches (sent to the window
-# as messages: no focus, no real mouse), showing the bottom of the page (the activity log).
+# as messages: no focus, no real mouse), showing the bottom of the page (the activity log);
+# without -UntilDone, the page is scrolled that much before the fixed shots. docs/images/
+# settings.png (English, TEMP=C:\Temp so no user name shows):
+#   -AppArgs '--page=settings' -Size 1360x795 -ScrollDown 20 -Shots 1, then oxipng -o max.
 param(
     [string]$Exe = '',
     [string]$AppArgs = '',
@@ -99,6 +102,23 @@ function Save-Shot([IntPtr]$hwnd, [string]$path) {
     $bmp.Dispose()
 }
 
+# Turns the mouse wheel down over the page's middle, by window messages.
+function Scroll-Down([IntPtr]$hwnd, [int]$notches) {
+    $r = New-Object ShotWin+RECT
+    [void][ShotWin]::GetWindowRect($hwnd, [ref]$r)
+    # The pointer over the page's middle (client coordinates), then the wheel turned
+    # down (WM_MOUSEWHEEL: -120 a notch, screen coordinates).
+    $cx, $cy = [int](($r.Right - $r.Left) * 0.6), [int](($r.Bottom - $r.Top) / 2)
+    [void][ShotWin]::PostMessage($hwnd, 0x0200, [IntPtr]::Zero, [IntPtr](($cy -shl 16) -bor $cx))
+    $sx, $sy = ($r.Left + $cx), ($r.Top + $cy)
+    $wheel = [IntPtr]([int64](-120 -band 0xFFFF) -shl 16)
+    for ($i = 0; $i -lt $notches; $i++) {
+        [void][ShotWin]::PostMessage($hwnd, 0x020A, $wheel, [IntPtr](($sy -shl 16) -bor $sx))
+        Start-Sleep -Milliseconds 30
+    }
+    Start-Sleep -Milliseconds 800
+}
+
 function Title([IntPtr]$hwnd) {
     $sb = New-Object System.Text.StringBuilder 256
     [void][ShotWin]::GetWindowText($hwnd, $sb, 256)
@@ -128,6 +148,11 @@ if ($hwnd -eq [IntPtr]::Zero) { throw 'the window did not appear' }
 if ($Size -match '^(\d+)x(\d+)$') {
     # SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE: only the size changes.
     [void][ShotWin]::SetWindowPos($hwnd, [IntPtr]::Zero, 0, 0, [int]$matches[1], [int]$matches[2], 0x0002 -bor 0x0004 -bor 0x0010)
+}
+if ($ScrollDown -gt 0 -and -not $UntilDone) {
+    # The page is drawn a moment after the window appears.
+    Start-Sleep -Milliseconds 1500
+    Scroll-Down $hwnd $ScrollDown
 }
 $t0 = Get-Date
 $log = Join-Path $Data 'mediaopti\logs\mediaopti.log'
@@ -179,19 +204,7 @@ while (-not $p.HasExited -and (Elapsed) -lt $Timeout) {
         Start-Sleep -Milliseconds 1500
         Shot 'done'
         if ($ScrollDown -gt 0) {
-            $r = New-Object ShotWin+RECT
-            [void][ShotWin]::GetWindowRect($hwnd, [ref]$r)
-            # The pointer over the page's middle (client coordinates), then the wheel turned
-            # down (WM_MOUSEWHEEL: -120 a notch, screen coordinates).
-            $cx, $cy = [int](($r.Right - $r.Left) * 0.6), [int](($r.Bottom - $r.Top) / 2)
-            [void][ShotWin]::PostMessage($hwnd, 0x0200, [IntPtr]::Zero, [IntPtr](($cy -shl 16) -bor $cx))
-            $sx, $sy = ($r.Left + $cx), ($r.Top + $cy)
-            $wheel = [IntPtr]([int64](-120 -band 0xFFFF) -shl 16)
-            for ($i = 0; $i -lt $ScrollDown; $i++) {
-                [void][ShotWin]::PostMessage($hwnd, 0x020A, $wheel, [IntPtr](($sy -shl 16) -bor $sx))
-                Start-Sleep -Milliseconds 30
-            }
-            Start-Sleep -Milliseconds 800
+            Scroll-Down $hwnd $ScrollDown
             Shot 'done-bottom'
         }
         break

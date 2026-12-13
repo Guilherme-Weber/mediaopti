@@ -578,7 +578,10 @@ export component Check inherits Rectangle {
     in property <bool> checked;
     in property <bool> enabled: true;
     callback clicked();
-    height: 32px;
+    // At least one line's height; a label longer than its column wraps instead of running
+    // into the column next to it.
+    min-height: 32px;
+    min-width: 0px;
     accessible-role: checkbox;
     accessible-checkable: true;
     accessible-checked: root.checked;
@@ -604,6 +607,8 @@ export component Check inherits Rectangle {
             font-size: 14px;
             color: root.enabled ? Theme.text : Theme.text-tertiary;
             vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
         }
     }
     TouchArea {
