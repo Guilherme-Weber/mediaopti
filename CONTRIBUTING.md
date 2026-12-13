@@ -2,6 +2,8 @@
 
 mediaopti is a personal project in a stable state: changes are mostly bug fixes and tool
 updates. Bug reports are the most useful contribution; see [Reporting a problem](#reporting-a-problem).
+The design is described in [How it works](docs/how-it-works.md), the decisions behind it in
+[docs/adr/](docs/adr/) and the domain terms in [GLOSSARY.md](GLOSSARY.md).
 
 ## Build from source
 

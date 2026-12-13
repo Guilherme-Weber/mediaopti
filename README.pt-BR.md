@@ -130,6 +130,7 @@ em inglês em `docs/`:
 | [docs/adr/](docs/adr/) | Nove registros de decisão arquitetural (ADRs) com medições e ideias descartadas |
 | [docs/known-failures.md](docs/known-failures.md) | Causas de falhas reais, linhas de log e correções |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Compilação, suítes de teste, invariantes de segurança e processo de release |
+| [GLOSSARY.md](GLOSSARY.md) | Termos do domínio usados no código e na documentação, com os identificadores em Rust |
 | [SECURITY.md](SECURITY.md) | Versões suportadas, fronteiras de confiança, verificação de atualizações e reporte de vulnerabilidades |
 | [CHANGELOG.pt-BR.md](CHANGELOG.pt-BR.md) | Histórico de versões (desde a 3.6.0; as anteriores no [CHANGELOG.md](CHANGELOG.md)) |
 
