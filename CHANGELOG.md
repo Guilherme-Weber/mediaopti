@@ -10,6 +10,8 @@ before 3.1.0 are described in their
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-13
+
 ### Fixed
 
 - **Long checkbox labels:** a label wider than its column (the WAV to FLAC conversion in
@@ -458,7 +460,8 @@ executable grows from 15.1 MB to 19.8 MB (unwinding, which lets an error stay wi
 
 - Code for systems other than Windows (it was never built or tested).
 
-[Unreleased]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.7.0...HEAD
+[Unreleased]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.7.1...HEAD
+[3.7.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.1
 [3.7.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.0
 [3.6.3]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.3
 [3.6.2]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.2

@@ -10,6 +10,8 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 ## [Não lançado]
 
+## [3.7.1] - 2026-12-13
+
 ### Corrigido
 
 - **Rótulos longos de caixas de seleção:** um rótulo mais largo que a coluna (a conversão de WAV
@@ -141,7 +143,8 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
   quando a pasta é a raiz de um disco (a pasta é carregada e o log diz por quê), e
   **Iniciar** pede confirmação nesse caso.
 
-[Não lançado]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.7.0...HEAD
+[Não lançado]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.7.1...HEAD
+[3.7.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.1
 [3.7.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.0
 [3.6.3]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.3
 [3.6.2]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.2
