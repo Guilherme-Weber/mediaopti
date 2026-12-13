@@ -127,6 +127,7 @@ mediaopti.exe [--start] [--page=settings|about|advanced] [folder]
 | [docs/adr/](docs/adr/) | Nine Architecture Decision Records (ADRs) documenting measured trade-offs and rejected ideas |
 | [docs/known-failures.md](docs/known-failures.md) | Real-run failure causes, log signatures, and fixes |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Build setup, test suites, safety invariants, and release process |
+| [GLOSSARY.md](GLOSSARY.md) | Domain terms used in the code and the docs, with their Rust identifiers |
 | [SECURITY.md](SECURITY.md) | Supported versions, trust boundaries, updater checks, and vulnerability reporting |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 
