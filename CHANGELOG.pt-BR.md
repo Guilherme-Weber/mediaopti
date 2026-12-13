@@ -10,6 +10,12 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Rótulos longos de caixas de seleção:** um rótulo mais largo que a coluna (a conversão de WAV
+  para FLAC em Configurações > Arquivos) invadia a coluna ao lado; agora quebra para uma segunda
+  linha.
+
 ## [3.7.0] - 2026-12-13
 
 ### Adicionado

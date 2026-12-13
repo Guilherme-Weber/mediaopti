@@ -10,6 +10,11 @@ before 3.1.0 are described in their
 
 ## [Unreleased]
 
+### Fixed
+
+- **Long checkbox labels:** a label wider than its column (the WAV to FLAC conversion in
+  Settings > Files) ran into the column next to it; it now wraps onto a second line.
+
 ## [3.7.0] - 2026-12-13
 
 ### Added
