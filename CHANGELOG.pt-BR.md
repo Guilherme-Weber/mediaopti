@@ -17,6 +17,10 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
   unidade, e o registro de atividades avisa quando a execução pode passar do limite (o Windows
   então apaga de vez os itens mais antigos, sem avisar) ou quando a Lixeira da unidade está
   desativada.
+- **RAR para 7z (opcional):** Configurações > Conversões > RAR → 7z recompacta um RAR como 7z
+  (LZMA2, esforço máximo) quando fica menor, depois de conferir o tamanho e o CRC de cada
+  arquivo. RARs com registro de recuperação, comentário, links, fluxos NTFS ou vários volumes, e
+  os criptografados, ficam como estão.
 
 ### Alterado
 

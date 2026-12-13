@@ -79,7 +79,9 @@ Cada tipo (vídeos, imagens, áudios, documentos) tem a própria chave liga/desl
 
 - **Conversões**, todas ligadas por padrão: WAV, AIFF, ALAC, APE, WavPack e TTA para FLAC
   (quando fica menor); BMP e TGA para PNG; CBR para CBZ. Todas são sem perdas e verificadas; a
-  extensão do arquivo muda.
+  extensão do arquivo muda. **RAR → 7z** (quando fica menor) vem desligada: um 7z não tem
+  registro de recuperação, e RARs com um, com comentário, links, fluxos NTFS ou vários volumes
+  ficam como estão.
 - **Originais substituídos**: Mover para a Lixeira (padrão), Mover para uma pasta de backup ou
   Excluir permanentemente. A pasta de backup espelha a estrutura da pasta examinada; por padrão
   ela fica ao lado da pasta examinada, como `<pasta> (originals)`. Para centenas de milhares de

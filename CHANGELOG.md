@@ -16,6 +16,9 @@ before 3.1.0 are described in their
   Recycle Bin (its maximum size minus what it holds) with the files queued on that drive, and
   the activity log warns when the run may overflow it (Windows then deletes its oldest items
   for good, silently) or when the drive's Recycle Bin is turned off.
+- **RAR to 7z (opt-in):** Settings > Conversions > RAR → 7z repacks a RAR as a 7z (LZMA2,
+  maximum effort) when smaller, after checking every file's size and CRC. RARs with a recovery
+  record, a comment, links, NTFS streams or several volumes, and encrypted ones, are left alone.
 
 ### Changed
 

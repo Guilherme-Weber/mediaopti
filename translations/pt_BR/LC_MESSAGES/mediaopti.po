@@ -225,6 +225,12 @@ msgstr "BMP / TGA → PNG"
 msgid "CBR → CBZ"
 msgstr "CBR → CBZ"
 
+msgid "RAR → 7z (when smaller)"
+msgstr "RAR → 7z (quando menor)"
+
+msgid "Off by default: a 7z has no recovery record, and RARs with one, a comment, links or several volumes are left alone."
+msgstr "Desligado por padrão: um 7z não tem registro de recuperação, e RARs com um, com comentário, links ou vários volumes ficam como estão."
+
 msgid "Lossless and verified. The file extension changes."
 msgstr "Sem perdas e verificadas. A extensão do arquivo muda."
 
@@ -786,6 +792,9 @@ msgstr "capa"
 msgid "extracting"
 msgstr "extraindo"
 
+msgid "compressing"
+msgstr "compactando"
+
 msgid "lossless"
 msgstr "sem perdas"
 
@@ -968,6 +977,62 @@ msgstr "o qpdf está ausente"
 msgctxt "log"
 msgid "the CBZ did not verify: kept"
 msgstr "o CBZ não passou na verificação: mantido"
+
+msgctxt "log"
+msgid "multi-volume RAR: skipped"
+msgstr "RAR de vários volumes: pulado"
+
+msgctxt "log"
+msgid "has a recovery record (a 7z has none): skipped"
+msgstr "tem registro de recuperação (um 7z não tem): pulado"
+
+msgctxt "log"
+msgid "locked RAR: skipped"
+msgstr "RAR bloqueado: pulado"
+
+msgctxt "log"
+msgid "RAR with an authenticity record: skipped"
+msgstr "RAR com registro de autenticidade: pulado"
+
+msgctxt "log"
+msgid "RAR with a comment (a 7z has none): skipped"
+msgstr "RAR com comentário (um 7z não tem): pulado"
+
+msgctxt "log"
+msgid "NTFS streams inside: skipped"
+msgstr "fluxos NTFS dentro: pulado"
+
+msgctxt "log"
+msgid "a file inside has a comment: skipped"
+msgstr "um arquivo dentro tem comentário: pulado"
+
+msgctxt "log"
+msgid "links inside: skipped"
+msgstr "links dentro: pulado"
+
+msgctxt "log"
+msgid "not enough free space to unpack it"
+msgstr "sem espaço livre para extraí-lo"
+
+msgctxt "log"
+msgid "a file was not extracted: {}"
+msgstr "um arquivo não foi extraído: {}"
+
+msgctxt "log"
+msgid "an extracted file does not match the RAR's listing: {}"
+msgstr "um arquivo extraído não confere com a listagem do RAR: {}"
+
+msgctxt "log"
+msgid "7-Zip could not make the 7z"
+msgstr "o 7-Zip não conseguiu criar o 7z"
+
+msgctxt "log"
+msgid "the 7z did not verify: kept"
+msgstr "o 7z não passou na verificação: mantido"
+
+msgctxt "log"
+msgid "no listing (not an archive 7-Zip reads)"
+msgstr "sem listagem (não é um arquivo compactado que o 7-Zip lê)"
 
 msgctxt "log"
 msgid "the PNG is not pixel-identical: kept"

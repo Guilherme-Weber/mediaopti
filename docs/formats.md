@@ -79,6 +79,7 @@ left alone.
 | docx, xlsx, pptx, docm, xlsm, pptm, odt, ods, odp, odg, epub | The zip is repacked and the pictures inside are optimized losslessly. |
 | cbz | The zip is repacked; the pictures follow the **Images** setting, lossy included. |
 | cbr | Converted to CBZ with 7-Zip when conversions are on, then as CBZ. |
+| rar | Only with **RAR → 7z** on (off by default): repacked as a solid 7z (LZMA2, `-mx=9`, two threads) when smaller. 7-Zip unpacks it (checking each file's CRC or BLAKE2), each file is read back against the RAR's listing, the 7z is tested and must list the same paths, sizes and CRCs, and keep the folders. Left alone: several volumes, a recovery record, a lock or authenticity record, comments, links, NTFS streams, encryption, or too little free space to unpack it. |
 | zip | Recompressed losslessly with ECT at maximum Deflate effort. |
 
 A repacked archive is reopened and every entry read back: names, order, storage method and

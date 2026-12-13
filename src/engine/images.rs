@@ -799,7 +799,7 @@ fn resolve_cpu_plan(
 
 /// Whether `existing` holds the same content as the original (`src`, its private copy):
 /// the same picture with the same metadata, the same decoded audio with the same tags and
-/// cover art, a CBZ with the CBR's files, else the same bytes. Only then may one of the two
+/// cover art, a CBZ with the CBR's files, a 7z with the RAR's files, else the same bytes. Only then may one of the two
 /// go: whichever stays must hold everything the other has.
 #[expect(
     clippy::disallowed_methods,
@@ -824,6 +824,7 @@ fn same_content(
                 && crate::audio::same_tags_and_art(ctx, src, &copy)?)
         }
         "cbz" if kind == image::Kind::Cbr => crate::archive::same_as_cbr_work(ctx, work, &copy),
+        "7z" if kind == image::Kind::Rar => crate::archive::same_archive_files(ctx, src, &copy),
         _ if image::real_picture_ext(&copy).is_some() && image::real_picture_ext(src).is_some() => {
             Ok(image::same_metadata(ctx, src, &copy) && image::same_picture(ctx, src, &copy)?)
         }

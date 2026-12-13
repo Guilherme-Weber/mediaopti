@@ -3,3 +3,6 @@
 
 # Git hooks are run by sh: LF only (core.autocrlf=true checkouts would add CR).
 .githooks/* text eol=lf
+
+# Binary test fixtures.
+*.rar binary
