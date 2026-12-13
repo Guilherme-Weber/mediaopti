@@ -141,6 +141,8 @@ pub(super) struct Prefs {
     pub(super) conv_wav: bool,
     pub(super) conv_img: bool,
     pub(super) conv_cbr: bool,
+    /// RAR -> 7z, off by default (a 7z has no recovery record).
+    pub(super) conv_rar: bool,
     /// 1 = visually lossless PDF images, 0 = lossless only.
     pub(super) lossy_docs: u32,
     /// Cover art: 1 = lossless, 2 = lossy at the picture quality floor (`images`).
@@ -176,6 +178,7 @@ impl Default for Prefs {
             conv_wav: true,
             conv_img: true,
             conv_cbr: true,
+            conv_rar: false,
             lossy_docs: 1,
             audio: 2,
             temp_dir: String::new(),
@@ -302,6 +305,7 @@ impl Prefs {
         w.set_conv_wav(self.conv_wav);
         w.set_conv_img(self.conv_img);
         w.set_conv_cbr(self.conv_cbr);
+        w.set_conv_rar(self.conv_rar);
         w.set_pdf_index(position(PDFS, &self.lossy_docs, &d.lossy_docs));
         w.set_audio_index(position(AUDIO, &self.audio, &d.audio));
         w.set_temp_dir(self.temp_dir.as_str().into());
@@ -370,6 +374,7 @@ impl Prefs {
                 wav: self.conv_wav,
                 images: self.conv_img,
                 cbr: self.conv_cbr,
+                rar: self.conv_rar,
             },
             videos: self.videos,
             docs: self.docs,
@@ -423,6 +428,7 @@ pub(super) struct MainPrefsPatch {
     pub(super) conv_wav: bool,
     pub(super) conv_img: bool,
     pub(super) conv_cbr: bool,
+    pub(super) conv_rar: bool,
 }
 
 /// Single source of truth for UI settings on the window thread: owns the loaded [`Prefs`] and
@@ -478,6 +484,7 @@ impl SettingsStore {
         self.prefs.conv_wav = patch.conv_wav;
         self.prefs.conv_img = patch.conv_img;
         self.prefs.conv_cbr = patch.conv_cbr;
+        self.prefs.conv_rar = patch.conv_rar;
         self.prefs.lossy_docs = PDFS[pick(patch.pdf_index, PDFS.len())].0;
         self.prefs.audio = AUDIO[pick(patch.audio_index, AUDIO.len())].0;
         self.prefs.fix_ext = FIX_EXT[pick(patch.fix_ext_index, FIX_EXT.len())].0;
@@ -762,6 +769,7 @@ mod tests {
             conv_wav: true,
             conv_img: true,
             conv_cbr: true,
+            conv_rar: true,
         };
         assert!(store.apply_main_patch(&patch));
         assert_eq!(store.prefs().concurrency, 1);

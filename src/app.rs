@@ -473,6 +473,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
                 conv_wav: w.get_conv_wav(),
                 conv_img: w.get_conv_img(),
                 conv_cbr: w.get_conv_cbr(),
+                conv_rar: w.get_conv_rar(),
             };
             let mut s = store.borrow_mut();
             if s.apply_main_patch(&patch) {

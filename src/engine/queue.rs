@@ -356,6 +356,7 @@ impl WorkQueue {
             Some(crate::format::ConversionGate::Wav) => c.wav,
             Some(crate::format::ConversionGate::Images) => c.images,
             Some(crate::format::ConversionGate::Cbr) => c.cbr,
+            Some(crate::format::ConversionGate::Rar) => c.rar,
             None => true,
         };
         on && conversion_on

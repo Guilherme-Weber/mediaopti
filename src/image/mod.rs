@@ -1819,7 +1819,7 @@ mod tests {
             ("flac", &[Kind::Wav, Kind::Flac, Kind::LosslessAudio][..]),
             ("optivorbis", &[Kind::Ogg]),
             ("qpdf", &[Kind::Pdf]),
-            ("7z", &[Kind::Cbr]),
+            ("7z", &[Kind::Cbr, Kind::Rar]),
             ("ect", &[Kind::Zip]),
             ("gifsicle", &[Kind::Gif]),
             (

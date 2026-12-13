@@ -1,5 +1,5 @@
 //! ZIP-based files (Office, OpenDocument, EPUB, CBZ) and CBR -> CBZ, ported from imageopti's
-//! `handle_zip` and `handle_cbr`.
+//! `handle_zip` and `handle_cbr`, and RAR -> 7z (opt-in).
 //!
 //! Images inside are optimized by the image pipeline; documents (Office, EPUB) stay lossless,
 //! comics follow the image setting. The archive is rewritten with every entry in the same
@@ -35,6 +35,7 @@ pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimi
         Kind::Doc | Kind::Cbz => repack(ctx, kind, src, work),
         Kind::Zip => recompress_zip(ctx, src, work),
         Kind::Cbr => cbr(ctx, src, work),
+        Kind::Rar => rar_to_7z(ctx, src, work),
         _ => unreachable!("not an archive"),
     };
     r.map_err(|e| match e {
@@ -684,6 +685,301 @@ fn write_cbz_entry(
     Ok(())
 }
 
+// ---------------------------------------------------------------- RAR -> 7z
+
+/// One file of an archive as `7z l -slt` lists it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct ListedFile {
+    /// Relative path with `/` separators.
+    path: String,
+    size: u64,
+    crc: Option<u32>,
+}
+
+/// An archive's listing: its own properties (the block before the `----------` line) and
+/// its files and folders.
+#[derive(Debug, Default)]
+struct Listing {
+    props: HashMap<String, String>,
+    files: Vec<ListedFile>,
+    folders: BTreeSet<String>,
+    /// Why the archive can't be converted as it is, found in its entries.
+    refusal: Option<&'static str>,
+}
+
+/// Parses `7z l -slt -sccUTF-8` stdout (with its headers, not `-ba`). Entries that would
+/// leave the extraction folder are refused; links, NTFS streams, encrypted or commented
+/// entries are noted in `refusal`.
+fn parse_archive_listing(stdout: &str) -> Result<Listing, &'static str> {
+    let text = stdout.replace('\r', "");
+    let (head, body) = text
+        .split_once("\n----------\n")
+        .ok_or("no listing (not an archive 7-Zip reads)")?;
+    let block = |b: &str| -> HashMap<String, String> {
+        b.lines()
+            .filter_map(|l| {
+                l.split_once(" = ")
+                    .or_else(|| l.strip_suffix(" =").map(|k| (k, "")))
+            })
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let mut listing = Listing {
+        // The archive's own block is the last one before the separator ("--" starts it).
+        props: block(head.rsplit("\n--\n").next().unwrap_or(head)),
+        ..Listing::default()
+    };
+    for b in body.split("\n\n") {
+        let d = block(b);
+        let Some(path) = d.get("Path").filter(|p| !p.is_empty()) else {
+            continue;
+        };
+        if path.contains(':') {
+            listing.refusal.get_or_insert("NTFS streams inside");
+            continue;
+        }
+        if !safe_relative(path) {
+            return Err("unsafe path inside the archive: skipped");
+        }
+        let path = path.replace('\\', "/");
+        let attrs = d.get("Attributes").map_or("", String::as_str);
+        let is_link = ["Link", "Hard Link", "Symbolic Link"]
+            .iter()
+            .any(|k| d.get(*k).is_some_and(|v| !v.is_empty()))
+            || attrs.split_whitespace().any(|t| {
+                (t.len() == 10 && t.starts_with('l')) || (!t.starts_with('-') && t.contains('L'))
+            });
+        if d.get("Encrypted").map(String::as_str) == Some("+") {
+            listing.refusal.get_or_insert("encrypted");
+        } else if d.get("Commented").map(String::as_str) == Some("+") {
+            listing.refusal.get_or_insert("a file inside has a comment");
+        } else if is_link {
+            listing.refusal.get_or_insert("links inside");
+        }
+        let folder = d.get("Folder").map(String::as_str) == Some("+")
+            || attrs
+                .split_whitespace()
+                .next()
+                .is_some_and(|t| !t.starts_with('-') && t.contains('D'));
+        if folder {
+            listing.folders.insert(path);
+        } else {
+            listing.files.push(ListedFile {
+                path,
+                size: d.get("Size").and_then(|v| v.parse().ok()).unwrap_or(0),
+                crc: d.get("CRC").and_then(|c| u32::from_str_radix(c, 16).ok()),
+            });
+        }
+    }
+    if listing.files.is_empty() {
+        return Err("empty archive (or not one 7-Zip lists)");
+    }
+    listing.files.sort();
+    Ok(listing)
+}
+
+impl Listing {
+    /// Why a RAR can't become a 7z without losing something, or `None`.
+    fn rar_refusal(&self) -> Option<&'static str> {
+        let prop = |k: &str| self.props.get(k).map_or("", String::as_str);
+        let characteristics = prop("Characteristics");
+        let has = |flag: &str| characteristics.split_whitespace().any(|f| f == flag);
+        if prop("Multivolume") == "+" || has("Volume") {
+            Some("multi-volume RAR: skipped")
+        } else if has("Recovery") {
+            Some("has a recovery record (a 7z has none): skipped")
+        } else if has("Lock") {
+            Some("locked RAR: skipped")
+        } else if has("Authenticity") {
+            Some("RAR with an authenticity record: skipped")
+        } else if has("Comment") || !prop("Comment").is_empty() {
+            Some("RAR with a comment (a 7z has none): skipped")
+        } else if prop("Encrypted") == "+" {
+            Some("encrypted: skipped")
+        } else if let Some(why) = self.refusal {
+            Some(match why {
+                "encrypted" => "encrypted: skipped",
+                "NTFS streams inside" => "NTFS streams inside: skipped",
+                "a file inside has a comment" => "a file inside has a comment: skipped",
+                _ => "links inside: skipped",
+            })
+        } else {
+            None
+        }
+    }
+
+    fn unpacked_bytes(&self) -> u64 {
+        self.files.iter().map(|f| f.size).sum()
+    }
+}
+
+/// Lists an archive with 7-Zip: `Ok(Err(why))` when it can't be listed.
+fn list_archive(
+    ctx: &Ctx,
+    sz: &Path,
+    archive: &Path,
+) -> Result<Result<Listing, &'static str>, RunError> {
+    let listing = tools::run(
+        sz,
+        crate::os_args!["l", "-slt", "-sccUTF-8", archive],
+        None,
+        Capture::Bytes,
+        ctx.timeout,
+        &ctx.gate,
+    )?;
+    if !listing.success {
+        return Ok(Err("7-Zip cannot read it"));
+    }
+    Ok(parse_archive_listing(&String::from_utf8_lossy(
+        &listing.stdout,
+    )))
+}
+
+/// CRC-32 and size of a file, streamed.
+fn crc_of_file(path: &Path) -> io::Result<(u32, u64)> {
+    let mut f = BufReader::with_capacity(1 << 20, File::open(path)?);
+    let (mut hasher, mut size, mut buf) = (crc32fast::Hasher::new(), 0u64, vec![0u8; 1 << 20]);
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        size += n as u64;
+    }
+    Ok((hasher.finalize(), size))
+}
+
+/// Free space a conversion needs beyond the unpacked files: the new archive and a margin.
+const RAR_SPACE_MARGIN: u64 = 512 * 1024 * 1024;
+
+/// RAR -> 7z (LZMA2, maximum effort, solid): the same files, folders, names and dates. The
+/// RAR is unpacked by 7-Zip (which checks each file's CRC or BLAKE2), each unpacked file is
+/// read back against the RAR's listing, the 7z is made from them, tested, and its listing
+/// must hold the same files with the same sizes and CRCs. RARs with something a 7z can't
+/// carry (recovery record, comments, links, NTFS streams, several volumes) or encrypted
+/// ones are left alone.
+fn rar_to_7z(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error> {
+    let Some(sz) = ctx.tools.get("7z") else {
+        return Ok(Optimized::skipped("7-Zip is missing"));
+    };
+    let rar = match list_archive(ctx, sz, src)? {
+        Ok(l) => l,
+        Err(why) => return Ok(Optimized::skipped(why)),
+    };
+    if let Some(why) = rar.rar_refusal() {
+        return Ok(Optimized::skipped(why));
+    }
+    let needed = rar
+        .unpacked_bytes()
+        .saturating_add(std::fs::metadata(src)?.len())
+        .saturating_add(RAR_SPACE_MARGIN);
+    if crate::system::free_space(work).is_some_and(|free| free < needed) {
+        return Ok(Optimized::skipped("not enough free space to unpack it"));
+    }
+    let xdir = work.join("x");
+    std::fs::create_dir_all(&xdir)?;
+    let mut out_arg = std::ffi::OsString::from("-o");
+    out_arg.push(&xdir);
+    ctx.phase("extracting", &[src]);
+    if !tools::run(
+        sz,
+        crate::os_args!["x", "-y", "-sccUTF-8", out_arg, src],
+        None,
+        Capture::None,
+        ctx.timeout,
+        &ctx.gate,
+    )?
+    .success
+    {
+        return Ok(Optimized::skipped("7-Zip could not extract it"));
+    }
+    let mut unpacked = Vec::with_capacity(rar.files.len());
+    for f in &rar.files {
+        let Ok((crc, size)) = crc_of_file(&xdir.join(&f.path)) else {
+            return Ok(Optimized::skipped(&format!(
+                "a file was not extracted: {}",
+                f.path
+            )));
+        };
+        if size != f.size || f.crc.is_some_and(|c| c != crc) {
+            return Ok(Optimized::skipped(&format!(
+                "an extracted file does not match the RAR's listing: {}",
+                f.path
+            )));
+        }
+        unpacked.push(ListedFile {
+            path: f.path.clone(),
+            size,
+            crc: Some(crc),
+        });
+    }
+    let out = std::path::absolute(work.join("out.7z"))?;
+    ctx.phase("compressing", &[]);
+    // Run inside the unpacked folder so the 7z holds the RAR's own relative paths. Two
+    // threads: LZMA2 at -mx9 takes about 700 MB with two, and more with each pair.
+    let packed = tools::run(
+        sz,
+        crate::os_args![
+            "a",
+            "-t7z",
+            "-mx=9",
+            "-m0=lzma2",
+            "-ms=on",
+            "-mmt=2",
+            "-mtm=on",
+            "-mtc=on",
+            "-mta=on",
+            "-sccUTF-8",
+            &out,
+            "*"
+        ],
+        Some(&xdir),
+        Capture::None,
+        ctx.timeout,
+        &ctx.gate,
+    )?;
+    if !packed.success {
+        return Ok(Optimized::skipped("7-Zip could not make the 7z"));
+    }
+    ctx.phase("verifying", &[]);
+    let tested = tools::run(
+        sz,
+        crate::os_args!["t", "-sccUTF-8", &out],
+        None,
+        Capture::None,
+        ctx.timeout,
+        &ctx.gate,
+    )?;
+    let new = match list_archive(ctx, sz, &out)? {
+        Ok(l) if tested.success => l,
+        _ => return Ok(Optimized::skipped("the 7z did not verify: kept")),
+    };
+    if new.files != unpacked || !rar.folders.is_subset(&new.folders) {
+        return Ok(Optimized::skipped("the 7z did not verify: kept"));
+    }
+    Ok(Optimized {
+        new_ext: Some("7z"),
+        ..Optimized::found(Some(out), vec!["to-7z".into()])
+    })
+}
+
+/// Whether `existing` (a 7z next to the RAR `src`) holds the same files, sizes and CRCs:
+/// then one of the two may go.
+pub fn same_archive_files(ctx: &Ctx, src: &Path, existing: &Path) -> Result<bool, RunError> {
+    let Some(sz) = ctx.tools.get("7z") else {
+        return Ok(false);
+    };
+    let (Ok(a), Ok(b)) = (
+        list_archive(ctx, sz, src)?,
+        list_archive(ctx, sz, existing)?,
+    ) else {
+        return Ok(false);
+    };
+    let complete = |l: &Listing| l.files.iter().all(|f| f.crc.is_some());
+    Ok(complete(&a) && a.files == b.files && a.folders.is_subset(&b.folders))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -988,6 +1284,158 @@ mod tests {
             .read_to_string(&mut got)
             .unwrap();
         assert_eq!(got, payload);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `7z l -slt` output: the archive's block, then one block per entry.
+    fn listing(archive: &str, entries: &[&str]) -> String {
+        format!(
+            "7-Zip 25.01\n\nScanning the drive for archives:\n1 file\n\nListing archive: a.rar\n\n--\nPath = a.rar\nType = Rar5\n{archive}\n----------\n{}\n",
+            entries.join("\n\n")
+        )
+    }
+
+    #[test]
+    fn rar_listings_say_what_a_7z_could_not_keep() {
+        let file = "Path = a.txt\nFolder = -\nSize = 5\nAttributes = A\nCRC = 7D931721";
+        let ok = parse_archive_listing(&listing(
+            "Multivolume = -",
+            &[file, "Path = dir\nFolder = +\nAttributes = D"],
+        ))
+        .unwrap();
+        assert_eq!(ok.rar_refusal(), None);
+        assert_eq!(ok.unpacked_bytes(), 5);
+        assert_eq!(
+            ok.files,
+            vec![ListedFile {
+                path: "a.txt".into(),
+                size: 5,
+                crc: Some(0x7D93_1721)
+            }]
+        );
+        assert!(ok.folders.contains("dir"));
+        let refusal = |archive: &str, entry: &str| {
+            parse_archive_listing(&listing(archive, &[file, entry]))
+                .unwrap()
+                .rar_refusal()
+        };
+        let plain = "Path = b.txt\nSize = 1";
+        for (archive, entry, why) in [
+            ("Multivolume = +", plain, "multi-volume"),
+            (
+                "Characteristics = Volume NewVolName FirstVolume",
+                plain,
+                "multi-volume",
+            ),
+            (
+                "Characteristics = Locator Recovery",
+                plain,
+                "recovery record",
+            ),
+            ("Characteristics = Lock", plain, "locked"),
+            ("Characteristics = Comment", plain, "comment"),
+            ("Comment = hello", plain, "comment"),
+            ("", "Path = b.txt\nEncrypted = +", "encrypted"),
+            ("", "Path = b.txt\nCommented = +", "comment"),
+            ("", "Path = b.txt\nAttributes =  lrwxrwxrwx", "links"),
+            ("", "Path = b.txt\nSymbolic Link = a.txt", "links"),
+            ("", "Path = b.txt\nHard Link = a.txt", "links"),
+            (
+                "",
+                "Path = b.txt:Zone.Identifier\nSize = 26",
+                "NTFS streams",
+            ),
+        ] {
+            let got = refusal(archive, entry);
+            assert!(
+                got.is_some_and(|g| g.contains(why)),
+                "{archive:?} / {entry:?}: {got:?}"
+            );
+        }
+        assert!(parse_archive_listing(&listing("", &["Path = ../evil.txt\nSize = 1"])).is_err());
+        assert!(parse_archive_listing(&listing("", &["Path = dir\nFolder = +"])).is_err());
+        assert!(parse_archive_listing("not a listing").is_err());
+    }
+
+    #[test]
+    fn fuzz_archive_listing() {
+        let seed = listing(
+            "Characteristics = Locator",
+            &[
+                "Path = a.txt\nSize = 5\nCRC = 7D931721",
+                "Path = d\nFolder = +",
+            ],
+        );
+        crate::fuzz::run_text("archive_listing", &[&seed], 2048, |t| {
+            if let Ok(l) = parse_archive_listing(t) {
+                assert!(!l.files.is_empty());
+                assert!(l.files.iter().all(|f| safe_relative(&f.path)));
+                let _ = l.rar_refusal();
+                let _ = l.unpacked_bytes();
+            }
+        });
+    }
+
+    /// Small RARs from libarchive's test suite (BSD-2-Clause, see tests/fixtures/rar/README.md).
+    const RAR_WINDOWS: &[u8] = include_bytes!("../tests/fixtures/rar/windows.rar");
+    const RAR_BLAKE2: &[u8] = include_bytes!("../tests/fixtures/rar/rar5-blake2.rar");
+    const RAR_HARDLINK: &[u8] = include_bytes!("../tests/fixtures/rar/rar5-hardlink.rar");
+
+    #[test]
+    fn rar_becomes_a_7z_with_the_same_files() {
+        let Some(c) = ctx() else {
+            skip_test!("tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-rar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sz = c.tools.get("7z").unwrap().to_path_buf();
+        for (name, bytes) in [("windows.rar", RAR_WINDOWS), ("blake2.rar", RAR_BLAKE2)] {
+            let src = dir.join(name);
+            std::fs::write(&src, bytes).unwrap();
+            let work = dir.join(format!("w-{name}"));
+            std::fs::create_dir_all(&work).unwrap();
+            let r = optimize(&c, Kind::Rar, &src, &work).unwrap();
+            let out = r.best.unwrap_or_else(|| panic!("{name}: {:?}", r.note));
+            assert_eq!(r.new_ext, Some("7z"));
+            assert_eq!(r.steps, vec!["to-7z".to_string()]);
+            let (Ok(a), Ok(b)) = (
+                list_archive(&c, &sz, &src).unwrap(),
+                list_archive(&c, &sz, &out).unwrap(),
+            ) else {
+                panic!("{name}: not listed");
+            };
+            assert_eq!(a.files.len(), b.files.len(), "{name}");
+            for (x, y) in a.files.iter().zip(&b.files) {
+                assert_eq!((&x.path, x.size), (&y.path, y.size), "{name}");
+                assert!(x.crc.is_none() || x.crc == y.crc, "{name}: {x:?} {y:?}");
+            }
+            assert!(a.folders.is_subset(&b.folders), "{name}: folders lost");
+            println!(
+                "{name}: {} -> {} bytes",
+                bytes.len(),
+                std::fs::metadata(&out).unwrap().len()
+            );
+            if name == "windows.rar" {
+                assert!(b.folders.contains("testemptydir"), "empty folder kept");
+                assert!(
+                    std::fs::metadata(&out).unwrap().len() < bytes.len() as u64,
+                    "this one is smaller as a 7z"
+                );
+                // A 7z already holding the same files counts as the same content.
+                assert!(same_archive_files(&c, &src, &out).unwrap());
+            }
+        }
+        // Links inside: left alone.
+        let src = dir.join("hardlink.rar");
+        std::fs::write(&src, RAR_HARDLINK).unwrap();
+        let r = optimize(&c, Kind::Rar, &src, &dir).unwrap();
+        assert!(
+            r.best.is_none() && r.note.as_deref().is_some_and(|n| n.contains("links")),
+            "{:?}",
+            r.note
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

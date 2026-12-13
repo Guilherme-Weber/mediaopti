@@ -106,6 +106,7 @@ export component AppWindow inherits Window {
     in-out property <bool> conv-wav: true;
     in-out property <bool> conv-img: true;
     in-out property <bool> conv-cbr: true;
+    in-out property <bool> conv-rar: false;
     // A file is being dragged over the window.
     in property <bool> drop-hover;
     // 0 = queue, 1 = settings, 2 = about.
@@ -809,6 +810,13 @@ export component AppWindow inherits Window {
                                     clicked => { root.conv-cbr = !root.conv-cbr; root.settings-changed(); }
                                 }
                                 Text { text: @tr("Lossless and verified. The file extension changes."); font-size: 12px; color: Theme.text-tertiary; wrap: word-wrap; }
+                                Check {
+                                    text: @tr("RAR → 7z (when smaller)");
+                                    enabled: !root.locked;
+                                    checked: root.conv-rar;
+                                    clicked => { root.conv-rar = !root.conv-rar; root.settings-changed(); }
+                                }
+                                Text { text: @tr("Off by default: a 7z has no recovery record, and RARs with one, a comment, links or several volumes are left alone."); font-size: 12px; color: Theme.text-tertiary; wrap: word-wrap; }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1;

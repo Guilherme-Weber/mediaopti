@@ -100,9 +100,9 @@ gh attestation verify mediaopti-<version>-win64.zip --repo Guilherme-Weber/media
 | Video | `mp4`, `mkv`, `mov`, `avi`, `wmv`, `webm`, `flv`, `m4v`, `mts`, `m2ts`, `ts`, `3gp`, `mpg`, `mpeg`, `ogv`, `asf`, `bik`, `xmv`, `pss`; animated `gif` and `webp` | NVENC AV1, HEVC, or H.264, or `x264` |
 | Pictures | `png`, `jpg` (`jpeg`, `jpe`, `jfif`), `gif`, `bmp`, `tga` | oxipng, ECT, pingo, beeim, jpegtran, jpegli, gifsicle |
 | Audio | `flac`, `mp3`, `ogg`, `oga`, `opus`, `wav`, `m4a` (ALAC), `aif`, `aiff`, `aifc`, `ape`, `wv`, `tta` | FLAC, OptiVorbis; cover art via the picture pipeline |
-| Documents | `pdf`, `docx`, `xlsx`, `pptx`, `docm`, `xlsm`, `pptm`, `odt`, `ods`, `odp`, `odg`, `epub`, `cbz`, `cbr`, `zip` | qpdf, MuPDF, 7-Zip, ECT; embedded pictures via the picture pipeline |
+| Documents | `pdf`, `docx`, `xlsx`, `pptx`, `docm`, `xlsm`, `pptm`, `odt`, `ods`, `odp`, `odg`, `epub`, `cbz`, `cbr`, `zip`, `rar` (opt-in) | qpdf, MuPDF, 7-Zip, ECT; embedded pictures via the picture pipeline |
 
-Switchable lossless conversions (enabled by default in **Settings**): WAV, AIFF, ALAC, APE, WavPack, and TTA to FLAC; BMP and TGA to PNG; CBR to CBZ. See [docs/formats.md](docs/formats.md) for per-format checks and exclusions.
+Switchable lossless conversions (enabled by default in **Settings**): WAV, AIFF, ALAC, APE, WavPack, and TTA to FLAC; BMP and TGA to PNG; CBR to CBZ. RAR to 7z is opt-in. See [docs/formats.md](docs/formats.md) for per-format checks and exclusions.
 
 ## Quick start and CLI
 

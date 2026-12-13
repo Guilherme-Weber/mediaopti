@@ -103,19 +103,29 @@ pub struct Conversions {
     pub images: bool,
     /// CBR -> CBZ.
     pub cbr: bool,
+    /// RAR -> 7z (opt-in: a 7z has no recovery record, and other tools may expect the RAR).
+    pub rar: bool,
 }
 
 impl Conversions {
-    pub const ALL: Self = Self {
+    /// The default: every conversion but RAR -> 7z.
+    pub const DEFAULT: Self = Self {
         wav: true,
         images: true,
         cbr: true,
+        rar: false,
+    };
+    #[cfg(test)]
+    pub const ALL: Self = Self {
+        rar: true,
+        ..Self::DEFAULT
     };
     #[cfg(test)]
     pub const NONE: Self = Self {
         wav: false,
         images: false,
         cbr: false,
+        rar: false,
     };
 }
 
@@ -177,7 +187,7 @@ impl Default for Options {
             vmaf_floor: Some(93.0),
             images: ImageMode::Lossy,
             image_target: crate::image::DEFAULT_TARGET,
-            convert: Conversions::ALL,
+            convert: Conversions::DEFAULT,
             videos: true,
             docs: true,
             lossy_docs: true,
@@ -285,7 +295,12 @@ mod tests {
             Originals::BackupFolder(None),
             "blank backup_dir becomes default folder"
         );
-        assert_eq!(o.convert, Conversions::ALL, "conversions on by default");
+        assert_eq!(
+            o.convert,
+            Conversions::DEFAULT,
+            "conversions on by default, but RAR -> 7z"
+        );
+        assert!(!o.convert.rar);
         assert!(o.videos && o.docs);
         assert_eq!(
             o.images,

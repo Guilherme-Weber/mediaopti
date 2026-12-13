@@ -77,7 +77,8 @@ Each type (videos, images, audio, documents) has its own on/off switch.
 
 - **Conversions**, each on by default: WAV, AIFF, ALAC, APE, WavPack and TTA to FLAC (when
   smaller); BMP and TGA to PNG; CBR to CBZ. All are lossless and verified; the file extension
-  changes.
+  changes. **RAR → 7z** (when smaller) is off by default: a 7z has no recovery record, and RARs
+  with one, a comment, links, NTFS streams or several volumes are left alone.
 - **Replaced originals**: Move to the Recycle Bin (default), Move to a backup folder, or Delete
   permanently. The backup folder mirrors the scanned folder's structure; by default it sits
   next to the scanned folder as `<folder> (originals)`. For hundreds of thousands of files, use

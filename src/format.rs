@@ -47,6 +47,8 @@ pub enum Kind {
     Cbr = 14,
     /// PDF: qpdf rewrite, images optimized (see [`crate::pdf`]).
     Pdf = 15,
+    /// RAR archive, converted to 7z when that conversion is on (off by default).
+    Rar = 16,
 }
 
 /// Which format-conversion toggle in `Options::convert` gates a format, if any.
@@ -55,6 +57,7 @@ pub enum ConversionGate {
     Wav,
     Images,
     Cbr,
+    Rar,
 }
 
 /// Which visually-lossless quality floor applies when lossy optimization runs.
@@ -113,7 +116,7 @@ pub struct FormatSpec {
 }
 
 impl Kind {
-    pub const COUNT: usize = 16;
+    pub const COUNT: usize = 17;
 
     #[cfg(test)]
     pub const ALL: [Self; Self::COUNT] = [
@@ -133,6 +136,7 @@ impl Kind {
         Self::Cbz,
         Self::Cbr,
         Self::Pdf,
+        Self::Rar,
     ];
 
     pub const fn spec(self) -> &'static FormatSpec {
@@ -362,6 +366,21 @@ impl Kind {
                 in_place: InPlace::Never,
                 work_factor: 4,
             },
+            Self::Rar => &FormatSpec {
+                label: "RAR",
+                canonical_ext: "rar",
+                stage: 1,
+                is_archive: true,
+                conversion: Some(ConversionGate::Rar),
+                required_tools: &["7z"],
+                lossy_tools: LossyTools::None,
+                quality_policy: QualityPolicy::None,
+                is_standalone_picture: false,
+                fix_ext_eligible: false,
+                has_trailing_guard: false,
+                in_place: InPlace::Never,
+                work_factor: 4,
+            },
             Self::Pdf => &FormatSpec {
                 label: "PDF",
                 canonical_ext: "pdf",
@@ -425,6 +444,7 @@ impl Kind {
             "zip" => Some(Self::Zip),
             "cbz" => Some(Self::Cbz),
             "cbr" => Some(Self::Cbr),
+            "rar" => Some(Self::Rar),
             "pdf" => Some(Self::Pdf),
             _ => None,
         }
