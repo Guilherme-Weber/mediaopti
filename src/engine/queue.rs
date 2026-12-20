@@ -1142,11 +1142,11 @@ mod bench {
             let mut inner = engine.lock();
             inner
                 .queue
-                .begin_scan(PathBuf::from(r"F:\USER\Pictures"), None, false);
+                .begin_scan(PathBuf::from(r"D:\Pictures"), None, false);
             for i in 0..N {
                 inner.queue.add_file(
                     PathBuf::from(format!(
-                        r"F:\USER\Pictures\Some Folder {}\Another Level\file number {i}.{}",
+                        r"D:\Pictures\Some Folder {}\Another Level\file number {i}.{}",
                         i / 1000,
                         exts[i % exts.len()]
                     )),

@@ -8,9 +8,9 @@
 # (IDAT SHA-256 verified, timestamps and read-only attributes preserved).
 #
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File scripts/find-xmp-bloat.ps1 -Path "F:\USER\Pictures"
-#   powershell -ExecutionPolicy Bypass -File scripts/find-xmp-bloat.ps1 -Path "F:\USER\Pictures" -MinChunkKB 256 -OutCsv report.csv
-#   powershell -ExecutionPolicy Bypass -File scripts/find-xmp-bloat.ps1 -Path "F:\USER\Pictures\SomeFolder" -Fix
+#   powershell -ExecutionPolicy Bypass -File scripts/find-xmp-bloat.ps1 -Path "D:\Pictures"
+#   powershell -ExecutionPolicy Bypass -File scripts/find-xmp-bloat.ps1 -Path "D:\Pictures" -MinChunkKB 256 -OutCsv report.csv
+#   powershell -ExecutionPolicy Bypass -File scripts/find-xmp-bloat.ps1 -Path "D:\Pictures\SomeFolder" -Fix
 #   powershell -ExecutionPolicy Bypass -File scripts/find-xmp-bloat.ps1 -FromCsv report.csv -Fix
 
 param(

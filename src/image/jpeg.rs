@@ -290,7 +290,7 @@ pub enum JpegTrailer {
     OtherData,
 }
 
-/// Largest Samsung trailer kept as plain metadata. Measured: 98 bytes on Galaxy S20 photos
+/// Largest Samsung trailer kept as plain metadata. Measured: 98 bytes on Samsung phone photos
 /// (capture time only); motion photos put a whole video here and are refused below anyway.
 const SAMSUNG_TRAILER_MAX: usize = 64 * 1024;
 
