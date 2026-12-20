@@ -121,10 +121,10 @@ before 3.1.0 are described in their
 ### Changed
 
 - **Samsung photos with a metadata trailer are optimized:** a Samsung "SEF" trailer after the
-  picture that holds only metadata (98 bytes of capture time on Galaxy S20 photos) no longer
+  picture that holds only metadata (98 bytes of capture time on Samsung phone photos) no longer
   makes the photo skip. The picture is optimized and the trailer put back byte for byte.
   Motion photos (a video in the trailer), gain maps and second pictures still keep the file
-  as it is. On 8 real Galaxy S20 photos: 7.2% smaller, pixels, EXIF and trailer identical.
+  as it is. On 8 real Samsung phone photos: 7.2% smaller, pixels, EXIF and trailer identical.
 - **New app icon** (window, taskbar, Explorer and About page).
 - **A whole drive is never processed unasked:** `--start` no longer starts a run when the
   folder is the root of a drive (the folder is loaded and the log says why), and **Start**

@@ -133,10 +133,10 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 ### Alterado
 
 - **Fotos Samsung com um trailer de metadados são otimizadas:** um trailer Samsung "SEF"
-  depois da imagem que guarda só metadados (98 bytes com o horário da foto nas fotos do
-  Galaxy S20) não faz mais a foto ser pulada. A imagem é otimizada e o trailer é recolocado
+  depois da imagem que guarda só metadados (98 bytes com o horário da foto em fotos de
+  celular Samsung) não faz mais a foto ser pulada. A imagem é otimizada e o trailer é recolocado
   byte a byte. Fotos com movimento (um vídeo no trailer), mapas de ganho e segundas imagens
-  continuam deixando o arquivo como está. Em 8 fotos reais do Galaxy S20: 7,2% menores, com
+  continuam deixando o arquivo como está. Em 8 fotos reais de celular Samsung: 7,2% menores, com
   pixels, EXIF e trailer idênticos.
 - **Novo ícone** (janela, barra de tarefas, Explorador de Arquivos e página Sobre).
 - **Um disco inteiro nunca é processado sem pedir:** o `--start` não inicia mais uma execução

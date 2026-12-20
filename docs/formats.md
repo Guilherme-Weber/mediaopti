@@ -51,7 +51,7 @@ metadata** is on (colour and rotation are kept even then).
 
 **Left as they are:** pictures with data after their end, such as motion photos, Ultra HDR
 gain maps, MPO second pictures and game cards that carry data after the image. One exception:
-a Samsung trailer that holds only metadata (such as the capture time, 98 bytes on Galaxy S20
+a Samsung trailer that holds only metadata (such as the capture time, 98 bytes on Samsung phone
 photos) is set aside, the picture is optimized, and the trailer is put back byte for byte.
 Samsung motion photos, whose trailer holds a video, stay as they are.
 
