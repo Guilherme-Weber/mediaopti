@@ -582,6 +582,8 @@ pub fn run(
         return Err(RunError::Cancelled);
     }
     let capture_stdout = !matches!(capture, Capture::None);
+    #[cfg(test)]
+    let label = usage::label(program, &args);
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -707,6 +709,8 @@ pub fn run(
         }
         wait_child(&child, 50);
     };
+    #[cfg(test)]
+    usage::add(label, started.elapsed(), crate::system::cpu_time(&child));
     let unreadable = |why: String| {
         RunError::Unavailable(format!(
             "could not read the output of {}: {why}",
@@ -734,6 +738,48 @@ pub fn run(
         code,
         stderr,
     })
+}
+
+/// What each tool cost in this process, for `bench_folder`: runs, wall and CPU time.
+#[cfg(test)]
+pub(crate) mod usage {
+    use std::collections::BTreeMap;
+    use std::ffi::OsString;
+    use std::path::Path;
+    use std::sync::{Mutex, PoisonError};
+    use std::time::Duration;
+
+    static USED: Mutex<BTreeMap<String, (u32, Duration, Duration)>> = Mutex::new(BTreeMap::new());
+
+    /// The program and its first argument without a value (`beeim -quantizer`).
+    pub(super) fn label(program: &Path, args: &[OsString]) -> String {
+        let name = program.file_stem().unwrap_or_default().to_string_lossy();
+        let first = args.first().map_or_default(|a| a.to_string_lossy());
+        let option = first.split('=').next().filter(|a| a.starts_with('-'));
+        format!("{name} {}", option.unwrap_or_default())
+    }
+
+    pub(super) fn add(label: String, wall: Duration, cpu: Option<Duration>) {
+        let mut used = USED.lock().unwrap_or_else(PoisonError::into_inner);
+        let entry = used.entry(label).or_default();
+        entry.0 += 1;
+        entry.1 += wall;
+        entry.2 += cpu.unwrap_or_default();
+    }
+
+    /// One line per tool, most CPU time first.
+    pub(crate) fn report() -> Vec<String> {
+        let used = USED.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut lines: Vec<_> = used.iter().collect();
+        lines.sort_by_key(|(_, u)| std::cmp::Reverse(u.2));
+        lines
+            .iter()
+            .map(|(name, (runs, wall, cpu))| {
+                let (wall, cpu) = (wall.as_secs_f64(), cpu.as_secs_f64());
+                format!("{name:<24} {runs:>6} runs {wall:>8.1} s wall {cpu:>8.1} s CPU")
+            })
+            .collect()
+    }
 }
 
 /// Waits up to `ms` milliseconds for `child` to exit, waking immediately when it does

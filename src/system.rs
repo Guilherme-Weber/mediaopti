@@ -184,6 +184,23 @@ pub fn bytes_read(child: &std::process::Child) -> Option<u64> {
     }
 }
 
+/// CPU time (user and kernel) an ended `child` used, for the benchmarks.
+#[cfg(test)]
+pub fn cpu_time(child: &std::process::Child) -> Option<std::time::Duration> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetProcessTimes;
+    let mut times = [FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    }; 4];
+    let [created, exited, kernel, user] = &mut times;
+    // SAFETY: the process handle stays open while `child` lives; the four structs are local.
+    let ok = unsafe { GetProcessTimes(child.as_raw_handle() as _, created, exited, kernel, user) };
+    let ticks = |t: &FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+    (ok != 0).then(|| std::time::Duration::from_nanos((ticks(kernel) + ticks(user)) * 100))
+}
+
 /// Free space (for this user) on the drive holding `path`.
 pub fn free_space(path: &Path) -> Option<u64> {
     #[cfg(windows)]

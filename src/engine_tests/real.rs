@@ -123,6 +123,9 @@ fn bench_folder() {
         after as f64 / 1048576.0,
         100.0 * (before - after) as f64 / before as f64
     );
+    for line in crate::tools::usage::report() {
+        println!("  {line}");
+    }
     // MEDIAOPTI_BENCH_KEEP=<dir>: move the results there instead of deleting them.
     if let Some(keep) = std::env::var_os("MEDIAOPTI_BENCH_KEEP") {
         let _ = std::fs::remove_dir_all(&keep);
