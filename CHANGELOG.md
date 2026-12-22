@@ -36,6 +36,15 @@ before 3.1.0 are described in their
 ### Fixed
 
 - **Cancel during a scan:** it was ignored while files were being compared by content.
+- **Same content is decided by the content:** two files from which nothing could be decoded
+  (a damaged picture, PDF page or audio track) compared as equal, and a CBR compared with an
+  existing CBZ by checksum only, without the files of a folder that could not be listed. They
+  now count as different unless their content was read and matches.
+- **Errors that were not shown:** a history, settings, journal or backup folder list that can't be
+  read or saved is now named in the activity log, instead of being taken as empty or as saved. A
+  tool whose output was cut by a read error is a failure of the tool.
+- **Untranslated texts:** the warning about processing a whole drive and two progress
+  texts appeared in English in the Brazilian Portuguese interface.
 
 ## [3.7.1] - 2026-12-13
 

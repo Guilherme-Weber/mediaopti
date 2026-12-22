@@ -37,6 +37,16 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 ### Corrigido
 
 - **Cancelar durante o exame:** era ignorado enquanto os arquivos eram comparados pelo conteúdo.
+- **Conteúdo igual é decidido pelo conteúdo:** dois arquivos dos quais nada pôde ser
+  decodificado (imagem, página de PDF ou faixa de áudio danificada) contavam como iguais, e um CBR
+  era comparado com um CBZ já existente só pela soma de verificação, sem os arquivos de uma pasta
+  que não pôde ser listada. Agora só contam como iguais quando o conteúdo foi lido e confere.
+- **Erros que não apareciam:** um histórico, configurações, diário de recuperação ou lista de
+  pastas de backup que não pode ser lido ou salvo agora aparece no registro de atividade, em vez
+  de ser tratado como vazio ou como salvo. Uma ferramenta cuja saída foi cortada por um erro de
+  leitura conta como falha da ferramenta.
+- **Textos sem tradução:** o aviso sobre processar uma unidade inteira e dois textos de andamento
+  apareciam em inglês na interface em português.
 
 ## [3.7.1] - 2026-12-13
 
