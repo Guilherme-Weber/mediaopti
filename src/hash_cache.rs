@@ -50,6 +50,11 @@ fn key(file: &Path) -> Option<(Key, SystemTime)> {
     Some((h.finalize().into(), modified))
 }
 
+fn parse_line(line: &str) -> Option<(Key, ContentHash)> {
+    let (key, hash) = line.split_once('\t')?;
+    Some((history::parse_hex(key)?, history::parse_hex(hash)?))
+}
+
 impl HashCache {
     /// Reads the cache of `data_dir`. One that is missing or can't be read is an empty one:
     /// the files are only read again.
@@ -58,14 +63,8 @@ impl HashCache {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let entries: HashMap<Key, Entry> = text
             .lines()
-            .filter_map(|line| {
-                let (key, hash) = line.split_once('\t')?;
-                let entry = Entry {
-                    hash: history::parse_hex(hash)?,
-                    used: false,
-                };
-                Some((history::parse_hex(key)?, entry))
-            })
+            .filter_map(parse_line)
+            .map(|(key, hash)| (key, Entry { hash, used: false }))
             .collect();
         Self {
             path,
@@ -129,6 +128,18 @@ mod tests {
     fn set_time(file: &Path, time: SystemTime) {
         let f = File::options().write(true).open(file).unwrap();
         f.set_modified(time).unwrap();
+    }
+
+    /// A line edited or cut short is dropped, or read as what it says.
+    #[test]
+    fn fuzz_content_hash_line() {
+        let seeds = ["00112233445566778899aabbccddeeff\tffeeddccbbaa99887766554433221100"];
+        crate::fuzz::run_text("content_hash_line", &seeds, 128, |t| {
+            if let Some((key, hash)) = parse_line(t) {
+                let line = format!("{}\t{}", hex::encode(key), hex::encode(hash));
+                assert_eq!(line, t.to_ascii_lowercase());
+            }
+        });
     }
 
     /// A remembered hash is used only for the very file it was read from: another size or time,
