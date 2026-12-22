@@ -45,16 +45,20 @@ fn mode_label(mode: ImageMode, target: u32) -> String {
     }
 }
 
-fn unchecked_gifs_if_needed(inner: &Inner, opts: &Options) -> Option<Vec<PathBuf>> {
-    (!inner.working && inner.queue.has_dir() && opts.videos && !inner.queue.gifs_checked())
-        .then(|| inner.queue.animated_candidates())
+/// The GIFs and WebPs left unopened that `opts` needs opened (none during a run).
+fn gifs_to_open(inner: &Inner, opts: &Options) -> Vec<PathBuf> {
+    if inner.working {
+        return Vec::new();
+    }
+    inner.queue.to_open(opts, &inner.history)
 }
 
-fn finish_options_with_gifs(inner: &mut Inner, opts: Options, statics: Option<HashSet<PathBuf>>) {
-    inner.options = opts;
-    if let Some(statics) = statics {
-        inner.queue.set_static_gifs(statics);
-    }
+/// GIFs and WebPs just opened, and the ones among them with a single frame.
+type OpenedGifs = (Vec<PathBuf>, HashSet<PathBuf>);
+
+fn open_gifs(gifs: Vec<PathBuf>) -> OpenedGifs {
+    let statics = scan::find_static_gifs(&gifs, None, None);
+    (gifs, statics)
 }
 
 /// A warning for the log when the Recycle Bin of `drive` may not keep every original this run
@@ -85,14 +89,34 @@ pub(super) fn recycle_bin_warning(
 }
 
 impl Engine {
-    /// Checks GIF headers lazily when `Videos` is enabled after a scan done with `Videos` off,
-    /// without holding the engine lock during disk I/O.
-    async fn ensure_gifs_checked(&self, opts: &Options) -> Option<HashSet<PathBuf>> {
-        let gifs = unchecked_gifs_if_needed(&self.lock(), opts)?;
-        Some(
-            self.blocking(move || scan::find_static_gifs(&gifs, None, None))
-                .await,
-        )
+    /// Opens the GIFs the scan had no need to open and `opts` has (Videos turned on, a lower
+    /// size limit...), without holding the engine lock during disk I/O.
+    async fn ensure_gifs_checked(&self, opts: &Options) -> OpenedGifs {
+        let gifs = gifs_to_open(&self.lock(), opts);
+        self.blocking(move || open_gifs(gifs)).await
+    }
+
+    /// After the history was cleared: what it answered for some GIFs is asked of the files.
+    pub(super) fn recheck_gifs_in_background(self: &Arc<Self>) {
+        let engine = Arc::clone(self);
+        self.rt.spawn_blocking(move || {
+            let gifs = {
+                let inner = engine.lock();
+                gifs_to_open(&inner, &inner.options)
+            };
+            if gifs.is_empty() {
+                return;
+            }
+            let (opened, statics) = open_gifs(gifs);
+            {
+                let mut inner = engine.lock();
+                inner.queue.note_opened(&opened, statics);
+                if !inner.working && inner.queue.has_dir() {
+                    inner.rebuild_queue();
+                }
+            }
+            engine.send_state(true);
+        });
     }
 
     /// [`Self::apply_options`] off the calling thread (the window's): with a million files,
@@ -113,17 +137,17 @@ impl Engine {
     /// [`Self::apply_options`]; with `generation`, only if no newer settings were sent
     /// since, checked under the lock: two changes waiting for it may get it in any order.
     fn apply_options_of(self: &Arc<Self>, opts: Options, generation: Option<u64>) {
-        // If Videos was turned on after a scan done with Videos off, inspect GIF headers now
-        // (outside the engine lock) so still GIFs stay out of the video queue.
+        // GIFs these settings need opened are opened now (outside the engine lock), so still
+        // ones stay out of the video queue.
         let opts = opts.validated();
-        let need_gifs = {
+        let to_open = {
             let inner = self.lock();
             if generation.is_some_and(|g| self.options_generation.load(Ordering::SeqCst) != g) {
                 return;
             }
-            unchecked_gifs_if_needed(&inner, &opts)
+            gifs_to_open(&inner, &opts)
         };
-        let checked_gifs = need_gifs.map(|gifs| scan::find_static_gifs(&gifs, None, None));
+        let (opened, statics) = open_gifs(to_open);
         {
             let mut inner = self.lock();
             if generation.is_some_and(|g| self.options_generation.load(Ordering::SeqCst) != g)
@@ -131,7 +155,8 @@ impl Engine {
             {
                 return;
             }
-            finish_options_with_gifs(&mut inner, opts, checked_gifs);
+            inner.options = opts;
+            inner.queue.note_opened(&opened, statics);
             if inner.queue.has_dir() {
                 inner.rebuild_queue();
             }
@@ -145,9 +170,8 @@ impl Engine {
     }
 
     pub async fn run_batch(self: Arc<Self>, opts: Options) {
-        // Ensure GIF headers are checked if Videos was enabled since the scan.
         let opts = opts.validated();
-        let checked_gifs = self.ensure_gifs_checked(&opts).await;
+        let (opened, statics) = self.ensure_gifs_checked(&opts).await;
         let (total, options) = {
             let mut inner = self.lock();
             if !inner.queue.has_dir() {
@@ -162,7 +186,8 @@ impl Engine {
                 self.send_state(true);
                 return;
             }
-            finish_options_with_gifs(&mut inner, opts, checked_gifs);
+            inner.options = opts;
+            inner.queue.note_opened(&opened, statics);
             inner.reset_run_tracking();
             inner.rebuild_queue();
             inner.stop_requested = false;

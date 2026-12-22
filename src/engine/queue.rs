@@ -86,8 +86,8 @@ pub(super) struct Scanned {
     pub sizes: Vec<u64>,
     /// Single-frame GIFs (handled as images).
     pub static_gifs: HashSet<PathBuf>,
-    /// Whether the scan opened the GIFs to tell which are animated.
-    pub gifs_checked: bool,
+    /// GIFs and WebPs left unopened (see [`WorkQueue::animation_matters`]).
+    pub unopened: HashSet<PathBuf>,
 }
 
 /// The scanned files, their pending queues, and in-flight/failed tracking.
@@ -107,10 +107,10 @@ pub(super) struct WorkQueue {
     file_index: Option<HashMap<u64, u32>>,
     /// Single-frame GIFs/WebPs found by the scan: never treated as animated video.
     static_gifs: HashSet<PathBuf>,
-    /// Whether `static_gifs` has been populated for the current `files` (skipped during
-    /// scan when Videos is off to avoid opening tens of thousands of GIFs on an HDD, and
-    /// computed lazily if Videos is later turned on).
-    gifs_checked: bool,
+    /// GIFs and WebPs not opened yet, because the settings and the history already say where
+    /// they go ([`Self::animation_matters`]): a library holds tens of thousands, and opening
+    /// each takes minutes on a hard disk. Other settings may need some of them opened.
+    unopened: HashSet<PathBuf>,
     /// Videos to do, as indices into `files` (a queued file costs 4 bytes, not a second copy
     /// of its path: a library holds about a million files).
     pending_queue: Vec<u32>,
@@ -171,7 +171,7 @@ impl WorkQueue {
             file_sizes: Vec::new(),
             file_index: None,
             static_gifs: HashSet::new(),
-            gifs_checked: true,
+            unopened: HashSet::new(),
             pending_queue: Vec::new(),
             queue_cursor: 0,
             cpu_queues: Default::default(),
@@ -204,21 +204,26 @@ impl WorkQueue {
         self.files.len()
     }
 
-    pub(super) fn gifs_checked(&self) -> bool {
-        self.gifs_checked
-    }
-
-    pub(super) fn animated_candidates(&self) -> Vec<PathBuf> {
+    /// The unopened GIFs and WebPs that `options` and `history` now need opened.
+    pub(super) fn to_open(&self, options: &Options, history: &History) -> Vec<PathBuf> {
+        if self.unopened.is_empty() || !options.videos {
+            return Vec::new();
+        }
         self.files
             .iter()
-            .filter(|f| args::is_animated_picture(f))
-            .cloned()
+            .zip(&self.file_sizes)
+            .filter(|(f, _)| args::is_animated_picture(f) && self.unopened.contains(*f))
+            .filter(|(f, size)| Self::animation_matters(f, **size, options, history))
+            .map(|(f, _)| f.clone())
             .collect()
     }
 
-    pub(super) fn set_static_gifs(&mut self, statics: HashSet<PathBuf>) {
-        self.static_gifs = statics;
-        self.gifs_checked = true;
+    /// `opened` were read: the ones in `statics` have a single frame.
+    pub(super) fn note_opened(&mut self, opened: &[PathBuf], statics: HashSet<PathBuf>) {
+        for file in opened {
+            self.unopened.remove(file);
+        }
+        self.static_gifs.extend(statics);
     }
 
     pub(super) fn videos_waiting(&self) -> usize {
@@ -337,6 +342,27 @@ impl WorkQueue {
     }
 
     // --------------------------------------------------------- classification
+
+    /// Whether where a GIF or WebP goes ([`Self::place`]) depends on it being animated: only
+    /// then is it opened.
+    pub(super) fn animation_matters(
+        file: &Path,
+        size: u64,
+        options: &Options,
+        history: &History,
+    ) -> bool {
+        if !options.videos || is_generated_name(file) {
+            return false;
+        }
+        if args::is_webp(file) {
+            // Still ones are never processed, and one processed before was animated.
+            return !history.contains(file);
+        }
+        // Under the size limit it is an image either way. A bigger one that already went
+        // through the video step only has its GIF pass left, like a still one.
+        size >= options.gif_min_bytes
+            && !(history.contains(file) && Self::cpu_job_enabled(file, options))
+    }
 
     /// Whether `file` (of `size` bytes) is handled by the image workers: PNG/JPEG, still
     /// GIFs, and animated GIFs under the size limit (bigger ones become video).
@@ -468,6 +494,7 @@ impl WorkQueue {
             self.file_sizes.clear();
             self.file_index = None;
             self.static_gifs.clear();
+            self.unopened.clear();
         }
         self.pending_queue.clear();
         self.queue_cursor = 0;
@@ -497,6 +524,7 @@ impl WorkQueue {
             self.file_sizes.clear();
             self.file_index = None;
             self.static_gifs.clear();
+            self.unopened.clear();
             false
         }
     }
@@ -513,20 +541,20 @@ impl WorkQueue {
             files,
             sizes,
             static_gifs,
-            gifs_checked,
+            unopened,
         } = scanned;
         if add {
             for (file, size) in only_new(&self.files, files, sizes) {
                 self.add_file(file, size);
             }
             self.static_gifs.extend(static_gifs);
-            self.gifs_checked = self.gifs_checked && gifs_checked;
+            self.unopened.extend(unopened);
         } else {
             self.files = files;
             self.file_sizes = sizes;
             self.file_index = None;
             self.static_gifs = static_gifs;
-            self.gifs_checked = gifs_checked;
+            self.unopened = unopened;
         }
         self.reset_run_state();
         self.rebuild(options, history);
@@ -538,9 +566,11 @@ impl WorkQueue {
         files: Vec<PathBuf>,
         sizes: Vec<u64>,
         static_gifs: &HashSet<PathBuf>,
+        unopened: HashSet<PathBuf>,
         options: &Options,
         history: &History,
     ) -> (usize, [usize; 3]) {
+        self.unopened.extend(unopened);
         let new = only_new(&self.files, files, sizes);
         let mut videos = 0;
         let mut stages = [0usize; 3];
@@ -578,7 +608,7 @@ impl WorkQueue {
         self.file_sizes.clear();
         self.file_index = None;
         self.static_gifs.clear();
-        self.gifs_checked = true;
+        self.unopened.clear();
         self.pending_queue.clear();
         self.queue_cursor = 0;
         self.cpu_queues = Default::default();
@@ -1036,6 +1066,62 @@ mod tests {
         assert_eq!(names, vec!["old.png", "keep.jpg"]);
     }
 
+    /// A GIF or WebP left unopened goes to the same place whether it is animated or not, under
+    /// any settings and history.
+    #[test]
+    fn an_unopened_animation_changes_nothing() {
+        const LIMIT: u64 = 1000;
+        let where_to = |p: &Place| match p {
+            Place::Generated => "generated",
+            Place::Off { gif: true } => "off (gif)",
+            Place::Off { gif: false } => "off",
+            // Neither is queued; one that failed after its video pass counts as either.
+            Place::Known | Place::Failed => "left alone",
+            Place::Cpu => "cpu",
+            Place::Video => "video",
+        };
+        let (mut skipped, mut opened) = (0, 0);
+        for bits in 0..256u32 {
+            let on = |b: u32| bits & (1 << b) != 0;
+            // A processed WebP that is still there was animated: only GIFs can be both.
+            let file = Path::new(if on(0) { "a.gif" } else { "a.webp" });
+            let size = if on(1) { LIMIT } else { LIMIT - 1 };
+            let options = Options {
+                videos: on(2),
+                images: if on(3) {
+                    ImageMode::Lossy
+                } else {
+                    ImageMode::Off
+                },
+                gif_min_bytes: LIMIT,
+                ..Options::default()
+            };
+            let mut history = empty_history();
+            if on(4) {
+                history.add(file);
+            }
+            if on(5) {
+                history.add_pass(file, WorkQueue::image_pass_for(file, &options));
+            }
+            let mut animated = WorkQueue::new();
+            if on(6) {
+                animated.failed.insert(file.to_path_buf());
+            }
+            let mut still = WorkQueue::new();
+            still.failed.clone_from(&animated.failed);
+            still.static_gifs.insert(file.to_path_buf());
+            let places =
+                [&animated, &still].map(|q| where_to(&q.place(file, size, &options, &history)));
+            if WorkQueue::animation_matters(file, size, &options, &history) {
+                opened += 1;
+            } else if !(args::is_webp(file) && history.contains(file)) {
+                skipped += 1;
+                assert_eq!(places[0], places[1], "{file:?} {size} {bits:b}");
+            }
+        }
+        assert!(skipped > 0 && opened > 0);
+    }
+
     #[test]
     fn append_during_run_deduplicates_and_routes_by_stage() {
         let mut q = WorkQueue::new();
@@ -1046,7 +1132,7 @@ mod tests {
                 files: vec![PathBuf::from("a.mp4")],
                 sizes: vec![10_000],
                 static_gifs: HashSet::new(),
-                gifs_checked: true,
+                unopened: HashSet::new(),
             },
             false,
             &opts,
@@ -1063,6 +1149,7 @@ mod tests {
             ],
             vec![10_000, 8_000, 4_000, 3_000, 2_000],
             &HashSet::new(),
+            HashSet::new(),
             &opts,
             &hist,
         );

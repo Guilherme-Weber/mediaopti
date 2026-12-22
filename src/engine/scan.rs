@@ -1,6 +1,6 @@
 //! Loading folders and dropped files into the queue: scanning, readability checks, file state.
 
-use super::queue::Scanned;
+use super::queue::{Scanned, WorkQueue};
 use super::replace::{self, is_orphan_temp, Settled};
 use super::{Engine, Inner, RunStats, Status};
 use crate::{args, system};
@@ -139,6 +139,8 @@ pub(super) struct ScanResult {
     pub(super) files: Vec<PathBuf>,
     /// Single-frame GIFs (handled as images).
     pub(super) static_gifs: HashSet<PathBuf>,
+    /// GIFs and WebPs not opened, because being animated changes nothing for them.
+    pub(super) unopened: HashSet<PathBuf>,
     /// Size of each entry of `files`, same order.
     pub(super) sizes: Vec<u64>,
     pub(super) cleaned_orphans: usize,
@@ -290,8 +292,11 @@ pub(super) fn find_static_gifs(
     static_gifs
 }
 
+/// For each GIF or WebP and its size: whether it has to be opened.
+type AnimationMatters<'a> = dyn Fn(&[(PathBuf, u64)]) -> Vec<bool> + 'a;
+
 /// Inputs for one folder scan (`settle_temps` is false while a batch runs so active worker
-/// temps are never treated as orphans; `check_gifs` skips GIF/WebP header I/O when Videos is off).
+/// temps are never treated as orphans; `animation_matters` picks the GIFs and WebPs to open).
 pub(super) struct ScanConfig<'a> {
     pub(super) roots: &'a [PathBuf],
     pub(super) exclude: &'a [PathBuf],
@@ -301,7 +306,7 @@ pub(super) struct ScanConfig<'a> {
     pub(super) ffmpeg: &'a Path,
     pub(super) journal: &'a replace::CommitJournal,
     pub(super) settle_temps: bool,
-    pub(super) check_gifs: bool,
+    pub(super) animation_matters: &'a AnimationMatters<'a>,
 }
 
 pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
@@ -314,7 +319,7 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
         ffmpeg,
         journal,
         settle_temps,
-        check_gifs,
+        animation_matters,
     } = *cfg;
     let mut messages = Vec::new();
     let mut cleaned_orphans = 0;
@@ -335,7 +340,6 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
     let mut unreadable = 0;
     let mut empty = 0;
     let mut with_sizes = Vec::new();
-    let mut static_gifs = HashSet::new();
 
     // Compared once per folder (not per file), against keys made once.
     let excluded: HashSet<String> = exclude.iter().map(|p| path_key(p)).collect();
@@ -358,6 +362,7 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
             return ScanResult {
                 files: Vec::new(),
                 static_gifs: HashSet::new(),
+                unopened: HashSet::new(),
                 sizes: Vec::new(),
                 cleaned_orphans,
                 unreadable,
@@ -407,15 +412,23 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
         }
     }
 
-    // Still or animated: read GIF/WebP headers only when Videos is enabled (when Videos is off,
-    // GIFs go to images and WebPs are skipped — avoiding opening 65k+ files on an HDD).
-    if check_gifs {
-        let anim_paths: Vec<PathBuf> = with_sizes
-            .iter()
-            .map(|(p, _)| p)
-            .filter(|p| args::is_animated_picture(p))
-            .cloned()
-            .collect();
+    // Still or animated: read GIF/WebP headers only where the answer matters (most are images
+    // whatever it is, or already processed: opening 65k files on an HDD takes minutes).
+    let pictures: Vec<(PathBuf, u64)> = with_sizes
+        .iter()
+        .filter(|(p, _)| args::is_animated_picture(p))
+        .cloned()
+        .collect();
+    let matters = animation_matters(&pictures);
+    let (to_open, unopened): (Vec<_>, Vec<_>) = pictures
+        .into_iter()
+        .zip(matters)
+        .partition(|(_, matters)| *matters);
+    let only_path = |((path, _), _): ((PathBuf, u64), bool)| path;
+    let anim_paths: Vec<PathBuf> = to_open.into_iter().map(only_path).collect();
+    let unopened: HashSet<PathBuf> = unopened.into_iter().map(only_path).collect();
+    let mut static_gifs = HashSet::new();
+    if !anim_paths.is_empty() {
         progress.begin(ScanPhase::Animations, anim_paths.len());
         let started = std::time::Instant::now();
         static_gifs = find_static_gifs(&anim_paths, Some(cancel), Some(progress));
@@ -432,6 +445,7 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
         return ScanResult {
             files: Vec::new(),
             static_gifs: HashSet::new(),
+            unopened: HashSet::new(),
             sizes: Vec::new(),
             cleaned_orphans,
             unreadable,
@@ -446,6 +460,7 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
     ScanResult {
         files,
         static_gifs,
+        unopened,
         sizes,
         cleaned_orphans,
         unreadable,
@@ -541,15 +556,11 @@ impl Engine {
 
         // A backup folder inside the scanned folder must not be scanned (or optimized again):
         // the current one and every one used before.
-        let (exclude, temp, check_gifs) = {
+        let (exclude, temp) = {
             let inner = self.lock();
             let mut exclude = known_backup_folders(&self.data_dir);
             exclude.extend(inner.backup_root());
-            (
-                exclude,
-                inner.options.temp_dir.clone(),
-                inner.options.videos,
-            )
+            (exclude, inner.options.temp_dir.clone())
         };
         let progress = Arc::clone(&self.scan);
         progress.restart();
@@ -566,6 +577,7 @@ impl Engine {
             })
         });
         let (ffmpeg, journal) = (self.ffmpeg_path.clone(), Arc::clone(&self.journal));
+        let engine = Arc::clone(self);
         let scan = self
             .rt
             .spawn_blocking(move || {
@@ -578,7 +590,18 @@ impl Engine {
                     ffmpeg: &ffmpeg,
                     journal: &journal,
                     settle_temps: !working,
-                    check_gifs,
+                    animation_matters: &|pictures| {
+                        let inner = engine.lock();
+                        let matters = |(file, size): &(PathBuf, u64)| {
+                            WorkQueue::animation_matters(
+                                file,
+                                *size,
+                                &inner.options,
+                                &inner.history,
+                            )
+                        };
+                        pictures.iter().map(matters).collect()
+                    },
                 })
             })
             .await;
@@ -618,7 +641,7 @@ impl Engine {
         if working {
             self.finish_scan_during_run(result);
         } else {
-            self.finish_scan_idle(result, check_gifs, add, &root);
+            self.finish_scan_idle(result, add, &root);
         }
     }
 
@@ -686,6 +709,7 @@ impl Engine {
                     result.files,
                     result.sizes,
                     &result.static_gifs,
+                    result.unopened,
                     options,
                     history,
                 )
@@ -709,13 +733,7 @@ impl Engine {
         self.send_state(true);
     }
 
-    fn finish_scan_idle(
-        self: &Arc<Self>,
-        result: ScanResult,
-        check_gifs: bool,
-        add: bool,
-        root: &Path,
-    ) {
+    fn finish_scan_idle(self: &Arc<Self>, result: ScanResult, add: bool, root: &Path) {
         let (known, generated, small_gifs, videos, cpu, total) = {
             let mut inner = self.lock();
             inner.reset_run_tracking();
@@ -731,7 +749,7 @@ impl Engine {
                         files: result.files,
                         sizes: result.sizes,
                         static_gifs: result.static_gifs,
-                        gifs_checked: check_gifs,
+                        unopened: result.unopened,
                     },
                     add,
                     options,
@@ -781,8 +799,54 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::super::queue::WorkQueue;
     use super::*;
+    use crate::args::{ImageMode, Options};
+
+    /// Only the GIFs asked for are opened; the scan shows that step and counts them.
+    #[test]
+    fn a_scan_opens_only_the_gifs_asked_for() {
+        let dir = std::env::temp_dir().join(format!("mo-scan-gifs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Nothing in them says "animated": opened, each is a still one.
+        for (name, len) in [("a.gif", 10), ("b.gif", 20), ("c.webp", 30), ("d.png", 40)] {
+            std::fs::write(dir.join(name), vec![0; len]).unwrap();
+        }
+        let progress = ScanProgress::default();
+        let scan = |smallest: u64| {
+            progress.restart();
+            scan_folder(&ScanConfig {
+                roots: std::slice::from_ref(&dir),
+                exclude: &[],
+                temp: None,
+                progress: &progress,
+                cancel: &AtomicBool::new(false),
+                ffmpeg: Path::new("ffmpeg.exe"),
+                journal: &replace::CommitJournal::in_memory(),
+                settle_temps: false,
+                animation_matters: &|all| {
+                    assert_eq!(all.len(), 3);
+                    all.iter().map(|(_, size)| *size >= smallest).collect()
+                },
+            })
+        };
+        let paths =
+            |names: &[&str]| -> HashSet<PathBuf> { names.iter().map(|n| dir.join(n)).collect() };
+        let some = scan(20);
+        assert_eq!(some.files.len(), 4);
+        assert_eq!(some.static_gifs, paths(&["b.gif", "c.webp"]));
+        assert_eq!(some.unopened, paths(&["a.gif"]));
+        let shown = progress.snapshot();
+        assert_eq!(
+            (shown.phase, shown.done, shown.total),
+            (ScanPhase::Animations, 2, 2)
+        );
+        let none = scan(1000);
+        assert!(none.static_gifs.is_empty());
+        assert_eq!(none.unopened, paths(&["a.gif", "b.gif", "c.webp"]));
+        assert_eq!(progress.snapshot().phase, ScanPhase::Listing);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn drive_roots_are_recognised() {
@@ -812,5 +876,152 @@ mod tests {
         assert_eq!(q.drive_root(), Some(Path::new(r"C:\")));
         q.begin_scan(PathBuf::from(r"C:\Photos"), None, false);
         assert!(q.drive_root().is_none());
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mo-scan-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The scan steps shown, with their totals.
+    #[derive(Default)]
+    struct Steps {
+        steps: std::sync::Mutex<Vec<(ScanPhase, usize)>>,
+        /// Cancel is pressed when this step shows.
+        cancel_at: std::sync::Mutex<Option<(ScanPhase, std::sync::Weak<Engine>)>>,
+    }
+
+    struct StepsUi(Arc<Steps>);
+
+    impl super::super::Ui for StepsUi {
+        fn log(&self, _: String) {}
+        fn state(&self, state: &super::super::StateDto) {
+            let step = (state.scan.phase, state.scan.total);
+            self.0.steps.lock().unwrap().push(step);
+            let cancel_at = self.0.cancel_at.lock().unwrap();
+            if let Some((_, engine)) = cancel_at.as_ref().filter(|(at, _)| *at == step.0) {
+                engine.upgrade().unwrap().cancel_scan();
+            }
+        }
+    }
+
+    fn new_engine(rt: &tokio::runtime::Runtime, root: &Path) -> (Arc<Engine>, Arc<Steps>) {
+        let steps = Arc::new(Steps::default());
+        let ui = Box::new(StepsUi(Arc::clone(&steps)));
+        let ffmpeg = PathBuf::from("ffmpeg.exe");
+        let engine = Engine::new(ui, &root.join("appdata"), ffmpeg, rt.handle().clone());
+        (engine, steps)
+    }
+
+    /// A GIF header and `frames` graphic control blocks: enough to tell a still from an animation.
+    fn gif(path: &Path, frames: usize, size: usize) {
+        let mut data = b"GIF89a\x20\x00\x20\x00".to_vec();
+        data.extend([0; 23]);
+        for _ in 0..frames {
+            data.extend([0x21, 0xF9, 0x04]);
+            data.extend([0; 10]);
+        }
+        assert!(data.len() <= size);
+        data.resize(size, 0);
+        std::fs::write(path, data).unwrap();
+    }
+
+    /// A GIF the settings or the history already place is not opened by the scan, and is opened
+    /// once they no longer do: still ones never wait as videos.
+    #[test]
+    fn gifs_left_unopened_are_opened_when_it_matters() {
+        let root = temp("unopened");
+        let media = root.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        for (name, frames, size) in [
+            ("big-still.gif", 1, 2000),
+            ("big-moving.gif", 3, 2000),
+            ("small-still.gif", 1, 500),
+            ("small-moving.gif", 3, 500),
+            ("known-still.gif", 1, 2000),
+            ("known-moving.gif", 3, 2000),
+        ] {
+            gif(&media.join(name), frames, size);
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (engine, _) = new_engine(&rt, &root);
+        let limit = |gif_min_bytes| Options {
+            gif_min_bytes,
+            images: ImageMode::Lossy,
+            ..Options::default()
+        };
+        let waiting = || {
+            let s = engine.snapshot();
+            (s.queue_counts[0].0, s.queue_counts[3].0)
+        };
+        engine.apply_options(limit(1000));
+        for name in ["known-still.gif", "known-moving.gif"] {
+            engine.lock().history.add(&media.join(name));
+        }
+        rt.block_on(engine.load_dir(media));
+        let unopened = |opts: &Options| {
+            let mut names: Vec<String> = {
+                let inner = engine.lock();
+                let files = inner
+                    .queue
+                    .to_open(opts, &crate::history::History::load(root.join("none")).0);
+                files
+                    .iter()
+                    .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+                    .collect()
+            };
+            names.sort();
+            names
+        };
+        // Under a limit of 0 and with no history, everything left unopened would matter.
+        assert_eq!(
+            unopened(&limit(0)),
+            [
+                "known-moving.gif",
+                "known-still.gif",
+                "small-moving.gif",
+                "small-still.gif"
+            ]
+        );
+        // The known ones went through the video step before: only their GIF pass is left.
+        assert_eq!(waiting(), (1, 5));
+
+        engine.apply_options(limit(0));
+        assert_eq!(unopened(&limit(0)), ["known-moving.gif", "known-still.gif"]);
+        assert_eq!(waiting(), (2, 4));
+
+        engine.clear_history();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !unopened(&limit(0)).is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(waiting(), (3, 3));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Cancel while files are compared by content: nothing of the scan is loaded.
+    #[test]
+    fn cancel_reaches_the_content_comparison() {
+        let root = temp("cancel");
+        let media = root.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        std::fs::write(media.join("a.mp4"), b"content").unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (engine, steps) = new_engine(&rt, &root);
+        engine
+            .lock()
+            .history
+            .add_content([0; 16], 7, crate::history::Pass::Video);
+        *steps.cancel_at.lock().unwrap() = Some((ScanPhase::Contents, Arc::downgrade(&engine)));
+        rt.block_on(engine.load_dir(media.clone()));
+        let s = engine.snapshot();
+        assert_eq!((s.total_files, s.status), (0, Status::Idle));
+        *steps.cancel_at.lock().unwrap() = None;
+        rt.block_on(engine.load_dir(media));
+        let s = engine.snapshot();
+        assert_eq!((s.total_files, s.status), (1, Status::Ready));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

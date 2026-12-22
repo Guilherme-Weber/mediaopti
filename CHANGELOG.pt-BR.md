@@ -20,6 +20,12 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
   (conferindo quais GIFs e WebPs são animados, comparando com o histórico, comparando arquivos
   pelo conteúdo), com contagem e barra de progresso. Antes ele ficava parado no total de arquivos.
 
+### Modificado
+
+- **Exame mais rápido de bibliotecas grandes:** o exame só abre um GIF ou WebP quando ser animado
+  decide o que acontece com ele. Em uma biblioteca com 67.700 deles, só 3.200 ainda são abertos;
+  abrir todos levava minutos em um disco rígido.
+
 ### Corrigido
 
 - **Cancelar durante o exame:** era ignorado enquanto os arquivos eram comparados pelo conteúdo.

@@ -224,6 +224,7 @@ impl Engine {
         self.flush_history();
         self.log("Processed history cleared");
         self.send_state(true);
+        self.recheck_gifs_in_background();
     }
 }
 

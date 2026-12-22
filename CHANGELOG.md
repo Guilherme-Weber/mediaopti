@@ -19,6 +19,12 @@ before 3.1.0 are described in their
   which GIFs and WebPs are animated, comparing with the history, comparing files by content),
   with a count and a progress bar. It used to stand still at the total number of files.
 
+### Changed
+
+- **Faster scans of big libraries:** a scan opens a GIF or WebP only when being animated decides
+  what happens to it. On a library with 67,700 of them, all but 3,200 are no longer opened, which
+  took minutes on a hard disk.
+
 ### Fixed
 
 - **Cancel during a scan:** it was ignored while files were being compared by content.
