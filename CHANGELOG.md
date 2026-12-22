@@ -10,6 +10,8 @@ before 3.1.0 are described in their
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-22
+
 ### Added
 
 - **Images at the same time:** Settings > Images sets how many images run at once, up to 200
@@ -32,6 +34,7 @@ before 3.1.0 are described in their
   qualities at which beeim gives the same file again and again, and starts with the lowest one
   that differs, which often settles it. On 389 pictures, 885 s became 524 s at 80 and 838 s
   became 516 s at 85, with the same files as a result.
+- **Tools:** qpdf 12.4.4, which fixes security vulnerabilities.
 
 ### Fixed
 
@@ -496,7 +499,8 @@ executable grows from 15.1 MB to 19.8 MB (unwinding, which lets an error stay wi
 
 - Code for systems other than Windows (it was never built or tested).
 
-[Unreleased]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.7.1...HEAD
+[Unreleased]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.8.0...HEAD
+[3.8.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.8.0
 [3.7.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.1
 [3.7.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.0
 [3.6.3]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.6.3
