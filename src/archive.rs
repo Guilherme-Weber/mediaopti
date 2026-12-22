@@ -1079,6 +1079,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A rewritten archive is accepted only with exactly what it should hold.
+    #[test]
+    fn verify_notices_any_difference() {
+        let dir = std::env::temp_dir().join(format!("mo-zipverify-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.zip");
+        let mut z = ZipWriter::new(File::create(&path).unwrap());
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        z.start_file("a.txt", stored).unwrap();
+        z.write_all(b"the content").unwrap();
+        z.finish().unwrap();
+        let expected = |name: &[u8], data: &[u8], stored, dir| {
+            [Expected {
+                name: name.into(),
+                crc: crc32(data),
+                stored,
+                dir,
+            }]
+        };
+        let same = |e: &[Expected]| verify(&path, e).ok().unwrap();
+        assert!(same(&expected(b"a.txt", b"the content", true, false)));
+        assert!(!same(&expected(b"b.txt", b"the content", true, false)));
+        assert!(!same(&expected(b"a.txt", b"other content", true, false)));
+        assert!(!same(&expected(b"a.txt", b"the content", false, false)));
+        assert!(!same(&expected(b"a.txt", b"the content", true, true)));
+        assert!(!same(&[]));
+        // The directory still says the right CRC; the data no longer has it.
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.windows(11).position(|w| w == b"the content").unwrap();
+        bytes[at] ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        assert!(!same(&expected(b"a.txt", b"the content", true, false)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// An ODF-like document and a comic: same entries in the same order, `mimetype` still
     /// stored and first, text untouched, the picture smaller (lossless in the document).
     #[test]

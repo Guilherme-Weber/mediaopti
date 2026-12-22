@@ -129,24 +129,34 @@ pub fn install(release: &Release) -> Result<(), String> {
     let (Some(app_dir), Some(name)) = (exe.parent(), exe.file_name()) else {
         return Err("the app's location is unknown".into());
     };
-    install_into(release, app_dir, Path::new(name))
+    install_into(release, app_dir, Path::new(name), download)
+}
+
+/// About 90 MB: up to 30 minutes on a slow connection.
+fn download(url: &str, zip: &Path) -> Result<(), String> {
+    crate::tools::url_download_within(url, zip, 1800)
 }
 
 /// `exe_name`: the running program's file name. A portable copy may have been renamed; the
-/// new program takes that name, so the restart opens the new version.
+/// new program takes that name, so the restart opens the new version. `fetch` downloads a URL
+/// to a file; what it brings is only trusted after [`verify_download`].
 #[expect(
     clippy::disallowed_methods,
     reason = "the updater swaps the app's own files all-or-nothing (`*.mediaopti-old`), never a user's file"
 )]
-fn install_into(release: &Release, app_dir: &Path, exe_name: &Path) -> Result<(), String> {
+fn install_into(
+    release: &Release,
+    app_dir: &Path,
+    exe_name: &Path,
+    fetch: impl Fn(&str, &Path) -> Result<(), String>,
+) -> Result<(), String> {
     let stage = app_dir.join(STAGE);
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage)
         .map_err(|e| format!("cannot write to {}: {e}", app_dir.display()))?;
     let result = (|| {
         let zip = stage.join("download.zip");
-        // About 90 MB: up to 30 minutes on a slow connection.
-        crate::tools::url_download_within(&release.zip_url, &zip, 1800)?;
+        fetch(&release.zip_url, &zip)?;
         verify_download(&zip, release)?;
         let files = stage.join("files");
         let list = rename_program(&files, unpack(&zip, &files)?, exe_name)?;
@@ -565,7 +575,7 @@ mod tests {
             .spawn()
             .unwrap();
         let release = check_against(&dir, "0.0.1").unwrap().expect("a release");
-        let result = install_into(&release, &app, Path::new(EXE));
+        let result = install_into(&release, &app, Path::new(EXE), download);
         let _ = running.kill();
         let _ = running.wait();
         result.unwrap();
@@ -580,6 +590,48 @@ mod tests {
         remove_leftovers_in(&app);
         assert!(!old_name(&app.join(EXE)).exists());
         println!("installed {} into {}", release.version, app.display());
+    }
+
+    /// Only the very file the release names is installed: any other download, cut or changed,
+    /// leaves the app as it was.
+    #[test]
+    fn a_download_that_does_not_match_is_not_installed() {
+        use std::io::Write;
+        let dir = temp("digest");
+        let zip_path = dir.join("r.zip");
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        writer
+            .start_file(EXE, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"MZ new").unwrap();
+        writer.finish().unwrap();
+        let good = std::fs::read(&zip_path).unwrap();
+        let app = dir.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join(EXE), b"MZ old").unwrap();
+        let install = |sha256: String, zip_size: u64| {
+            let release = Release {
+                version: "9.0.0".into(),
+                page: String::new(),
+                zip_url: "https://example.com/r.zip".into(),
+                zip_size,
+                sha256,
+            };
+            install_into(&release, &app, Path::new(EXE), |_, to| {
+                std::fs::write(to, &good).map_err(|e| e.to_string())
+            })
+        };
+        let (sha, len) = (hex::encode(Sha256::digest(&good)), good.len() as u64);
+        let other = hex::encode(Sha256::digest(b"another file"));
+        assert!(install(other, len).unwrap_err().contains("checksum"));
+        assert!(install(sha.clone(), len + 1)
+            .unwrap_err()
+            .contains("incomplete"));
+        assert_eq!(std::fs::read(app.join(EXE)).unwrap(), b"MZ old");
+        assert!(!app.join(STAGE).exists());
+        install(sha, len).unwrap();
+        assert_eq!(std::fs::read(app.join(EXE)).unwrap(), b"MZ new");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
