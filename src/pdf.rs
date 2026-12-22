@@ -962,6 +962,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The two checks a rewritten PDF passes: the same pages with a sound structure, and pages
+    /// that look the same.
+    #[test]
+    fn a_pdf_with_other_pages_is_refused() {
+        let Some(c) = ctx(true) else {
+            skip_test!("PDF tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-pdfpages-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |n: &str| dir.join(n);
+        // The same picture, and one with a small dark square added.
+        for (name, extra) in [("a", ""), ("b", ",drawbox=x=40:y=40:w=30:h=30:t=fill")] {
+            let (png, pdf) = (path(&format!("{name}.png")), path(&format!("{name}.pdf")));
+            let source = format!("testsrc2=s=400x300{extra}");
+            let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source];
+            let mut args: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsStr::new).collect();
+            args.extend(["-frames:v".as_ref(), "1".as_ref(), png.as_os_str()]);
+            run_ok(&c.tools.ffmpeg, &args);
+            run_ok(
+                c.tools.get("mutool").unwrap(),
+                &[
+                    "convert".as_ref(),
+                    "-o".as_ref(),
+                    pdf.as_os_str(),
+                    png.as_os_str(),
+                ],
+            );
+        }
+        let (a, b, two, cut) = (
+            path("a.pdf"),
+            path("b.pdf"),
+            path("two.pdf"),
+            path("cut.pdf"),
+        );
+        run_ok(
+            c.tools.get("qpdf").unwrap(),
+            &[
+                "--empty".as_ref(),
+                "--pages".as_ref(),
+                a.as_os_str(),
+                a.as_os_str(),
+                "--".as_ref(),
+                two.as_os_str(),
+            ],
+        );
+        // The end of the file, with its cross-reference table, is missing: qpdf recovers the
+        // page but warns.
+        let data = std::fs::read(&a).unwrap();
+        std::fs::write(&cut, &data[..data.len() - 40]).unwrap();
+
+        let look = |x: &Path, y: &Path| pages_look_same(&c, x, y, &path("w")).unwrap();
+        assert_eq!(look(&a, &a), Some(100.0));
+        assert_eq!(look(&a, &b), None);
+        assert_eq!(look(&a, &two), None);
+
+        let reference = Reference::read(&c, &a).unwrap().expect("a sound PDF");
+        assert!(reference.accepts(&c, &b).unwrap());
+        assert!(!reference.accepts(&c, &two).unwrap());
+        assert_eq!(pages(&c, &cut).unwrap(), pages(&c, &a).unwrap());
+        assert!(!reference.accepts(&c, &cut).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn page_renders_that_cannot_be_read_are_not_identical() {
         let dir = std::env::temp_dir().join(format!("mo-pdfbytes-{}", std::process::id()));
