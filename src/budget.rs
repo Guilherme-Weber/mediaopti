@@ -1182,6 +1182,28 @@ mod tests {
             .is_some());
     }
 
+    /// Another image starts only with memory for it: the more were just let in, the more is
+    /// asked for, until they are counted by what they use.
+    #[test]
+    fn cpu_jobs_wait_for_memory() {
+        let probe = FakeProbe::new(16, 16);
+        let budget = ResourceBudget::with_probe(Arc::clone(&probe) as Arc<dyn SystemProbe>);
+        probe.set_commit(Some(IMAGE_MIN_FREE_COMMIT - 1));
+        assert!(budget.can_admit_cpu(0).0, "one image always runs");
+        assert!(!budget.can_admit_cpu(1).0);
+        probe.set_commit(Some(IMAGE_MIN_FREE_COMMIT));
+        assert!(budget.can_admit_cpu(1).0);
+        budget.record_cpu_admission();
+        assert!(!budget.can_admit_cpu(1).0, "the one just let in is counted");
+        probe.set_commit(Some(IMAGE_MIN_FREE_COMMIT + CPU_ADMISSION_RESERVE));
+        assert!(budget.can_admit_cpu(1).0);
+        std::thread::sleep(CPU_ADMISSION_WARMUP);
+        probe.set_commit(Some(IMAGE_MIN_FREE_COMMIT));
+        assert!(budget.can_admit_cpu(1).0, "it has its memory by now");
+        probe.set_commit(None);
+        assert!(budget.can_admit_cpu(1).0, "unknown memory never blocks");
+    }
+
     /// The folder on the file's own drive is a real one here: hidden while in use, and gone
     /// with its last job. The temp folder can't be created (no such drive), so it is not used.
     #[test]
