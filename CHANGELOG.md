@@ -28,6 +28,9 @@ before 3.1.0 are described in their
   of a processed one (about 4,400 in a big library, 60 to 100 seconds on a hard disk). Their
   hashes are now kept in `content-hashes.tsv`, in the data folder, and used while a file's size
   and date stay the same.
+- **Faster lossy PNGs at the 85 and 80 quality levels:** the search no longer tries the low
+  qualities at which beeim gives the same file again and again, and stops when even the lowest
+  one is too big. On 389 pictures at 80, 885 s became 616 s, with the same files as a result.
 
 ### Fixed
 

@@ -13,7 +13,7 @@
 //!   count. Encrypted and digitally signed PDFs are left alone.
 
 use crate::budget::SlotStep;
-use crate::image::{self, jpeg, Ctx, Encoder, Optimized};
+use crate::image::{self, jpeg, Ctx, Encoder, Method, Optimized};
 use crate::tools::{self, Capture, RunError};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -294,12 +294,7 @@ fn sequential(path: &Path) -> bool {
 
 /// JPEG re-encoders for the quality search, from a decoded `pnm`; ICC profiles in `keep` are
 /// carried over.
-fn reencoders<'a>(
-    ctx: &'a Ctx,
-    lw: &Path,
-    pnm: &Path,
-    keep: &jpeg::Segments,
-) -> Vec<(&'static str, u32, u32, Encoder<'a>)> {
+fn reencoders<'a>(ctx: &'a Ctx, lw: &Path, pnm: &Path, keep: &jpeg::Segments) -> Vec<Method<'a>> {
     let wrap = |tag: &'static str,
                 tool: &'static str,
                 args: fn(u32, &Path, &Path) -> Vec<OsString>|
@@ -320,7 +315,7 @@ fn reencoders<'a>(
     };
     let mut methods = Vec::new();
     if ctx.tools.has("cjpegli") {
-        methods.push((
+        methods.push(Method::new(
             "jpegli-q",
             84,
             100,
@@ -330,7 +325,7 @@ fn reencoders<'a>(
         ));
     }
     if ctx.tools.has("cjpeg") {
-        methods.push((
+        methods.push(Method::new(
             "mozjpeg-q",
             84,
             98,
