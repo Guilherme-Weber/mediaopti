@@ -1001,6 +1001,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Files the size of a processed one are compared by content: shown as a step, and read only
+    /// by the first scan that sees them.
+    #[test]
+    fn files_compared_by_content_are_read_once() {
+        let root = temp("contents");
+        let media = root.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+        let write = |name: &str, data: &[u8]| {
+            std::fs::write(media.join(name), data).unwrap();
+            let file = std::fs::File::options()
+                .write(true)
+                .open(media.join(name))
+                .unwrap();
+            file.set_modified(hour_ago).unwrap();
+        };
+        write("same.mp4", b"processed");
+        write("other.mp4", b"different");
+        write("longer.mp4", b"another size");
+        let processed = root.join("processed");
+        std::fs::write(&processed, b"processed").unwrap();
+        let hash = crate::history::hash_file(&processed).unwrap();
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let scan = || {
+            let (engine, rec) = new_engine(&rt, &root);
+            engine
+                .lock()
+                .history
+                .add_content(hash, 9, crate::history::Pass::Video);
+            engine.apply_options(Options::default());
+            rt.block_on(engine.load_dir(media.clone()));
+            let steps = rec.steps.lock().unwrap().clone();
+            assert!(steps.contains(&(ScanPhase::Contents, 2)), "{steps:?}");
+            engine.snapshot().pending_files
+        };
+        assert_eq!(scan(), 2, "same.mp4 is known by its content");
+        // Its bytes now differ, unseen (same size and time): not read again, it is still known,
+        // here from another folder's point of view (a new location history).
+        write("same.mp4", b"DIFFERENT");
+        let _ = std::fs::remove_file(root.join("appdata").join("processedFiles.txt"));
+        assert_eq!(scan(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Cancel while files are compared by content: nothing of the scan is loaded.
     #[test]
     fn cancel_reaches_the_content_comparison() {
@@ -1022,6 +1067,49 @@ mod tests {
         rt.block_on(engine.load_dir(media));
         let s = engine.snapshot();
         assert_eq!((s.total_files, s.status), (1, Status::Ready));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Two scans of `MEDIAOPTI_BENCH_SCAN` with every file the size of a processed one:
+    /// how long comparing them by content takes the first time and the next.
+    #[test]
+    #[ignore = "benchmark on a folder of copies (MEDIAOPTI_BENCH_SCAN)"]
+    fn scan_contents_twice() {
+        let media =
+            PathBuf::from(std::env::var("MEDIAOPTI_BENCH_SCAN").expect("set MEDIAOPTI_BENCH_SCAN"));
+        let root = temp("bench");
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut sizes = Vec::new();
+        for e in walkdir::WalkDir::new(&media)
+            .into_iter()
+            .filter_map(Result::ok)
+        {
+            sizes.push(e.metadata().unwrap().len());
+        }
+        for run in ["first", "next"] {
+            let (engine, _) = new_engine(&rt, &root);
+            for (i, size) in sizes.iter().enumerate() {
+                let mut other = [0; 16];
+                other[..8].copy_from_slice(&i.to_le_bytes());
+                engine
+                    .lock()
+                    .history
+                    .add_content(other, *size, crate::history::Pass::Video);
+                let lossy = crate::history::Pass::image(true, false, 80);
+                engine.lock().history.add_content(other, *size, lossy);
+            }
+            engine.apply_options(Options {
+                images: ImageMode::Lossy,
+                ..Options::default()
+            });
+            let started = std::time::Instant::now();
+            rt.block_on(engine.load_dir(media.clone()));
+            println!(
+                "{run} scan of {} files: {:.2} s",
+                sizes.len(),
+                started.elapsed().as_secs_f64()
+            );
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

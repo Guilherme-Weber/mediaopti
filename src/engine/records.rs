@@ -4,16 +4,19 @@ use super::replace::is_generated_name;
 use super::scan::{ScanPhase, ScanProgress};
 use super::{Engine, Status, HISTORY_SAVE_DELAY};
 use crate::args;
+use crate::hash_cache::HashCache;
 use crate::history::{self, ContentHash};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// Content-hashes files on a few threads (disk-bound; more threads would only seek more),
-/// counting them in `scan`. After `cancel` the files left come back without a hash (one entry
+/// counting them in `scan`; one read by an earlier scan and unchanged since comes from `cache`.
+/// After `cancel` the files left come back without a hash (one entry
 /// per file, in order, either way).
 pub(super) fn hash_files_parallel(
     files: &[PathBuf],
+    cache: &HashCache,
     cancel: &AtomicBool,
     scan: &ScanProgress,
 ) -> Vec<(PathBuf, Option<ContentHash>)> {
@@ -27,7 +30,7 @@ pub(super) fn hash_files_parallel(
                     part.iter()
                         .map(|f| {
                             let hash = (!cancel.load(Ordering::Relaxed))
-                                .then(|| history::hash_file(f).ok())
+                                .then(|| cache.hash_file(f).ok())
                                 .flatten();
                             scan.step();
                             (f.clone(), hash)
@@ -182,9 +185,19 @@ impl Engine {
         self.scan.begin(ScanPhase::Contents, candidates.len());
         self.send_state(true);
         let (cancel, scan) = (Arc::clone(&self.scan_cancel), Arc::clone(&self.scan));
-        let hashed = self
-            .blocking(move || hash_files_parallel(&candidates, &cancel, &scan))
+        let data_dir = self.data_dir.clone();
+        let (hashed, saved) = self
+            .blocking(move || {
+                let cache = HashCache::load(&data_dir);
+                let hashed = hash_files_parallel(&candidates, &cache, &cancel, &scan);
+                (hashed, cache.save())
+            })
             .await;
+        if let Err(err) = saved {
+            self.log(format!(
+                "Could not save the content check: the next scan does it again ({err})"
+            ));
+        }
         self.scan.begin(ScanPhase::History, 0);
         let hits = {
             let mut inner = self.lock();
@@ -243,9 +256,10 @@ mod tests {
             std::fs::write(f, f.to_string_lossy().as_bytes()).unwrap();
         }
         let scan = ScanProgress::default();
+        let cache = HashCache::load(&dir);
         for cancelled in [false, true] {
             scan.begin(ScanPhase::Contents, files.len());
-            let r = hash_files_parallel(&files, &AtomicBool::new(cancelled), &scan);
+            let r = hash_files_parallel(&files, &cache, &AtomicBool::new(cancelled), &scan);
             assert!(r.iter().map(|(f, _)| f).eq(&files));
             assert!(r.iter().all(|(_, h)| h.is_none() == cancelled));
             assert_eq!(scan.snapshot().done, files.len());

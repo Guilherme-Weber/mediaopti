@@ -1292,6 +1292,10 @@ msgid "{} empty (0-byte) file(s) left out: nothing to optimize"
 msgstr "{} arquivo(s) vazio(s) (0 byte) deixado(s) de fora: nada a otimizar"
 
 msgctxt "log"
+msgid "Could not save the content check: the next scan does it again ({})"
+msgstr "Não foi possível salvar a comparação por conteúdo: o próximo exame a refaz ({})"
+
+msgctxt "log"
 msgid "Could not save the settings in {}: {}"
 msgstr "Não foi possível salvar as configurações em {}: {}"
 

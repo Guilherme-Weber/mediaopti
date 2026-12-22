@@ -20,11 +20,15 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
   (conferindo quais GIFs e WebPs são animados, comparando com o histórico, comparando arquivos
   pelo conteúdo), com contagem e barra de progresso. Antes ele ficava parado no total de arquivos.
 
-### Modificado
+### Alterado
 
 - **Exame mais rápido de bibliotecas grandes:** o exame só abre um GIF ou WebP quando ser animado
-  decide o que acontece com ele. Em uma biblioteca com 67.700 deles, só 3.200 ainda são abertos;
-  abrir todos levava minutos em um disco rígido.
+  decide o que acontece com ele. Em uma biblioteca com 67.700 deles, só 3.200 ainda são abertos
+  (em um disco rígido, cada um é um movimento da cabeça de leitura).
+- **Arquivos comparados pelo conteúdo são lidos uma vez só:** todo exame lia inteiros os arquivos
+  com o mesmo tamanho de um já processado (cerca de 4.400 em uma biblioteca grande, 60 a 100
+  segundos em um disco rígido). Os hashes deles agora ficam em `content-hashes.tsv`, na pasta de
+  dados, e valem enquanto o tamanho e a data do arquivo forem os mesmos.
 
 ### Corrigido
 

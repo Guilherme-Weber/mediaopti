@@ -40,6 +40,7 @@ mod engine_tests;
 mod format;
 #[cfg(test)]
 mod fuzz;
+mod hash_cache;
 mod history;
 mod i18n;
 mod image;

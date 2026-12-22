@@ -22,8 +22,12 @@ before 3.1.0 are described in their
 ### Changed
 
 - **Faster scans of big libraries:** a scan opens a GIF or WebP only when being animated decides
-  what happens to it. On a library with 67,700 of them, all but 3,200 are no longer opened, which
-  took minutes on a hard disk.
+  what happens to it. On a library with 67,700 of them, only 3,200 are still opened (on a hard
+  disk, each one is a seek).
+- **Files compared by content are read once:** every scan read whole the files that have the size
+  of a processed one (about 4,400 in a big library, 60 to 100 seconds on a hard disk). Their
+  hashes are now kept in `content-hashes.tsv`, in the data folder, and used while a file's size
+  and date stay the same.
 
 ### Fixed
 

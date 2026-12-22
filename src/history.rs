@@ -221,7 +221,7 @@ pub fn hash_file(file: &Path) -> std::io::Result<ContentHash> {
     Ok(hasher.finalize().into())
 }
 
-fn parse_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
+pub(crate) fn parse_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
     let mut out = [0u8; N];
     hex::decode_to_slice(text, &mut out).ok()?;
     Some(out)
