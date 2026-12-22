@@ -90,7 +90,7 @@ if (-not $SkipToolCheck) {
     $report = & (Join-Path $PSScriptRoot 'check-tools.ps1') 6>&1 | Out-String
     Write-Host $report.Trim()
     if ($report -notmatch 'Every packaged tool is at its latest version') {
-        throw 'a packaged tool has a newer version: update and test it, or pass -SkipToolCheck'
+        throw 'a packaged tool has a newer version (update and test it) or could not be checked (see above); -SkipToolCheck goes on anyway'
     }
 }
 

@@ -43,7 +43,8 @@ cmake --build $build --target cjpegli
 if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 
 $exe = Join-Path $build 'tools\cjpegli.exe'
-$deps = & objdump -p $exe 2>$null | Select-String 'DLL Name: (.+)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
+$deps = @(& objdump -p $exe | Select-String 'DLL Name: (.+)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() })
+if ($LASTEXITCODE -ne 0 -or $deps.Count -eq 0) { throw 'objdump could not list the DLLs cjpegli.exe needs' }
 $foreign = $deps | Where-Object { $_ -notmatch '^(KERNEL32|msvcrt|ADVAPI32|USER32|ucrtbase|api-ms-.*)\.dll$' }
 if ($foreign) { throw "cjpegli.exe needs DLLs that are not part of Windows: $($foreign -join ', ')" }
 
