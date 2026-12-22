@@ -1038,9 +1038,7 @@ mod tests {
     #[test]
     #[ignore = "writes a parity dump; needs ARGS_DUMP"]
     fn dump_all_args() {
-        let Ok(out) = std::env::var("ARGS_DUMP") else {
-            return;
-        };
+        let out = std::env::var("ARGS_DUMP").expect("set ARGS_DUMP");
         let mut rows = Vec::new();
         for encoder in ALLOWED_ENCODERS {
             for crf in [20, 23, 26] {

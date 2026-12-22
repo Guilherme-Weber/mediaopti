@@ -263,7 +263,6 @@ impl Engine {
         )
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn new_with_runners(
         ui: Box<dyn Ui>,
         data_dir: &Path,
@@ -273,8 +272,12 @@ impl Engine {
         cpu_runner: Arc<dyn images::CpuRunner>,
     ) -> Arc<Self> {
         system::put_app_in_kill_on_exit_job();
-        let history = History::load(data_dir.join("processedFiles.txt"));
-        let (journal, placeholders) = replace::CommitJournal::open(data_dir);
+        let (history, mut problems) = History::load(data_dir.join("processedFiles.txt"));
+        let (journal, placeholders, unread) = replace::CommitJournal::open(data_dir);
+        problems.extend(unread);
+        for problem in problems {
+            ui.log(problem);
+        }
         let image_tools = crate::tools::Tools::discover(ffmpeg_path.clone(), data_dir);
         if placeholders > 0 {
             ui.log(format!(

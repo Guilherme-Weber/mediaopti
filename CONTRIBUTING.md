@@ -39,7 +39,9 @@ cargo llvm-cov --locked --summary-only   # coverage (82.7% of lines on 2026-12-1
 ```
 
 The code follows rustfmt's default style (`cargo fmt` before a commit). Clippy runs with
-warnings as errors. Tests that need a missing tool skip themselves and say so;
+warnings as errors. A warning is solved, not silenced: `#[allow]` is itself a warning
+(`allow_attributes` in `Cargo.toml`), and the few exceptions are `#[expect(..., reason = "...")]`,
+which fails once the warning it expects is gone. Tests that need a missing tool skip themselves and say so;
 set `MEDIAOPTI_REQUIRE_TOOLS=1` to make any skip fail (as `scripts/release.ps1` does). CI runs
 the formatting check, Clippy, `cargo audit`, the non-GPU tests and a coverage summary (no
 fixed target: a drop in a module a change touches is a reason to look at it) on every push, and rejects text files containing

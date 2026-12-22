@@ -19,9 +19,32 @@ before 3.1.0 are described in their
   which GIFs and WebPs are animated, comparing with the history, comparing files by content),
   with a count and a progress bar. It used to stand still at the total number of files.
 
+### Changed
+
+- **Faster scans of big libraries:** a scan opens a GIF or WebP only when being animated decides
+  what happens to it. On a library with 67,700 of them, only 3,200 are still opened (on a hard
+  disk, each one is a seek).
+- **Files compared by content are read once:** every scan read whole the files that have the size
+  of a processed one (about 4,400 in a big library, 60 to 100 seconds on a hard disk). Their
+  hashes are now kept in `content-hashes.tsv`, in the data folder, and used while a file's size
+  and date stay the same.
+- **Faster lossy PNGs at the 85 and 80 quality levels:** the search no longer tries the low
+  qualities at which beeim gives the same file again and again, and starts with the lowest one
+  that differs, which often settles it. On 389 pictures, 885 s became 524 s at 80 and 838 s
+  became 516 s at 85, with the same files as a result.
+
 ### Fixed
 
 - **Cancel during a scan:** it was ignored while files were being compared by content.
+- **Same content is decided by the content:** two files from which nothing could be decoded
+  (a damaged picture, PDF page or audio track) compared as equal, and a CBR compared with an
+  existing CBZ by checksum only, without the files of a folder that could not be listed. They
+  now count as different unless their content was read and matches.
+- **Errors that were not shown:** a history, settings, journal or backup folder list that can't be
+  read or saved is now named in the activity log, instead of being taken as empty or as saved. A
+  tool whose output was cut by a read error is a failure of the tool.
+- **Untranslated texts:** the warning about processing a whole drive and two progress
+  texts appeared in English in the Brazilian Portuguese interface.
 
 ## [3.7.1] - 2026-12-13
 

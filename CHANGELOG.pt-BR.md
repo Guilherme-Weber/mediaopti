@@ -20,9 +20,33 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
   (conferindo quais GIFs e WebPs são animados, comparando com o histórico, comparando arquivos
   pelo conteúdo), com contagem e barra de progresso. Antes ele ficava parado no total de arquivos.
 
+### Alterado
+
+- **Exame mais rápido de bibliotecas grandes:** o exame só abre um GIF ou WebP quando ser animado
+  decide o que acontece com ele. Em uma biblioteca com 67.700 deles, só 3.200 ainda são abertos
+  (em um disco rígido, cada um é um movimento da cabeça de leitura).
+- **Arquivos comparados pelo conteúdo são lidos uma vez só:** todo exame lia inteiros os arquivos
+  com o mesmo tamanho de um já processado (cerca de 4.400 em uma biblioteca grande, 60 a 100
+  segundos em um disco rígido). Os hashes deles agora ficam em `content-hashes.tsv`, na pasta de
+  dados, e valem enquanto o tamanho e a data do arquivo forem os mesmos.
+- **PNGs com perda mais rápidos nos níveis de qualidade 85 e 80:** a busca não tenta mais as
+  qualidades baixas em que o beeim gera sempre o mesmo arquivo, e começa pela menor que muda o
+  resultado, que muitas vezes já resolve. Em 389 imagens, 885 s viraram 524 s no nível 80 e 838 s
+  viraram 516 s no 85, com os mesmos arquivos no fim.
+
 ### Corrigido
 
 - **Cancelar durante o exame:** era ignorado enquanto os arquivos eram comparados pelo conteúdo.
+- **Conteúdo igual é decidido pelo conteúdo:** dois arquivos dos quais nada pôde ser
+  decodificado (imagem, página de PDF ou faixa de áudio danificada) contavam como iguais, e um CBR
+  era comparado com um CBZ já existente só pela soma de verificação, sem os arquivos de uma pasta
+  que não pôde ser listada. Agora só contam como iguais quando o conteúdo foi lido e confere.
+- **Erros que não apareciam:** um histórico, configurações, diário de recuperação ou lista de
+  pastas de backup que não pode ser lido ou salvo agora aparece no registro de atividade, em vez
+  de ser tratado como vazio ou como salvo. Uma ferramenta cuja saída foi cortada por um erro de
+  leitura conta como falha da ferramenta.
+- **Textos sem tradução:** o aviso sobre processar uma unidade inteira e dois textos de andamento
+  apareciam em inglês na interface em português.
 
 ## [3.7.1] - 2026-12-13
 

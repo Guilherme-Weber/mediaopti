@@ -446,15 +446,10 @@ fn unfinished_probes_never_decide() {
         fn encode<'a>(
             &'a self,
             engine: &'a Arc<Engine>,
-            worker_id: u32,
-            input: &'a Path,
-            tmp: &'a Path,
-            display: &'a str,
+            job: crate::engine::ffmpeg::EncodeJob<'a>,
             plan: &'a crate::video_spec::EncodePlan,
-            cancel: &'a tokio_util::sync::CancellationToken,
         ) -> crate::engine::ffmpeg::BoxFuture<'a, crate::engine::ffmpeg::Attempt> {
-            crate::engine::ffmpeg::FfmpegAdapter
-                .encode(engine, worker_id, input, tmp, display, plan, cancel)
+            crate::engine::ffmpeg::FfmpegAdapter.encode(engine, job, plan)
         }
         fn measure_vmaf<'a>(
             &'a self,

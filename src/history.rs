@@ -221,7 +221,7 @@ pub fn hash_file(file: &Path) -> std::io::Result<ContentHash> {
     Ok(hasher.finalize().into())
 }
 
-fn parse_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
+pub(crate) fn parse_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
     let mut out = [0u8; N];
     hex::decode_to_slice(text, &mut out).ok()?;
     Some(out)
@@ -234,59 +234,80 @@ fn parse_content_line(line: &str) -> Option<(ContentHash, u64, u8)> {
     Some((hash, size, mode_flag(parts.next().unwrap_or(VIDEO_MODE))))
 }
 
+enum Line<'a> {
+    /// The file's size, before its first line (to size the tables).
+    Size(u64),
+    Text(&'a str),
+}
+
+/// Streams a text file's lines (a line that isn't UTF-8 is skipped). A file that doesn't exist
+/// has none; any other failure is an error, never the end of the file.
+fn for_each_line(path: &Path, mut each: impl FnMut(Line<'_>)) -> std::io::Result<()> {
+    use std::io::BufRead;
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err),
+    };
+    each(Line::Size(file.metadata()?.len()));
+    let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);
+    let mut buf = Vec::with_capacity(128);
+    while reader.read_until(b'\n', &mut buf)? > 0 {
+        if let Ok(line) = std::str::from_utf8(&buf) {
+            each(Line::Text(line));
+        }
+        buf.clear();
+    }
+    Ok(())
+}
+
+fn unread(path: &Path, err: &std::io::Error) -> String {
+    format!(
+        "Could not read all of {}: {err}. Files already processed may be queued again",
+        path.display()
+    )
+}
+
 impl History {
     /// `path` is the location history; the content history sits next to it.
     /// Streams both files line-by-line with pre-allocated table capacities (avoids reading
     /// tens of megabytes twice into memory and repeated rehashes on 1M+ entries).
-    pub fn load(path: PathBuf) -> Self {
-        use std::io::BufRead;
+    ///
+    /// The second value says what could not be read, if anything: the entries after that point
+    /// are not known, so files already processed may be queued again.
+    pub fn load(path: PathBuf) -> (Self, Vec<String>) {
+        let mut problems = Vec::new();
         let mut hashes = HashSet::new();
-        if let Ok(file) = std::fs::File::open(&path) {
-            if let Ok(meta) = file.metadata() {
-                hashes.reserve((meta.len() / 65) as usize);
-            }
-            let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);
-            let mut buf = Vec::with_capacity(128);
-            loop {
-                buf.clear();
-                match reader.read_until(b'\n', &mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        if let Ok(line) = std::str::from_utf8(&buf) {
-                            if let Some(h) = parse_hex::<32>(line.trim()) {
-                                hashes.insert(h);
-                            }
-                        }
-                    }
+        let read = for_each_line(&path, |event| match event {
+            Line::Size(bytes) => hashes.reserve((bytes / 65) as usize),
+            Line::Text(line) => {
+                if let Some(h) = parse_hex::<32>(line.trim()) {
+                    hashes.insert(h);
                 }
             }
+        });
+        if let Err(err) = read {
+            problems.push(unread(&path, &err));
         }
         let content_path = path.with_file_name("processed-content.tsv");
         let (mut content, mut sizes) = (HashMap::new(), HashMap::new());
-        if let Ok(file) = std::fs::File::open(&content_path) {
-            if let Ok(meta) = file.metadata() {
-                let est = (meta.len() / 48) as usize;
+        let read = for_each_line(&content_path, |event| match event {
+            Line::Size(bytes) => {
+                let est = (bytes / 48) as usize;
                 content.reserve(est);
                 sizes.reserve(est / 2);
             }
-            let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);
-            let mut buf = Vec::with_capacity(128);
-            loop {
-                buf.clear();
-                match reader.read_until(b'\n', &mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        if let Ok(line) = std::str::from_utf8(&buf) {
-                            if let Some((hash, size, flag)) = parse_content_line(line) {
-                                *content.entry(hash).or_insert(0) |= flag;
-                                *sizes.entry(size).or_insert(0) |= flag;
-                            }
-                        }
-                    }
+            Line::Text(line) => {
+                if let Some((hash, size, flag)) = parse_content_line(line) {
+                    *content.entry(hash).or_insert(0) |= flag;
+                    *sizes.entry(size).or_insert(0) |= flag;
                 }
             }
+        });
+        if let Err(err) = read {
+            problems.push(unread(&content_path, &err));
         }
-        Self {
+        let history = Self {
             path,
             hashes,
             unsaved: Vec::new(),
@@ -295,7 +316,8 @@ impl History {
             sizes,
             unsaved_content: Vec::new(),
             needs_rewrite: false,
-        }
+        };
+        (history, problems)
     }
 
     pub fn len(&self) -> usize {
@@ -651,6 +673,25 @@ mod tests {
 
     /// Checking an image hashes its path once and continues per mode: every mode must still
     /// find the entries written with the full key (the history's format is unchanged).
+    /// A history that can't be read is not an empty one: the entries read stay, and it is said.
+    #[test]
+    fn an_unreadable_history_is_reported() {
+        let dir = temp("unreadable");
+        let path = dir.join("processedFiles.txt");
+        assert!(History::load(path.clone()).1.is_empty(), "a new one: fine");
+        std::fs::write(&path, format!("{}\n", hex::encode([7u8; 32]))).unwrap();
+        // A folder in its place can't be opened as a file.
+        std::fs::create_dir_all(dir.join("processed-content.tsv")).unwrap();
+        let (h, problems) = History::load(path);
+        assert_eq!(h.hashes.len(), 1);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("processed-content.tsv"),
+            "{problems:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn image_checks_find_every_mode() {
         let file = Path::new(r"F:\Pictures\Á pasta\foto 1.png");
@@ -658,7 +699,8 @@ mod tests {
             for strip in [false, true] {
                 let mut h = History::load(
                     temp(&format!("modes-{lossy}-{strip}")).join("processedFiles.txt"),
-                );
+                )
+                .0;
                 let done = Pass::image(lossy, strip, 93);
                 h.hashes.insert(hash_image_path(file, done.as_wire_str()));
                 // A lossy entry covers both requests; a stripped one covers any.
@@ -705,14 +747,14 @@ mod tests {
     #[test]
     fn a_save_taken_and_written_later_loses_nothing() {
         let dir = temp("savejob");
-        let mut h = History::load(dir.join("processedFiles.txt"));
+        let mut h = History::load(dir.join("processedFiles.txt")).0;
         h.add(Path::new(r"C:\v\a.mp4"));
         let job = h.take_save().unwrap();
         assert!(h.take_save().is_none(), "nothing left to save");
         h.add(Path::new(r"C:\v\b.mp4"));
         job.write().unwrap();
         h.save().unwrap();
-        let again = History::load(dir.join("processedFiles.txt"));
+        let again = History::load(dir.join("processedFiles.txt")).0;
         assert!(
             again.contains(Path::new(r"C:\v\a.mp4")) && again.contains(Path::new(r"C:\v\b.mp4"))
         );
@@ -720,7 +762,7 @@ mod tests {
         // Its folder is a file: the save fails and the entry stays to be saved.
         let blocked = dir.join("blocked");
         std::fs::write(&blocked, b"").unwrap();
-        let mut h = History::load(blocked.join("processedFiles.txt"));
+        let mut h = History::load(blocked.join("processedFiles.txt")).0;
         h.add(Path::new(r"C:\v\c.mp4"));
         let job = h.take_save().unwrap();
         assert!(job.write().is_err());
@@ -755,7 +797,7 @@ mod tests {
             format!("{}\t10\tvideo\n{}", hex::encode(h1), &hex::encode(h2)[..10]),
         )
         .unwrap();
-        let mut h = History::load(path.clone());
+        let mut h = History::load(path.clone()).0;
         assert!(
             h.contains(Path::new(r"C:\a.mp4")) && h.contains(Path::new(r"C:\b.mp4")),
             "lines lost around unreadable bytes"
@@ -764,11 +806,13 @@ mod tests {
         // The cut-off content line is ended before the next one is added.
         let (path3, line) = h.add_content_now([3u8; 16], 30, Pass::Video).unwrap();
         append_lines(&path3, &line, true).unwrap();
-        assert!(History::load(path.clone()).contains_content(&[3u8; 16], Pass::Video));
+        assert!(History::load(path.clone())
+            .0
+            .contains_content(&[3u8; 16], Pass::Video));
 
         // A stripped pass on content known from a plain lossy pass is noted durably too
         // (the check took any shared bit as "already known").
-        let mut h = History::load(path.clone());
+        let mut h = History::load(path.clone()).0;
         h.add_content([4u8; 16], 40, Pass::image(true, false, 93));
         let (p, line) = h
             .add_content_now([4u8; 16], 40, Pass::image(true, true, 93))
@@ -779,7 +823,9 @@ mod tests {
                 .is_none(),
             "now known"
         );
-        assert!(History::load(path).contains_content(&[4u8; 16], Pass::image(true, true, 93)));
+        assert!(History::load(path)
+            .0
+            .contains_content(&[4u8; 16], Pass::image(true, true, 93)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -820,7 +866,7 @@ mod tests {
         let a = hex::encode(hash_path(Path::new(r"C:\v\a.mp4")));
         std::fs::write(&file, format!("{a}\n\n  zz-not-hex  ")).unwrap();
 
-        let mut h = History::load(file.clone());
+        let mut h = History::load(file.clone()).0;
         assert_eq!(h.len(), 1);
         assert!(h.contains(Path::new(r"C:\v\a.mp4")));
         assert!(!h.add(Path::new(r"C:\v\a.mp4")));
@@ -832,12 +878,12 @@ mod tests {
         let saved = std::fs::read_to_string(&file).unwrap();
         assert!(saved.starts_with(&format!("{a}\n\n  zz-not-hex  \n")));
         assert!(!saved.ends_with('\n'));
-        assert_eq!(History::load(file.clone()).len(), 3);
+        assert_eq!(History::load(file.clone()).0.len(), 3);
 
         h.clear();
         assert!(h.add(Path::new(r"C:\v\d.mp4")));
         h.save().unwrap();
-        let reloaded = History::load(file);
+        let reloaded = History::load(file).0;
         assert_eq!(reloaded.len(), 1);
         assert!(reloaded.contains(Path::new(r"C:\v\d.mp4")));
         let _ = std::fs::remove_dir_all(dir);
@@ -853,7 +899,7 @@ mod tests {
             "e67a4fc97c7ac57455fe91c3a7a91279\t336517\tlossless-normal\nnot a line\n",
         )
         .unwrap();
-        let mut h = History::load(file.clone());
+        let mut h = History::load(file.clone()).0;
         let img = parse_hex::<16>("e67a4fc97c7ac57455fe91c3a7a91279").unwrap();
         assert!(h.contains_content(&img, Pass::image(false, false, 93)));
         assert!(
@@ -884,7 +930,7 @@ mod tests {
         let text = std::fs::read_to_string(dir.join("processed-content.tsv")).unwrap();
         assert_eq!(text.matches("\tvideo\n").count(), 1);
 
-        let mut r = History::load(file);
+        let mut r = History::load(file).0;
         assert!(r.contains_content(&vid, Pass::Video));
         assert!(
             r.contains_content(&img, Pass::image(true, false, 93)),

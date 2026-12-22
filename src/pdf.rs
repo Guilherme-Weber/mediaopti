@@ -13,7 +13,7 @@
 //!   count. Encrypted and digitally signed PDFs are left alone.
 
 use crate::budget::SlotStep;
-use crate::image::{self, jpeg, Ctx, Encoder, Optimized};
+use crate::image::{self, jpeg, Ctx, Encoder, Method, Optimized};
 use crate::tools::{self, Capture, RunError};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -235,10 +235,12 @@ fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<
         {
             return Ok(None);
         }
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).map_or_else(
-            |_| Vec::new(),
-            |d| d.filter_map(|e| e.ok().map(|e| e.path())).collect(),
-        );
+        let Ok(mut files) = std::fs::read_dir(&dir).and_then(|d| {
+            d.map(|e| Ok(e?.path()))
+                .collect::<std::io::Result<Vec<_>>>()
+        }) else {
+            return Ok(None);
+        };
         files.sort();
         rendered.push(files);
     }
@@ -249,7 +251,7 @@ fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<
     let diff_pairs: Vec<(&PathBuf, &PathBuf)> = rendered[0]
         .iter()
         .zip(&rendered[1])
-        .filter(|(x, y)| std::fs::read(x).ok() != std::fs::read(y).ok())
+        .filter(|(x, y)| !same_bytes(x, y))
         .collect();
     let lowest = if diff_pairs.is_empty() {
         Some(100.0_f64)
@@ -271,6 +273,11 @@ fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<
     Ok(lowest)
 }
 
+/// Whether two files were both read and hold the same bytes.
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b)
+}
+
 struct Update {
     json: PathBuf,
     lossless: usize,
@@ -287,12 +294,7 @@ fn sequential(path: &Path) -> bool {
 
 /// JPEG re-encoders for the quality search, from a decoded `pnm`; ICC profiles in `keep` are
 /// carried over.
-fn reencoders<'a>(
-    ctx: &'a Ctx,
-    lw: &Path,
-    pnm: &Path,
-    keep: &jpeg::Segments,
-) -> Vec<(&'static str, u32, u32, Encoder<'a>)> {
+fn reencoders<'a>(ctx: &'a Ctx, lw: &Path, pnm: &Path, keep: &jpeg::Segments) -> Vec<Method<'a>> {
     let wrap = |tag: &'static str,
                 tool: &'static str,
                 args: fn(u32, &Path, &Path) -> Vec<OsString>|
@@ -313,7 +315,7 @@ fn reencoders<'a>(
     };
     let mut methods = Vec::new();
     if ctx.tools.has("cjpegli") {
-        methods.push((
+        methods.push(Method::new(
             "jpegli-q",
             84,
             100,
@@ -323,7 +325,7 @@ fn reencoders<'a>(
         ));
     }
     if ctx.tools.has("cjpeg") {
-        methods.push((
+        methods.push(Method::new(
             "mozjpeg-q",
             84,
             98,
@@ -437,6 +439,13 @@ fn optimize_images(
         threads: 1,
         ..ctx.sub_job()
     };
+    let document = PdfImages {
+        deref: &deref,
+        soft_masks: &soft_masks,
+        work,
+        lossy,
+        keep_ratio,
+    };
     let (mut items, _) = ctx.budget.parallel_on_slots(
         ctx.slots.as_ref(),
         image_entries,
@@ -445,22 +454,10 @@ fn optimize_images(
         ctx.progress.as_deref(),
         |(n, key, obj), single_slot| {
             let img_ctx = if single_slot { &single_ctx } else { &multi_ctx };
-            Ok(
-                match optimize_pdf_image(
-                    img_ctx,
-                    n,
-                    key,
-                    obj,
-                    &deref,
-                    &soft_masks,
-                    work,
-                    lossy,
-                    keep_ratio,
-                )? {
-                    Some(item) => SlotStep::Item(item),
-                    None => SlotStep::Skip,
-                },
-            )
+            Ok(match optimize_pdf_image(img_ctx, &document, n, key, obj)? {
+                Some(item) => SlotStep::Item(item),
+                None => SlotStep::Skip,
+            })
         },
     )?;
     let (mut update, mut n_lossless, mut n_lossy) = (Map::new(), 0, 0);
@@ -529,23 +526,37 @@ fn parse_raw_image_spec(
     Some((w, h, comps))
 }
 
+/// What the pictures of one PDF share while they are optimized.
+struct PdfImages<'a, D> {
+    /// Follows a reference to the object it names.
+    deref: &'a D,
+    /// Objects used as another picture's transparency: never touched.
+    soft_masks: &'a HashSet<&'a str>,
+    work: &'a Path,
+    lossy: bool,
+    /// A lossy version must be at most this share of the best lossless size.
+    keep_ratio: f64,
+}
+
 /// Optimizes a single `/Image` stream object from a qpdf JSON export.
-#[allow(clippy::too_many_arguments)]
 #[expect(
     clippy::disallowed_methods,
     reason = "copies a picture into the job's own work folder"
 )]
 fn optimize_pdf_image(
     ctx: &Ctx,
+    document: &PdfImages<'_, impl Fn(&Value) -> Value>,
     n: usize,
     key: &str,
     obj: &Value,
-    deref: &impl Fn(&Value) -> Value,
-    soft_masks: &HashSet<&str>,
-    work: &Path,
-    lossy: bool,
-    keep_ratio: f64,
 ) -> Result<Option<(String, Value, bool)>, RunError> {
+    let PdfImages {
+        deref,
+        soft_masks,
+        work,
+        lossy,
+        keep_ratio,
+    } = *document;
     let (Some(dict), Some(file)) = (
         obj.pointer("/stream/dict").and_then(Value::as_object),
         obj.pointer("/stream/datafile")
@@ -780,7 +791,14 @@ mod tests {
             .join("bin")
             .join("ffmpeg.exe");
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
-        let need = ["qpdf", "mutool", "jpegtran", "djpeg", "ssimulacra2"];
+        let need = [
+            "qpdf",
+            "mutool",
+            "jpegtran",
+            "djpeg",
+            "cjpeg",
+            "ssimulacra2",
+        ];
         (ffmpeg.exists() && need.iter().all(|n| t.has(n))).then(|| Ctx {
             lossy_docs: lossy,
             timeout: Duration::from_secs(300),
@@ -798,9 +816,11 @@ mod tests {
         assert!(ok, "{} {args:?}", program.display());
     }
 
-    /// A PDF holding a quality-98 JPEG and one holding a PNG (Flate): the lossless pass
-    /// optimizes the JPEG with identical pixels, the lossy pass re-encodes both and every
-    /// rendered page still scores >= 93.
+    /// PDFs holding one picture each. The lossless pass optimizes a JPEG with plain Huffman
+    /// tables, pixels identical; the lossy pass re-encodes a quality-98 JPEG and a PNG (Flate),
+    /// and every rendered page still scores >= 93. Each picture is one its step can shrink:
+    /// with the flat test pattern used before, neither step ran and only qpdf's rewrite was
+    /// tested.
     #[test]
     fn pdf_images_lossless_and_lossy() {
         let (Some(lossless), Some(lossy)) = (ctx(false), ctx(true)) else {
@@ -814,26 +834,42 @@ mod tests {
             lossless.tools.ffmpeg.clone(),
             lossless.tools.get("mutool").unwrap().to_path_buf(),
         );
-        let src = "testsrc2=s=800x600,trim=end_frame=1";
-        let (jpg, png) = (dir.join("photo.jpg"), dir.join("photo.png"));
-        for (out, q) in [(&jpg, ["-q:v", "1"]), (&png, ["-compression_level", "1"])] {
-            run_ok(
-                &ff,
-                &[
-                    "-v".as_ref(),
-                    "error".as_ref(),
-                    "-y".as_ref(),
-                    "-f".as_ref(),
-                    "lavfi".as_ref(),
-                    "-i".as_ref(),
-                    src.as_ref(),
-                    q[0].as_ref(),
-                    q[1].as_ref(),
-                    out.as_os_str(),
-                ],
-            );
+        let (plain, fine, png, ppm) = (
+            dir.join("photo.jpg"),
+            dir.join("fine.jpg"),
+            dir.join("photo.png"),
+            dir.join("photo.ppm"),
+        );
+        for (out, options) in [
+            (&plain, ["-q:v", "1", "-huffman", "default"].as_slice()),
+            (&png, &["-compression_level", "1", "-pred", "none"]),
+            (&ppm, &[]),
+        ] {
+            let mut args: Vec<&std::ffi::OsStr> = ["-v", "error", "-y", "-f", "lavfi", "-i"]
+                .into_iter()
+                .chain([image::SMOOTH_PICTURE])
+                .chain(["-frames:v", "1"])
+                .chain(options.iter().copied())
+                .map(std::ffi::OsStr::new)
+                .collect();
+            args.push(out.as_os_str());
+            run_ok(&ff, &args);
         }
-        for img in [&jpg, &png] {
+        run_ok(
+            lossless.tools.get("cjpeg").unwrap(),
+            &[
+                "-quality".as_ref(),
+                "98".as_ref(),
+                "-outfile".as_ref(),
+                fine.as_os_str(),
+                ppm.as_os_str(),
+            ],
+        );
+        for (img, lossless_step, lossy_step) in [
+            (&plain, "+1 jpeg", "+1 jpeg"),
+            (&fine, "", "+1 img lossy=ssim93"),
+            (&png, "", "+1 img lossy=ssim93"),
+        ] {
             let pdf = img.with_extension(format!("{}.pdf", crate::args::ext_lower(img)));
             run_ok(
                 &mutool,
@@ -851,10 +887,9 @@ mod tests {
                 ));
                 std::fs::create_dir_all(&work).unwrap();
                 let r = optimize(c, &pdf, &work).unwrap();
-                let Some(best) = r.best else {
-                    println!("{} {name}: no gain ({:?})", pdf.display(), r.note);
-                    continue;
-                };
+                let best = r
+                    .best
+                    .unwrap_or_else(|| panic!("{} {name}: no gain ({:?})", pdf.display(), r.note));
                 println!(
                     "{} {name}: {} -> {} {:?}",
                     pdf.file_name().unwrap().to_string_lossy(),
@@ -867,10 +902,18 @@ mod tests {
                     reference.accepts(c, &best).unwrap(),
                     "{name}: qpdf check failed"
                 );
+                // The picture steps ran, not only qpdf's rewrite.
+                let step = &r.steps[0];
+                let expected = if name == "lossless" {
+                    lossless_step
+                } else {
+                    lossy_step
+                };
+                assert!(step.contains(expected), "{name}: {step}");
                 if name == "lossless" {
-                    assert!(!r.steps[0].contains("lossy"), "{:?}", r.steps);
+                    assert!(!step.contains("lossy"), "{step}");
                 }
-                if r.steps[0].contains("lossy") {
+                if step.contains("lossy") {
                     assert!(
                         pages_look_same(c, &pdf, &best, &work.join("again"))
                             .unwrap()
@@ -902,7 +945,7 @@ mod tests {
                 "convert".as_ref(),
                 "-o".as_ref(),
                 multi.as_os_str(),
-                jpg.as_os_str(),
+                plain.as_os_str(),
                 png.as_os_str(),
             ],
         );
@@ -914,13 +957,97 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The two checks a rewritten PDF passes: the same pages with a sound structure, and pages
+    /// that look the same.
+    #[test]
+    fn a_pdf_with_other_pages_is_refused() {
+        let Some(c) = ctx(true) else {
+            skip_test!("PDF tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-pdfpages-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |n: &str| dir.join(n);
+        // The same picture, one with a small dark square added, and one with a faint one.
+        for (name, extra) in [
+            ("a", ""),
+            ("b", ",drawbox=x=40:y=40:w=30:h=30:t=fill"),
+            ("faint", ",drawbox=x=40:y=40:w=30:h=30:c=black@0.2:t=fill"),
+        ] {
+            let (png, pdf) = (path(&format!("{name}.png")), path(&format!("{name}.pdf")));
+            let source = format!("testsrc2=s=400x300{extra}");
+            let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source];
+            let mut args: Vec<&std::ffi::OsStr> = args.iter().map(std::ffi::OsStr::new).collect();
+            args.extend(["-frames:v".as_ref(), "1".as_ref(), png.as_os_str()]);
+            run_ok(&c.tools.ffmpeg, &args);
+            run_ok(
+                c.tools.get("mutool").unwrap(),
+                &[
+                    "convert".as_ref(),
+                    "-o".as_ref(),
+                    pdf.as_os_str(),
+                    png.as_os_str(),
+                ],
+            );
+        }
+        let (a, b, two, cut) = (
+            path("a.pdf"),
+            path("b.pdf"),
+            path("two.pdf"),
+            path("cut.pdf"),
+        );
+        run_ok(
+            c.tools.get("qpdf").unwrap(),
+            &[
+                "--empty".as_ref(),
+                "--pages".as_ref(),
+                a.as_os_str(),
+                a.as_os_str(),
+                "--".as_ref(),
+                two.as_os_str(),
+            ],
+        );
+        // The end of the file, with its cross-reference table, is missing: qpdf recovers the
+        // page but warns.
+        let data = std::fs::read(&a).unwrap();
+        std::fs::write(&cut, &data[..data.len() - 40]).unwrap();
+
+        let look = |x: &Path, y: &Path| pages_look_same(&c, x, y, &path("w")).unwrap();
+        assert_eq!(look(&a, &a), Some(100.0));
+        assert_eq!(look(&a, &b), None);
+        // Close, but under the floor: the score decides, not that there is one.
+        let score = image::ssim_score(&c, &path("a.png"), &path("faint.png")).unwrap();
+        assert!(score.is_some_and(|s| s > 0.0 && s < c.target), "{score:?}");
+        assert_eq!(look(&a, &path("faint.pdf")), None);
+        assert_eq!(look(&a, &two), None);
+
+        let reference = Reference::read(&c, &a).unwrap().expect("a sound PDF");
+        assert!(reference.accepts(&c, &b).unwrap());
+        assert!(!reference.accepts(&c, &two).unwrap());
+        assert_eq!(pages(&c, &cut).unwrap(), pages(&c, &a).unwrap());
+        assert!(!reference.accepts(&c, &cut).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn page_renders_that_cannot_be_read_are_not_identical() {
+        let dir = std::env::temp_dir().join(format!("mo-pdfbytes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, gone) = (dir.join("a"), dir.join("b"), dir.join("gone"));
+        std::fs::write(&a, b"page").unwrap();
+        std::fs::write(&b, b"page").unwrap();
+        assert!(same_bytes(&a, &b));
+        assert!(!same_bytes(&a, &gone) && !same_bytes(&gone, &gone));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Every PDF in `MEDIAOPTI_TEST_PDFS` (copies), lossy: prints what each one gets.
     #[test]
     #[ignore = "needs MEDIAOPTI_TEST_PDFS pointing at real PDFs"]
     fn pdf_folder() {
-        let (Some(c), Ok(dir)) = (ctx(true), std::env::var("MEDIAOPTI_TEST_PDFS")) else {
-            return;
-        };
+        let c = ctx(true).expect("needs bin/ffmpeg.exe and the PDF tools");
+        let dir = std::env::var("MEDIAOPTI_TEST_PDFS").expect("set MEDIAOPTI_TEST_PDFS");
         for e in std::fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
             let src = e.path();
             if crate::args::ext_lower(&src) != "pdf" {

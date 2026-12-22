@@ -384,8 +384,17 @@ msgstr "Escolha uma ou mais pastas (Ctrl + clique para várias)"
 msgid "Process a whole drive?"
 msgstr "Processar um disco inteiro?"
 
+msgid "{} is the root of a drive. Every media file on it would be processed, including program and game files that rely on their exact names (a .bik or .webm made into .mp4 stops working). Choose the folders of your library instead unless this is what you want."
+msgstr "{} é a raiz de um disco. Todos os arquivos de mídia nele seriam processados, inclusive os de programas e jogos que dependem do nome exato (um .bik ou .webm transformado em .mp4 deixa de funcionar). Escolha as pastas da sua biblioteca, a menos que seja isso mesmo que você quer."
+
 msgid "Process the whole drive"
 msgstr "Processar o disco inteiro"
+
+msgid "All files · {} of {} · {} running"
+msgstr "Todos os arquivos · {} de {} · {} em andamento"
+
+msgid "Batch complete · {} made smaller · {} kept · {} skipped · {} failed"
+msgstr "Lote concluído · {} reduzidos · {} mantidos · {} pulados · {} com falha"
 
 msgid "Forget the processed history?"
 msgstr "Esquecer o histórico de processados?"
@@ -1281,6 +1290,30 @@ msgstr "{} GIF(s) mantido(s) como GIF (estáticos ou abaixo do limite de tamanho
 msgctxt "log"
 msgid "{} empty (0-byte) file(s) left out: nothing to optimize"
 msgstr "{} arquivo(s) vazio(s) (0 byte) deixado(s) de fora: nada a otimizar"
+
+msgctxt "log"
+msgid "Could not save the content check: the next scan does it again ({})"
+msgstr "Não foi possível salvar a comparação por conteúdo: o próximo exame a refaz ({})"
+
+msgctxt "log"
+msgid "Could not save the settings in {}: {}"
+msgstr "Não foi possível salvar as configurações em {}: {}"
+
+msgctxt "log"
+msgid "The settings file {} could not be read ({}); default settings are used"
+msgstr "O arquivo de configurações {} não pôde ser lido ({}); as configurações padrão são usadas"
+
+msgctxt "log"
+msgid "Could not read all of {}: {}. Files already processed may be queued again"
+msgstr "Não foi possível ler {} inteiro: {}. Arquivos já processados podem entrar na fila de novo"
+
+msgctxt "log"
+msgid "Could not read {}: {}. New versions left by an interrupted run are told apart without it"
+msgstr "Não foi possível ler {}: {}. Novas versões deixadas por uma execução interrompida são identificadas sem ele"
+
+msgctxt "log"
+msgid "Could not note the backup folder {} ({}): once the option points elsewhere, a scan that includes it would process the originals kept there"
+msgstr "Não foi possível anotar a pasta de backup {} ({}): quando a opção apontar para outro lugar, um exame que a inclua processaria os originais guardados nela"
 
 msgctxt "log"
 msgid "{} files or folders could not be read (permissions or broken links) and were skipped"

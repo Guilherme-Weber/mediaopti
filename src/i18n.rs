@@ -507,6 +507,50 @@ mod tests {
         }
     }
 
+    /// The literal first argument of every call to one of `markers` in `code`, also when
+    /// rustfmt put it on the line after the parenthesis.
+    fn marked_texts(code: &str, markers: &[&str]) -> Vec<String> {
+        let mut texts = Vec::new();
+        for marker in markers {
+            for (at, _) in code.match_indices(marker) {
+                let part_of_a_name =
+                    code[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+                let Some(body) = code[at + marker.len()..].trim_start().strip_prefix('"') else {
+                    continue; // the function itself, or a text passed in a variable
+                };
+                if part_of_a_name {
+                    continue;
+                }
+                let mut text = String::new();
+                let mut chars = body.chars();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '\\' => match chars.next() {
+                            // A string continued on the next line.
+                            Some('\n') => chars = chars.as_str().trim_start().chars(),
+                            Some(escaped) => text.push(escaped),
+                            None => {}
+                        },
+                        '"' => break,
+                        _ => text.push(c),
+                    }
+                }
+                texts.push(text);
+            }
+        }
+        texts
+    }
+
+    #[test]
+    fn marked_texts_are_read_however_the_call_is_laid_out() {
+        let code = "i18n::tr(\"one\"); trf(\n        \"two {}\",\n &[&1]); tr(\"a \\\n   b\"); \
+                    str(\"not a call\"); tr(label)";
+        assert_eq!(
+            marked_texts(code, &["tr(", "trf("]),
+            ["one", "a b", "two {}"]
+        );
+    }
+
     /// Every @tr text in the .slint files and every tr/trf text in the Rust code has a
     /// translation, so nothing is left in English by mistake.
     #[test]
@@ -516,53 +560,25 @@ mod tests {
             .filter(|e| !e.msgstr.is_empty() && e.msgctxt.is_none())
             .map(|e| e.msgid)
             .collect();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut missing = Vec::new();
-        let mut look = |text: &str, marker: &str| {
-            for part in text.split(marker).skip(1) {
-                let Some(body) = part.strip_prefix('"') else {
-                    continue;
-                };
-                let mut s = String::new();
-                let mut chars = body.chars();
-                while let Some(c) = chars.next() {
-                    match c {
-                        '\\' => {
-                            if let Some(n) = chars.next() {
-                                s.push(n);
-                            }
-                        }
-                        '"' => break,
-                        _ => s.push(c),
-                    }
-                }
-                if !ids.contains(&s) {
-                    missing.push(s);
-                }
-            }
-        };
-        for f in ["ui/app.slint", "ui/widgets.slint"] {
-            look(&std::fs::read_to_string(root.join(f)).unwrap(), "@tr(");
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let mut texts = Vec::new();
+        for file in std::fs::read_dir(ui).unwrap() {
+            let slint = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            let marked = slint.matches("@tr(").count();
+            let found = marked_texts(&slint, &["@tr("]);
+            assert_eq!(found.len(), marked, "an @tr( whose text was not read");
+            texts.extend(found);
         }
-        for f in [
-            "src/app.rs",
-            "src/app/controller.rs",
-            "src/app/prefs.rs",
-            "src/app/presenter.rs",
-            "src/i18n.rs",
-        ] {
-            let text = std::fs::read_to_string(root.join(f)).unwrap();
-            let code: String = text
-                .split("#[cfg(test)]")
-                .next()
-                .unwrap_or(&text)
+        for (_, code) in crate::architecture::production_sources() {
+            let code: String = code
                 .lines()
                 .filter(|l| !l.trim_start().starts_with("//"))
                 .collect::<Vec<_>>()
                 .join("\n");
-            look(&code, "tr(");
-            look(&code, "trf(");
+            texts.extend(marked_texts(&code, &["tr(", "trf("]));
         }
+        assert!(texts.len() > 200, "only {} texts found", texts.len());
+        let mut missing: Vec<String> = texts.into_iter().filter(|t| !ids.contains(t)).collect();
         missing.sort();
         missing.dedup();
         assert!(
@@ -576,9 +592,7 @@ mod tests {
     #[test]
     #[ignore = "reads a log file (MEDIAOPTI_I18N_SAMPLE)"]
     fn log_sample() {
-        let Ok(path) = std::env::var("MEDIAOPTI_I18N_SAMPLE") else {
-            return;
-        };
+        let path = std::env::var("MEDIAOPTI_I18N_SAMPLE").expect("set MEDIAOPTI_I18N_SAMPLE");
         let text = std::fs::read_to_string(path).unwrap();
         let (mut total, mut left) = (0, Vec::new());
         with_lang(Lang::PtBr, || {

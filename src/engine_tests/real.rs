@@ -7,9 +7,8 @@ use super::*;
 #[test]
 #[ignore = "benchmark on a real folder (MEDIAOPTI_BENCH_DIR)"]
 fn bench_folder() {
-    let (Some(ff), Ok(src)) = (ffmpeg(), std::env::var("MEDIAOPTI_BENCH_DIR")) else {
-        return;
-    };
+    let ff = ffmpeg().expect("needs bin/ffmpeg.exe");
+    let src = std::env::var("MEDIAOPTI_BENCH_DIR").expect("set MEDIAOPTI_BENCH_DIR");
     let root = test_dir("bench");
     let media = root.join("media");
     std::fs::create_dir_all(&media).unwrap();
@@ -124,6 +123,9 @@ fn bench_folder() {
         after as f64 / 1048576.0,
         100.0 * (before - after) as f64 / before as f64
     );
+    for line in crate::tools::usage::report() {
+        println!("  {line}");
+    }
     // MEDIAOPTI_BENCH_KEEP=<dir>: move the results there instead of deleting them.
     if let Some(keep) = std::env::var_os("MEDIAOPTI_BENCH_KEEP") {
         let _ = std::fs::remove_dir_all(&keep);
@@ -144,13 +146,9 @@ fn bench_folder() {
 #[test]
 #[ignore = "real run on a folder of copies (MEDIAOPTI_REAL_DIR)"]
 fn real_folder_run() {
-    let (Some(ff), Ok(dir), Ok(data)) = (
-        ffmpeg(),
-        std::env::var("MEDIAOPTI_REAL_DIR"),
-        std::env::var("MEDIAOPTI_REAL_DATA"),
-    ) else {
-        return;
-    };
+    let ff = ffmpeg().expect("needs bin/ffmpeg.exe");
+    let dir = std::env::var("MEDIAOPTI_REAL_DIR").expect("set MEDIAOPTI_REAL_DIR");
+    let data = std::env::var("MEDIAOPTI_REAL_DATA").expect("set MEDIAOPTI_REAL_DATA");
     let rt = runtime();
     let rec = Arc::new(Recorder::default());
     let engine = Engine::new(
@@ -212,9 +210,8 @@ fn real_folder_run() {
 #[ignore = "VMAF of real original/encode pairs (MEDIAOPTI_VMAF_PAIRS)"]
 fn vmaf_of_real_pairs() {
     use crate::engine::ffmpeg::VideoRunner;
-    let (Some(ff), Ok(pairs)) = (ffmpeg(), std::env::var("MEDIAOPTI_VMAF_PAIRS")) else {
-        return;
-    };
+    let ff = ffmpeg().expect("needs bin/ffmpeg.exe");
+    let pairs = std::env::var("MEDIAOPTI_VMAF_PAIRS").expect("set MEDIAOPTI_VMAF_PAIRS");
     let root = test_dir("vmaf-real");
     let rt = runtime();
     let (engine, _) = new_engine(&rt, &root, ff);

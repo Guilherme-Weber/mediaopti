@@ -1,6 +1,6 @@
 //! Temp file names and the shared step that replaces an original with its new version.
 
-use super::scan::file_state;
+use super::scan::{file_state, FileState};
 use super::Engine;
 use crate::system::{self, OriginalAttributes};
 use crate::{args, history};
@@ -178,15 +178,26 @@ impl CommitJournal {
     }
 
     /// Opens the journals inside `data_dir`, removes empty placeholders from `claimed-names.txt`,
-    /// and loads/compacts `pending-replacements.txt`. Returns `(journal, placeholders_removed)`.
-    pub(super) fn open(data_dir: &Path) -> (Arc<Self>, usize) {
+    /// and loads/compacts `pending-replacements.txt`. Returns the journal, how many
+    /// placeholders were removed, and what could not be read, if anything (for the log).
+    pub(super) fn open(data_dir: &Path) -> (Arc<Self>, usize, Option<String>) {
         let _ = std::fs::create_dir_all(data_dir);
         let claims_path = data_dir.join("claimed-names.txt");
         let removed = clean_claims(&claims_path);
 
         let pending_path = data_dir.join("pending-replacements.txt");
-        let text = std::fs::read(&pending_path)
-            .map_or_default(|b| String::from_utf8_lossy(&b).into_owned());
+        let (text, unread) = match std::fs::read(&pending_path) {
+            Ok(b) => (String::from_utf8_lossy(&b).into_owned(), None),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (String::new(), None),
+            // Left as it is on disk: the next start reads it again.
+            Err(err) => (
+                String::new(),
+                Some(format!(
+                    "Could not read {}: {err}. New versions left by an interrupted run are told apart without it",
+                    pending_path.display()
+                )),
+            ),
+        };
         let mut live = parse_journal(&text);
         live.retain(|_, p| p.temp.is_file() || !volume_mounted(&p.temp));
         let mut journal = Journal {
@@ -205,6 +216,7 @@ impl CommitJournal {
                 replacing: std::sync::atomic::AtomicUsize::new(0),
             }),
             removed,
+            unread,
         )
     }
 
@@ -404,22 +416,25 @@ impl CommitJournal {
     }
 
     /// Phase 2a: commits a candidate to a claimed (or in-place) target after re-checking `file_state`.
-    #[allow(clippy::too_many_arguments)]
     #[expect(
         clippy::disallowed_methods,
         reason = "the commit itself: the new version goes to an unclaimed temp name next to the original, journal first"
     )]
     pub(super) fn commit_claimed(
         &self,
-        original: &Path,
+        job: &Commit<'_>,
         target: &Path,
         claimed: bool,
-        initial_state: Option<(u64, Option<std::time::SystemTime>)>,
         candidate: Option<Candidate<'_>>,
-        disposal: &system::Disposal,
-        note: &dyn Fn(&Path) -> std::io::Result<()>,
-        warn: &dyn Fn(String),
     ) -> CommitOutcome {
+        let Commit {
+            original,
+            initial_state,
+            disposal,
+            note,
+            warn,
+            ..
+        } = *job;
         let unclaim = || {
             if claimed {
                 system::release_claim(target);
@@ -493,23 +508,25 @@ impl CommitJournal {
     }
 
     /// Phase 2b: resolves a collision where `existing` holds the same content as `original`.
-    #[allow(clippy::too_many_arguments)]
     #[expect(
         clippy::disallowed_methods,
         reason = "copies the new version to an unclaimed temp name next to the existing file"
     )]
     pub(super) fn commit_same_content(
         &self,
-        original: &Path,
+        job: &Commit<'_>,
         existing: &Path,
-        initial_state: Option<(u64, Option<std::time::SystemTime>)>,
-        before_size: u64,
         candidate: Option<Candidate<'_>>,
-        disposal: &system::Disposal,
         is_busy: &dyn Fn(&Path) -> bool,
-        note: &dyn Fn(&Path) -> std::io::Result<()>,
-        warn: &dyn Fn(String),
     ) -> CommitOutcome {
+        let Commit {
+            original,
+            initial_state,
+            before_size,
+            disposal,
+            note,
+            warn,
+        } = *job;
         if is_busy(existing) {
             if let Some(c) = &candidate {
                 self.discard_candidate(c, warn);
@@ -617,20 +634,20 @@ impl CommitJournal {
     }
 
     /// Synchronous all-in-one commit transaction (used by CPU workers and unit tests).
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn commit_candidate<E>(
         &self,
-        original: &Path,
+        job: &Commit<'_>,
         desired_target: &Path,
-        initial_state: Option<(u64, Option<std::time::SystemTime>)>,
-        before_size: u64,
         candidate: Option<Candidate<'_>>,
-        disposal: &system::Disposal,
         is_busy: &dyn Fn(&Path) -> bool,
         mut same_content: impl FnMut(&Path) -> Result<bool, E>,
-        note: &dyn Fn(&Path) -> std::io::Result<()>,
-        warn: &dyn Fn(String),
     ) -> Result<CommitOutcome, E> {
+        let Commit {
+            original,
+            initial_state,
+            warn,
+            ..
+        } = *job;
         if file_state(original) != initial_state {
             if let Some(c) = &candidate {
                 self.discard_candidate(c, warn);
@@ -641,17 +658,7 @@ impl CommitJournal {
             ClaimStep::Ready { target, claimed } => (target, claimed),
             ClaimStep::Collision(existing) => {
                 if same_content(&existing)? {
-                    return Ok(self.commit_same_content(
-                        original,
-                        &existing,
-                        initial_state,
-                        before_size,
-                        candidate,
-                        disposal,
-                        is_busy,
-                        note,
-                        warn,
-                    ));
+                    return Ok(self.commit_same_content(job, &existing, candidate, is_busy));
                 }
                 let Some(numbered) = self.claim_numbered(&existing) else {
                     if let Some(c) = &candidate {
@@ -662,16 +669,7 @@ impl CommitJournal {
                 (numbered, true)
             }
         };
-        Ok(self.commit_claimed(
-            original,
-            &target,
-            claimed,
-            initial_state,
-            candidate,
-            disposal,
-            note,
-            warn,
-        ))
+        Ok(self.commit_claimed(job, &target, claimed, candidate))
     }
 }
 
@@ -793,6 +791,20 @@ impl Engine {
 }
 
 // ------------------------------------------------------------------- commit transaction
+
+/// The original a commit is about, and what to do around it; the same however it ends.
+#[derive(Clone, Copy)]
+pub(super) struct Commit<'a> {
+    pub original: &'a Path,
+    /// Its `file_state` when the job read it: another state now means it changed since, and
+    /// nothing is replaced.
+    pub initial_state: FileState,
+    pub before_size: u64,
+    pub disposal: &'a system::Disposal,
+    /// Notes the new version in the history, before the original is touched.
+    pub note: &'a dyn Fn(&Path) -> std::io::Result<()>,
+    pub warn: &'a dyn Fn(String),
+}
 
 /// The candidate file produced by an optimization pass, ready to commit.
 pub(super) enum Candidate<'a> {
@@ -1174,6 +1186,14 @@ mod tests {
         let no_busy = |_: &Path| false;
         let ok_note = |_: &Path| Ok(());
         let quiet_warn = |_: String| {};
+        let commit = |original, initial_state, before_size| Commit {
+            original,
+            initial_state,
+            before_size,
+            disposal: &system::Disposal::Delete,
+            note: &ok_note,
+            warn: &quiet_warn,
+        };
 
         // 1) In-place replacement via SiblingTemp.
         let orig = dir.join("a.mp4");
@@ -1183,19 +1203,14 @@ mod tests {
         let st = file_state(&orig);
         let r = j
             .commit_candidate::<()>(
+                &commit(&orig, st, 23),
                 &orig,
-                &orig,
-                st,
-                23,
                 Some(Candidate::SiblingTemp {
                     path: &tmp,
                     size: 5,
                 }),
-                &system::Disposal::Delete,
                 &no_busy,
                 |_| Ok(false),
-                &ok_note,
-                &quiet_warn,
             )
             .unwrap();
         assert_eq!(
@@ -1218,20 +1233,15 @@ mod tests {
         std::fs::write(&b_work, b"newpng").unwrap();
         let r = j
             .commit_candidate::<()>(
-                &b_bmp,
+                &commit(&b_bmp, file_state(&b_bmp), 17),
                 &b_png,
-                file_state(&b_bmp),
-                17,
                 Some(Candidate::WorkFile {
                     path: &b_work,
                     size: 6,
                     worker_id: 1,
                 }),
-                &system::Disposal::Delete,
                 &no_busy,
                 |_| Ok(false),
-                &ok_note,
-                &quiet_warn,
             )
             .unwrap();
         assert_eq!(
@@ -1255,19 +1265,14 @@ mod tests {
         std::fs::write(&c_tmp, b"tiny").unwrap();
         let r = j
             .commit_candidate::<()>(
-                &c_mov,
+                &commit(&c_mov, file_state(&c_mov), 23),
                 &c_mp4,
-                file_state(&c_mov),
-                23,
                 Some(Candidate::SiblingTemp {
                     path: &c_tmp,
                     size: 4,
                 }),
-                &system::Disposal::Delete,
                 &no_busy,
                 |_| Ok(true),
-                &ok_note,
-                &quiet_warn,
             )
             .unwrap();
         assert_eq!(
@@ -1290,19 +1295,14 @@ mod tests {
         std::fs::write(&d_tmp, b"bigger-tmp").unwrap();
         let r = j
             .commit_candidate::<()>(
-                &d_mov,
+                &commit(&d_mov, file_state(&d_mov), 19),
                 &d_mp4,
-                file_state(&d_mov),
-                19,
                 Some(Candidate::SiblingTemp {
                     path: &d_tmp,
                     size: 10,
                 }),
-                &system::Disposal::Delete,
                 &no_busy,
                 |_| Ok(true),
-                &ok_note,
-                &quiet_warn,
             )
             .unwrap();
         assert_eq!(
@@ -1327,19 +1327,14 @@ mod tests {
         std::fs::write(&e_tmp, b"tiny").unwrap();
         let r = j
             .commit_candidate::<()>(
-                &e_mov,
+                &commit(&e_mov, file_state(&e_mov), 18),
                 &e_mp4,
-                file_state(&e_mov),
-                18,
                 Some(Candidate::SiblingTemp {
                     path: &e_tmp,
                     size: 4,
                 }),
-                &system::Disposal::Delete,
                 &no_busy,
                 |_| Ok(true),
-                &ok_note,
-                &quiet_warn,
             )
             .unwrap();
         assert_eq!(
@@ -1370,22 +1365,17 @@ mod tests {
         let f_st = file_state(&f_bmp);
         let r = j
             .commit_candidate::<()>(
-                &f_bmp,
+                &commit(&f_bmp, f_st, 11),
                 &f_png,
-                f_st,
-                11,
                 Some(Candidate::SiblingTemp {
                     path: &f_tmp,
                     size: 4,
                 }),
-                &system::Disposal::Delete,
                 &no_busy,
                 |_| {
                     std::fs::write(&f_bmp, b"edited-while-checking-same-content").unwrap();
                     Ok(true)
                 },
-                &ok_note,
-                &quiet_warn,
             )
             .unwrap();
         assert_eq!(r, CommitOutcome::OriginalChanged);
@@ -1400,24 +1390,62 @@ mod tests {
         std::fs::write(&g_tmp, b"tmp").unwrap();
         let r = j
             .commit_candidate::<()>(
-                &g_mov,
+                &commit(&g_mov, file_state(&g_mov), 3),
                 &g_mp4,
-                file_state(&g_mov),
-                3,
                 Some(Candidate::SiblingTemp {
                     path: &g_tmp,
                     size: 3,
                 }),
-                &system::Disposal::Delete,
                 &|p| p == g_mp4,
                 |_| Ok(true),
-                &ok_note,
-                &quiet_warn,
             )
             .unwrap();
         assert_eq!(r, CommitOutcome::BusyDuplicate(g_mp4.clone()));
         assert!(g_mov.exists() && g_mp4.exists() && !g_tmp.exists());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The check right before the original is touched: a file changed since the job read it is
+    /// left as it is, its new version goes and the claimed name is given back.
+    #[test]
+    fn commit_claimed_never_replaces_a_file_that_changed() {
+        let dir = std::env::temp_dir().join(format!("mo-commit-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let j = CommitJournal::in_memory();
+        let (orig, target) = (dir.join("a.mov"), dir.join("a.mp4"));
+        let tmp = dir.join("a.mediaopti.w1.mp4");
+        std::fs::write(&orig, b"as it was read").unwrap();
+        std::fs::write(&tmp, b"new").unwrap();
+        let read = file_state(&orig);
+        std::fs::write(&orig, b"edited by the user meanwhile").unwrap();
+        assert!(matches!(
+            j.try_claim_first(&orig, &target),
+            ClaimStep::Ready { claimed: true, .. }
+        ));
+        let outcome = j.commit_claimed(
+            &Commit {
+                original: &orig,
+                initial_state: read,
+                before_size: 14,
+                disposal: &system::Disposal::Delete,
+                note: &|_| panic!("nothing to note"),
+                warn: &|w| panic!("{w}"),
+            },
+            &target,
+            true,
+            Some(Candidate::SiblingTemp {
+                path: &tmp,
+                size: 3,
+            }),
+        );
+        assert_eq!(outcome, CommitOutcome::OriginalChanged);
+        assert_eq!(
+            std::fs::read(&orig).unwrap(),
+            b"edited by the user meanwhile"
+        );
+        assert!(!tmp.exists() && !target.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1436,11 +1464,15 @@ mod tests {
         )
         .unwrap();
 
-        let (_j2, rem2) = CommitJournal::open(&d2);
+        // A journal that can't be read (a folder in its place) is said, not taken as empty.
+        std::fs::create_dir_all(d2.join("pending-replacements.txt")).unwrap();
+        let (_j2, rem2, unread) = CommitJournal::open(&d2);
         assert_eq!(rem2, 0);
+        assert!(unread.is_some_and(|u| u.contains("pending-replacements.txt")));
         assert!(placeholder.exists(), "d2 must not touch d1's claims");
 
-        let (_j1, rem1) = CommitJournal::open(&d1);
+        let (_j1, rem1, unread) = CommitJournal::open(&d1);
+        assert_eq!(unread, None);
         assert_eq!(rem1, 1);
         assert!(!placeholder.exists(), "d1 cleaned its own placeholder");
         let _ = std::fs::remove_dir_all(&base);

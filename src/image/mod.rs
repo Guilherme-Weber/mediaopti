@@ -251,7 +251,7 @@ pub fn same_picture(ctx: &Ctx, a: &Path, b: &Path) -> Result<bool, RunError> {
             return Ok(single_frame && ssim_score(ctx, a, b)?.is_some_and(|s| s >= ctx.target));
         }
     }
-    let decode = |p: &Path| -> Result<Option<(Vec<u8>, usize)>, RunError> {
+    let decode = |p: &Path| -> Result<Option<Vec<String>>, RunError> {
         let args = crate::os_args![
             "-v",
             "error",
@@ -280,21 +280,18 @@ pub fn same_picture(ctx: &Ctx, a: &Path, b: &Path) -> Result<bool, RunError> {
         if !ran.success {
             return Ok(None);
         }
-        let lines: Vec<u8> = String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .filter(|l| !l.starts_with('#'))
-            .flat_map(|l| l.bytes().chain(*b"\n"))
-            .collect();
-        let frames = lines.iter().filter(|&&c| c == b'\n').count();
-        Ok(Some((lines, frames)))
+        let text = String::from_utf8_lossy(&ran.stdout);
+        let frames: Vec<String> = verify::framemd5_lines(&text).map(str::to_string).collect();
+        // Nothing decoded: two such files are not "the same picture".
+        Ok((!frames.is_empty()).then_some(frames))
     };
-    let (Some((da, fa)), Some((db, fb))) = (decode(a)?, decode(b)?) else {
+    let (Some(da), Some(db)) = (decode(a)?, decode(b)?) else {
         return Ok(false);
     };
     if da == db {
         return Ok(true);
     }
-    Ok(fa == 1 && fb == 1 && ssim_score(ctx, a, b)?.is_some_and(|s| s >= ctx.target))
+    Ok(da.len() == 1 && db.len() == 1 && ssim_score(ctx, a, b)?.is_some_and(|s| s >= ctx.target))
 }
 
 /// The parts of the "maximum" effort, each one on or off (measured separately, see
@@ -576,6 +573,12 @@ pub(crate) fn optimize_embedded(
     Ok(out)
 }
 
+/// A smooth grey picture (as an FFmpeg source) that JPEG holds above the quality floor at a
+/// fraction of its size. The colours are given: the filter picks random ones otherwise, even
+/// with a seed.
+#[cfg(test)]
+pub(crate) const SMOOTH_PICTURE: &str = "gradients=s=1200x900:type=radial:n=4:c0=0x3060a0:c1=0xd0b070:c2=0x70a090:c3=0x806080:x0=600:y0=450:x1=1100:y1=850,format=gray,format=rgb24";
+
 #[cfg(test)]
 pub(crate) fn test_ctx(tools: Tools, lossy: bool) -> Ctx {
     Ctx {
@@ -843,7 +846,7 @@ pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimi
     let mut lossless_only = false;
     let try_lossy =
         ctx.lossy && ctx.tools.has("ssimulacra2") && matches!(kind, Kind::Png | Kind::Jpg);
-    let mut chain = if kind == Kind::Png
+    let chain = if kind == Kind::Png
         && try_lossy
         && !ver.png.as_ref().is_some_and(png::PngInfo::is_apng)
     {
@@ -920,7 +923,6 @@ pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimi
         }
         chain
     };
-    let _ = &mut chain;
     let best = (chain.best != src).then_some(chain.best);
     Ok(Optimized {
         lossless_only,
@@ -1308,14 +1310,115 @@ fn ssim_score_cached(
 
 pub(crate) type Encoder<'e> = Box<dyn FnMut(u32) -> Result<Option<PathBuf>, RunError> + Send + 'e>;
 
-/// Binary-searches quality `n` in `lo..=hi` (higher = better) for the smallest output that
-/// still scores >= target and is below `limit` bytes, with its score.
+/// One lossy method of a search: its name (in labels), qualities and encoder.
+pub(crate) struct Method<'e> {
+    name: &'static str,
+    range: Qualities,
+    encode: Encoder<'e>,
+}
+
+/// The qualities a search goes through (higher = better).
+#[derive(Clone, Copy)]
+struct Qualities {
+    lo: u32,
+    hi: u32,
+    /// Tried first, or right after the lowest.
+    probe: u32,
+    /// The lowest quality often settles it: too big, and the rest is not tried; good enough,
+    /// and it is the smallest. Only for a floor below the default, where it is within reach.
+    lowest_first: bool,
+}
+
+impl<'e> Method<'e> {
+    pub(crate) fn new(name: &'static str, lo: u32, hi: u32, encode: Encoder<'e>) -> Self {
+        let range = Qualities {
+            lo,
+            hi,
+            probe: hi - (hi - lo) / 4,
+            lowest_first: false,
+        };
+        Self {
+            name,
+            range,
+            encode,
+        }
+    }
+
+    /// The tool gives the same file at every quality up to `q`: only `q` of those is tried.
+    fn same_up_to(mut self, q: u32) -> Self {
+        self.range.lo = self.range.lo.max(q);
+        self
+    }
+
+    fn lowest_first(mut self) -> Self {
+        self.range.lowest_first = true;
+        self
+    }
+}
+
+/// What one quality gave.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Trial {
+    /// The encoder failed.
+    NoFile,
+    /// Not smaller than what there is already (not scored).
+    TooBig,
+    /// Below the quality floor.
+    TooLow,
+    /// Kept: this far above the floor.
+    Passes(f64),
+}
+
+/// Goes through `range`, halving it: lower after a result that passes or is too big, higher
+/// after one below the floor. A probe the encoder fails on ends it; so does a too big one at
+/// the default floor.
+fn search_range(
+    range: Qualities,
+    default_floor: bool,
+    mut attempt: impl FnMut(u32) -> Result<Trial, RunError>,
+) -> Result<(), RunError> {
+    let probe = i64::from(range.probe);
+    let (mut lo, mut hi) = (i64::from(range.lo), i64::from(range.hi));
+    if range.lowest_first && !default_floor {
+        if attempt(range.lo)? != Trial::TooLow {
+            return Ok(());
+        }
+        lo += 1;
+    }
+    let mut bias_low = false;
+    match attempt(range.probe)? {
+        Trial::NoFile => return Ok(()),
+        // At the default floor this skips already-optimized images cheaply (measured). At a
+        // lower one the wins sit below the probe (a JPEG saved at q75 grows at q88).
+        Trial::TooBig if default_floor => return Ok(()),
+        Trial::TooBig => hi = probe - 1,
+        Trial::TooLow => lo = probe + 1,
+        Trial::Passes(above) => {
+            // Far above the floor: the next split goes lower than the middle.
+            bias_low = above >= 10.0;
+            hi = probe - 1;
+        }
+    }
+    while lo <= hi {
+        let n = if bias_low && hi - lo >= 6 {
+            bias_low = false;
+            lo + (hi - lo) / 3
+        } else {
+            i64::midpoint(lo, hi)
+        };
+        match attempt(n as u32)? {
+            Trial::TooBig | Trial::Passes(_) => hi = n - 1,
+            Trial::NoFile | Trial::TooLow => lo = n + 1,
+        }
+    }
+    Ok(())
+}
+
+/// Searches a method's qualities ([`search_range`]) for the smallest output that still scores
+/// >= target and is below `limit` bytes, with its score.
 ///
-/// Evaluates the initial `probe` right away so its size and score immediately shrink the
-/// search range (cutting 25% on pass or 75% on fail) and tighten `limit` for sibling
-/// parallel methods, biases the next split slightly lower when the probe has large quality
-/// headroom (`>= +10`), and deletes every losing candidate file immediately to keep temp disk
-/// usage minimal.
+/// Every result that passes tightens `limit` for the methods searching at the same time, and
+/// every losing file is deleted at once to keep temp disk usage minimal.
 #[expect(
     clippy::disallowed_methods,
     reason = "removes or copies only inside the job's own work folder"
@@ -1323,74 +1426,31 @@ pub(crate) type Encoder<'e> = Box<dyn FnMut(u32) -> Result<Option<PathBuf>, RunE
 fn quality_search(
     ctx: &Ctx,
     reference: &Path,
-    lo: u32,
-    hi: u32,
-    encode: &mut Encoder,
+    method: Method,
     limit: &std::sync::atomic::AtomicU64,
     ref_cache: &std::sync::Mutex<Option<PathBuf>>,
 ) -> Result<Option<(PathBuf, f64)>, RunError> {
     use std::sync::atomic::Ordering::Relaxed;
-    let probe = hi - (hi - lo) / 4;
-    let first = encode(probe)?;
-    let (mut lo, mut hi) = (i64::from(lo), i64::from(hi));
+    let mut encode = method.encode;
     let mut best: Option<(PathBuf, u64, f64)> = None;
-    let mut bias_low = false;
-    match first.and_then(|o| size(&o).map(|s| (o, s))) {
-        // The encoder failed on this picture: no search.
-        None => return Ok(None),
-        // At the default floor this skips already-optimized images cheaply (measured). At a
-        // lower one the wins sit below the probe (a JPEG saved at q75 grows at q88): the
-        // search goes on underneath it instead.
-        Some((out, s)) if s >= limit.load(Relaxed) => {
-            let _ = std::fs::remove_file(out);
-            if ctx.target >= f64::from(DEFAULT_TARGET) {
-                return Ok(None);
-            }
-            hi = i64::from(probe) - 1;
-        }
-        Some((out, s)) => {
-            // Score the already-encoded probe so it immediately shrinks [lo, hi] and
-            // propagates a tighter size limit to sibling parallel methods on step 0.
-            if let Some(q) = ssim_score_cached(ctx, reference, &out, Some(ref_cache))?
-                .filter(|q| *q >= ctx.target)
-            {
-                limit.fetch_min(s, Relaxed);
-                bias_low = q - ctx.target >= 10.0;
-                best = Some((out, s, q));
-                hi = i64::from(probe) - 1;
-            } else {
-                let _ = std::fs::remove_file(out);
-                lo = i64::from(probe) + 1;
-            }
-        }
-    }
-    while lo <= hi {
-        let n = if bias_low && hi - lo >= 6 {
-            bias_low = false;
-            (lo + (hi - lo) / 3) as u32
-        } else {
-            ((lo + hi) / 2) as u32
-        };
+    let default_floor = ctx.target >= f64::from(DEFAULT_TARGET);
+    search_range(method.range, default_floor, |n| {
         let Some((out, s)) = encode(n)?.and_then(|o| size(&o).map(|s| (o, s))) else {
-            lo = i64::from(n) + 1;
-            continue;
+            return Ok(Trial::NoFile);
         };
         if s >= limit.load(Relaxed) {
             let _ = std::fs::remove_file(out);
-            hi = i64::from(n) - 1; // too big to be useful: go lower, no need to score it
-            continue;
+            return Ok(Trial::TooBig); // no need to score it
         }
-        if let Some(q) =
-            ssim_score_cached(ctx, reference, &out, Some(ref_cache))?.filter(|q| *q >= ctx.target)
-        {
-            limit.fetch_min(s, Relaxed);
-            keep_smaller(&mut best, (out, s, q), |c| c.1, |c| c.0);
-            hi = i64::from(n) - 1;
-        } else {
+        let score = ssim_score_cached(ctx, reference, &out, Some(ref_cache))?;
+        let Some(q) = score.filter(|q| *q >= ctx.target) else {
             let _ = std::fs::remove_file(out);
-            lo = i64::from(n) + 1;
-        }
-    }
+            return Ok(Trial::TooLow);
+        };
+        limit.fetch_min(s, Relaxed);
+        keep_smaller(&mut best, (out, s, q), |c| c.1, |c| c.0);
+        Ok(Trial::Passes(q - ctx.target))
+    })?;
     Ok(best.map(|(p, _, q)| (p, q)))
 }
 
@@ -1429,7 +1489,7 @@ pub(crate) fn scored_label(label: &str, score: f64) -> String {
 pub(crate) fn search_methods(
     ctx: &Ctx,
     reference: &Path,
-    methods: Vec<(&str, u32, u32, Encoder)>,
+    methods: Vec<Method>,
     limit: u64,
     base_promised: bool,
 ) -> Result<Option<(PathBuf, String, f64)>, RunError> {
@@ -1465,18 +1525,13 @@ pub(crate) fn search_methods(
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                                 .pop_front();
-                            let Some((name, lo, hi, mut enc)) = next else {
+                            let Some(method) = next else {
                                 break;
                             };
-                            if let Some(c) = quality_search(
-                                ctx,
-                                reference,
-                                lo,
-                                hi,
-                                &mut enc,
-                                &shared_limit,
-                                &ref_cache,
-                            )? {
+                            let name = method.name;
+                            if let Some(c) =
+                                quality_search(ctx, reference, method, &shared_limit, &ref_cache)?
+                            {
                                 keep_smaller(&mut local_best, found(name, c), |x| x.2, |x| x.0);
                             }
                         }
@@ -1498,10 +1553,9 @@ pub(crate) fn search_methods(
         Ok(best.map(|(p, l, _, score)| (p, l, score)))
     } else {
         let mut best: Option<Found> = None;
-        for (name, lo, hi, mut enc) in methods {
-            if let Some(c) =
-                quality_search(ctx, reference, lo, hi, &mut enc, &shared_limit, &ref_cache)?
-            {
+        for method in methods {
+            let name = method.name;
+            if let Some(c) = quality_search(ctx, reference, method, &shared_limit, &ref_cache)? {
                 keep_smaller(&mut best, found(name, c), |x| x.2, |x| x.0);
             }
         }
@@ -1541,6 +1595,11 @@ fn methods_at_once(
     ctx.budget.parallel_methods(pixels, max_k, base_promised)
 }
 
+/// The quality up to which each tool gives the same file (measured byte for byte).
+const QUANTIZER_SAME_UP_TO: u32 = 60;
+const PREDICTER_SAME_UP_TO: u32 = 45;
+const PINGO_JPEG_SAME_UP_TO: u32 = 60;
+
 #[expect(
     clippy::disallowed_methods,
     reason = "removes or copies only inside the job's own work folder"
@@ -1574,27 +1633,30 @@ fn lossy_png(
                 Ok(Some(out))
             })
         };
-    let mut methods: Vec<(&str, u32, u32, Encoder)> = Vec::new();
+    let mut methods: Vec<Method> = Vec::new();
     if ctx.tools.has("beeim") {
-        methods.push((
-            "beeim-quantizer",
-            1,
-            100,
-            inplace("bq", "beeim", |n, o| {
-                crate::os_args![format!("-quantizer={n}"), "-force", o]
-            }),
-        ));
-        methods.push((
-            "beeim-predicter",
-            1,
-            100,
-            inplace("bp", "beeim", |n, o| {
-                crate::os_args![format!("-predicter={n}"), "-force", o]
-            }),
-        ));
+        // Below the lowest quality that differs beeim repeats one file (checked by a test).
+        // When that one is too big, a higher one is almost never smaller: on 33 real PNGs at 52
+        // size limits each, stopping there missed the same 29 of 3,432 results as going on.
+        let quantizer = inplace("bq", "beeim", |n, o| {
+            crate::os_args![format!("-quantizer={n}"), "-force", o]
+        });
+        let predicter = inplace("bp", "beeim", |n, o| {
+            crate::os_args![format!("-predicter={n}"), "-force", o]
+        });
+        methods.push(
+            Method::new("beeim-quantizer", 1, 100, quantizer)
+                .same_up_to(QUANTIZER_SAME_UP_TO)
+                .lowest_first(),
+        );
+        methods.push(
+            Method::new("beeim-predicter", 1, 100, predicter)
+                .same_up_to(PREDICTER_SAME_UP_TO)
+                .lowest_first(),
+        );
     }
     if ctx.tools.has("pingo") && (ctx.max.png_pingo || !ctx.tools.has("beeim")) {
-        methods.push((
+        methods.push(Method::new(
             "pingo-quality",
             50,
             100,
@@ -1690,11 +1752,11 @@ fn lossy_jpeg(
             Ok(Some(out))
         })
     };
-    let mut methods: Vec<(&str, u32, u32, Encoder)> = Vec::new();
+    let mut methods: Vec<Method> = Vec::new();
     if decoded {
         // jpegli first: 2.7% vs mozjpeg's 1.9% at >= 93, best on 26 of 37 images.
         if ctx.tools.has("cjpegli") {
-            methods.push((
+            methods.push(Method::new(
                 "jpegli-q",
                 lo_q,
                 100,
@@ -1704,7 +1766,7 @@ fn lossy_jpeg(
             ));
         }
         if ctx.tools.has("cjpeg") {
-            methods.push((
+            methods.push(Method::new(
                 "mozjpeg-q",
                 lo_q,
                 98,
@@ -1716,25 +1778,28 @@ fn lossy_jpeg(
     }
     if ctx.tools.has("pingo") {
         let lw2 = lw.clone();
-        methods.push((
-            "pingo-quality",
-            if wide { 50 } else { 90 },
-            100,
-            Box::new(move |n| {
-                let out = lw2.join(format!("pg{n}.jpg"));
-                if std::fs::copy(src, &out).is_err()
-                    || !run(
-                        ctx,
-                        "pingo",
-                        crate::os_args![format!("-quality={n}"), "-nostrip", "-quiet", &out],
-                        &lw2,
-                    )?
-                {
-                    return Ok(None);
-                }
-                Ok(Some(out))
-            }),
-        ));
+        methods.push(
+            Method::new(
+                "pingo-quality",
+                if wide { 50 } else { 90 },
+                100,
+                Box::new(move |n| {
+                    let out = lw2.join(format!("pg{n}.jpg"));
+                    if std::fs::copy(src, &out).is_err()
+                        || !run(
+                            ctx,
+                            "pingo",
+                            crate::os_args![format!("-quality={n}"), "-nostrip", "-quiet", &out],
+                            &lw2,
+                        )?
+                    {
+                        return Ok(None);
+                    }
+                    Ok(Some(out))
+                }),
+            )
+            .same_up_to(PINGO_JPEG_SAME_UP_TO),
+        );
     }
     let limit = (chain.best_size as f64 * (1.0 - ctx.lossy_min_gain)) as u64;
     let found = search_methods(ctx, src, methods, limit, turn.is_some())?;
@@ -1760,6 +1825,115 @@ fn lossy_jpeg(
 mod tests {
     use super::*;
 
+    /// The qualities tried when size grows with quality: too big from `big`, passing from `pass`.
+    fn tried(lowest_first: bool, default_floor: bool, big: u32, pass: u32) -> Vec<u32> {
+        let range = Qualities {
+            lo: 60,
+            hi: 100,
+            probe: 76,
+            lowest_first,
+        };
+        let mut tried = Vec::new();
+        search_range(range, default_floor, |n| {
+            tried.push(n);
+            Ok(match n {
+                n if n >= big => Trial::TooBig,
+                n if n >= pass => Trial::Passes(1.0),
+                _ => Trial::TooLow,
+            })
+        })
+        .unwrap();
+        tried
+    }
+
+    #[test]
+    fn the_lowest_quality_can_settle_a_search() {
+        // Too big, or good enough: nothing else is tried.
+        assert_eq!(tried(true, false, 1, 80), [60]);
+        assert_eq!(tried(true, false, 200, 1), [60]);
+        // Below the floor: the search goes on above it.
+        assert_eq!(tried(true, false, 200, 78)[..3], [60, 76, 88]);
+        // Without it the lower part is halved down.
+        assert_eq!(tried(false, false, 1, 80), [76, 67, 63, 61, 60]);
+        // At the default floor the probe comes first, and a too big one ends the search.
+        assert_eq!(tried(true, true, 1, 80), [76]);
+    }
+
+    #[test]
+    fn the_search_finds_the_lowest_quality_that_passes() {
+        for (lowest_first, default_floor) in [(false, false), (true, false), (true, true)] {
+            for pass in 60..=100 {
+                let all = tried(lowest_first, default_floor, 200, pass);
+                assert!(all.contains(&pass), "{pass}: {all:?}");
+                assert!(all.len() <= 8, "{pass}: {all:?}");
+                let unique: std::collections::HashSet<_> = all.iter().collect();
+                assert_eq!(unique.len(), all.len(), "{pass}: {all:?}");
+            }
+        }
+    }
+
+    /// The qualities a search leaves out because the tool repeats one file there: a new version
+    /// of the tool that changes this must fail here.
+    #[test]
+    fn low_qualities_give_the_same_file() {
+        let Some(t) = tools() else {
+            skip_test!("the image tools were not found");
+            return;
+        };
+        let ctx = ctx(t, true);
+        if !ctx.tools.has("beeim") || !ctx.tools.has("pingo") {
+            skip_test!("beeim or pingo not found");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("mo-same-quality-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = |name: &str| {
+            let out = dir.join(name);
+            let args = [
+                "-f",
+                "lavfi",
+                "-i",
+                SMOOTH_PICTURE,
+                "-frames:v",
+                "1",
+                "-q:v",
+                "1",
+            ];
+            make(&ctx.tools.ffmpeg, &args, &out);
+            out
+        };
+        let (png, jpg) = (source("source.png"), source("source.jpg"));
+        for (tool, option, input, same) in [
+            ("beeim", "quantizer", &png, QUANTIZER_SAME_UP_TO),
+            ("beeim", "predicter", &png, PREDICTER_SAME_UP_TO),
+            ("pingo", "quality", &jpg, PINGO_JPEG_SAME_UP_TO),
+        ] {
+            let at = |n: u32| {
+                let ext = input.extension().unwrap().to_string_lossy();
+                let out = dir.join(format!("{option}{n}.{ext}"));
+                std::fs::copy(input, &out).unwrap();
+                let mut args = crate::os_args![format!("-{option}={n}")];
+                args.push(if tool == "beeim" { "-force" } else { "-quiet" }.into());
+                args.push(out.clone().into());
+                assert!(run(&ctx, tool, args, &dir).unwrap());
+                std::fs::read(out).unwrap()
+            };
+            let lowest = at(same);
+            // Compared without printing the files.
+            for n in [1, 20, 50, same - 1] {
+                if n < same && (tool == "beeim" || n >= 50) {
+                    assert!(at(n) == lowest, "{tool} -{option}={n} differs from {same}");
+                }
+            }
+            assert!(
+                at(same + 1) != lowest,
+                "{tool} -{option}: {same} is not the last"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Lossy scores are floored to 0.1 without rounding up and combined via `merge_min_score`.
     #[test]
     fn lossy_labels_carry_their_score() {
@@ -1782,7 +1956,7 @@ mod tests {
             .join("ffmpeg.exe");
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
         (ffmpeg.exists()
-            && ["oxipng", "jpegtran", "djpeg", "ssimulacra2"]
+            && ["oxipng", "jpegtran", "djpeg", "cjpeg", "ssimulacra2"]
                 .iter()
                 .all(|n| t.has(n)))
         .then_some(t)
@@ -1857,6 +2031,73 @@ mod tests {
         assert!(summary.contains("unavailable for pictures"), "{summary}");
     }
 
+    /// Two files that would share a name are one only when neither would lose anything: the
+    /// other then goes, so the same pixels with other metadata are not enough.
+    #[test]
+    fn same_metadata_compares_both_ways() {
+        let Some(t) = tools() else {
+            skip_test!("image tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-samemeta-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let picture = ["-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1"];
+        let path = |n: &str| dir.join(n);
+        make(&t.ffmpeg, &picture, &path("plain.png"));
+        make(&t.ffmpeg, &picture, &path("plain.jpg"));
+        make(&t.ffmpeg, &picture, &path("plain.bmp"));
+        // A text chunk after IHDR (8 + 25 bytes), a comment segment after SOI.
+        let png = std::fs::read(path("plain.png")).unwrap();
+        let mut chunk = b"tEXtComment\0kept".to_vec();
+        let crc = crc32fast::hash(&chunk);
+        chunk.splice(0..0, ((chunk.len() - 4) as u32).to_be_bytes());
+        chunk.extend(crc.to_be_bytes());
+        std::fs::write(path("noted.png"), [&png[..33], &chunk, &png[33..]].concat()).unwrap();
+        let jpg = std::fs::read(path("plain.jpg")).unwrap();
+        let comment = b"\xFF\xFE\x00\x06kept";
+        std::fs::write(
+            path("noted.jpg"),
+            [&jpg[..2], comment.as_slice(), &jpg[2..]].concat(),
+        )
+        .unwrap();
+        let c = ctx(t, false);
+        for ext in ["png", "jpg"] {
+            let (plain, noted) = (path(&format!("plain.{ext}")), path(&format!("noted.{ext}")));
+            assert!(same_picture(&c, &plain, &noted).unwrap(), "{ext}: pixels");
+            assert!(same_metadata(&c, &noted, &noted), "{ext}: itself");
+            assert!(!same_metadata(&c, &plain, &noted), "{ext}: would be lost");
+            assert!(!same_metadata(&c, &noted, &plain), "{ext}: would be lost");
+        }
+        assert!(same_metadata(&c, &path("plain.bmp"), &path("noted.png")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Files nothing can be decoded from are not "the same picture", whatever they are called.
+    #[test]
+    fn pictures_that_do_not_decode_are_never_the_same() {
+        let Some(t) = tools() else {
+            skip_test!("image tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-undecoded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let picture = ["-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1"];
+        let c = ctx(t, false);
+        for ext in ["png", "jpg", "gif", "bmp", "tga"] {
+            let whole = dir.join(format!("whole.{ext}"));
+            make(&c.tools.ffmpeg, &picture, &whole);
+            assert!(same_picture(&c, &whole, &whole).unwrap(), "{ext}: itself");
+            // The header alone, and the same with other bytes after it.
+            let data = std::fs::read(&whole).unwrap();
+            let head = if ext == "png" { 33 } else { 18 };
+            let (a, b) = (dir.join(format!("a.{ext}")), dir.join(format!("b.{ext}")));
+            std::fs::write(&a, &data[..head]).unwrap();
+            std::fs::write(&b, [&data[..head], b"\0\0".as_slice()].concat()).unwrap();
+            assert!(!same_picture(&c, &a, &b).unwrap(), "{ext}: nothing decoded");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn png_and_jpeg_lossless_and_lossy() {
         let Some(t) = tools() else {
@@ -1897,18 +2138,38 @@ mod tests {
             ],
             &jpg,
         );
+        // A smooth quality-98 JPEG: re-encoding pays off, which it never does for the flat
+        // pattern above (its lossy pass keeps the lossless result).
+        let (ppm, fine) = (dir.join("fine.ppm"), dir.join("fine.jpg"));
+        make(
+            &ff,
+            &["-f", "lavfi", "-i", SMOOTH_PICTURE, "-frames:v", "1"],
+            &ppm,
+        );
+        let made = std::process::Command::new(t.get("cjpeg").expect("in tools()"))
+            .args(["-quality", "98", "-outfile"])
+            .args([&fine, &ppm])
+            .status()
+            .unwrap();
+        assert!(made.success());
 
-        for (src, kind) in [(&png, Kind::Png), (&jpg, Kind::Jpg)] {
+        for (src, kind, lossy_pays) in [
+            (&png, Kind::Png, true),
+            (&jpg, Kind::Jpg, false),
+            (&fine, Kind::Jpg, true),
+        ] {
             let before = size(src).unwrap();
             // lossless: smaller and pixel-identical
             let c = ctx(t.clone(), false);
-            let work = dir.join(format!("w-{kind:?}"));
+            let name = src.file_stem().unwrap().to_string_lossy();
+            let work = dir.join(format!("w-{name}-{kind:?}"));
             std::fs::create_dir_all(&work).unwrap();
             let r = optimize(&c, kind, src, &work).unwrap();
             let best = r
                 .best
-                .unwrap_or_else(|| panic!("{kind:?}: no lossless gain"));
-            assert!(size(&best).unwrap() < before);
+                .unwrap_or_else(|| panic!("{name} {kind:?}: no lossless gain"));
+            let lossless_size = size(&best).unwrap();
+            assert!(lossless_size < before);
             assert!(
                 Verifier::new(&c, kind, src).ok(&best).unwrap(),
                 "{kind:?}: pixels changed"
@@ -1921,7 +2182,7 @@ mod tests {
 
             // lossy: smaller still and SSIMULACRA2 >= 93
             let c = ctx(t.clone(), true);
-            let work = dir.join(format!("l-{kind:?}"));
+            let work = dir.join(format!("l-{name}-{kind:?}"));
             std::fs::create_dir_all(&work).unwrap();
             let r = optimize(&c, kind, src, &work).unwrap();
             let best = r.best.unwrap();
@@ -1932,6 +2193,12 @@ mod tests {
                 r.steps
             );
             assert!(score >= 93.0, "{kind:?}: quality {score}");
+            assert_eq!(
+                size(&best).unwrap() < lossless_size,
+                lossy_pays,
+                "{name} {kind:?}: {:?}",
+                r.steps
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2096,9 +2363,8 @@ mod tests {
     #[test]
     #[ignore = "needs MEDIAOPTI_TEST_IMAGES pointing at real photos"]
     fn lossy_matches_imageopti_on_real_photos() {
-        let (Some(t), Ok(dir)) = (tools(), std::env::var("MEDIAOPTI_TEST_IMAGES")) else {
-            return;
-        };
+        let t = tools().expect("needs bin/ffmpeg.exe");
+        let dir = std::env::var("MEDIAOPTI_TEST_IMAGES").expect("set MEDIAOPTI_TEST_IMAGES");
         for entry in std::fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
             let src = entry.path();
             let Some(kind) = Kind::of(&src).filter(|k| *k != Kind::Gif) else {

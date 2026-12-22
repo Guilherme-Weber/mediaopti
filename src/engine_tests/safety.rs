@@ -313,14 +313,10 @@ fn a_panic_fails_only_its_own_file() {
         fn encode<'a>(
             &'a self,
             e: &'a Arc<Engine>,
-            w: u32,
-            i: &'a Path,
-            t: &'a Path,
-            d: &'a str,
+            job: crate::engine::ffmpeg::EncodeJob<'a>,
             p: &'a crate::video_spec::EncodePlan,
-            c: &'a tokio_util::sync::CancellationToken,
         ) -> crate::engine::ffmpeg::BoxFuture<'a, crate::engine::ffmpeg::Attempt> {
-            crate::engine::ffmpeg::FfmpegAdapter.encode(e, w, i, t, d, p, c)
+            crate::engine::ffmpeg::FfmpegAdapter.encode(e, job, p)
         }
         fn measure_vmaf<'a>(
             &'a self,

@@ -387,28 +387,37 @@ fn recompress_zip(ctx: &Ctx, src: &Path, work: &Path) -> Result<Optimized, Error
         return Ok(Optimized::nothing());
     }
     ctx.phase("verifying", &[&out]);
-    let Ok(mut zout) = ZipArchive::new(BufReader::new(File::open(&out)?)) else {
-        return Ok(Optimized::nothing());
-    };
-    if zout.len() != expected.len() {
+    if !holds_the_same(&out, &expected)? {
         return Ok(Optimized::nothing());
     }
+    Ok(Optimized::found(Some(out), vec!["ect-zip-9".into()]))
+}
+
+/// Whether the zip holds exactly the `expected` entries, in order, and each one reads back.
+fn holds_the_same(zip: &Path, expected: &[ZipEntryExpect]) -> io::Result<bool> {
+    let Ok(mut z) = ZipArchive::new(BufReader::new(File::open(zip)?)) else {
+        return Ok(false);
+    };
+    if z.len() != expected.len() {
+        return Ok(false);
+    }
     for (i, want) in expected.iter().enumerate() {
-        let Ok(mut f) = zout.by_index(i) else {
-            return Ok(Optimized::nothing());
+        let Ok(mut f) = z.by_index(i) else {
+            return Ok(false);
         };
         if f.name_raw() != want.name.as_slice()
             || f.crc32() != want.crc
             || f.size() != want.size
             || f.is_dir() != want.dir
         {
-            return Ok(Optimized::nothing());
+            return Ok(false);
         }
+        // Reading checks the data against the CRC.
         if io::copy(&mut f, &mut io::sink()).is_err() {
-            return Ok(Optimized::nothing());
+            return Ok(false);
         }
     }
-    Ok(Optimized::found(Some(out), vec!["ect-zip-9".into()]))
+    Ok(true)
 }
 
 /// Whether a CBZ holds the same files as a CBR job's extracted work folder (`work/x`).
@@ -422,7 +431,12 @@ pub fn same_as_folder(ctx: &Ctx, dir: &Path, cbz: &Path, work: &Path) -> Result<
     let mut on_disk = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+        // A file missed here would make a CBZ without it look complete, and the CBR go.
+        let Ok(entries) = std::fs::read_dir(&d).and_then(Iterator::collect::<io::Result<Vec<_>>>)
+        else {
+            return Ok(false);
+        };
+        for e in entries {
             let p = e.path();
             if p.is_dir() {
                 stack.push(p);
@@ -464,7 +478,7 @@ pub fn same_as_folder(ctx: &Ctx, dir: &Path, cbz: &Path, work: &Path) -> Result<
             return Ok(false);
         }
         let orig = dir.join(&name);
-        if std::fs::read(&orig).is_ok_and(|o| crc32(&o) == crc32(&data)) {
+        if std::fs::read(&orig).is_ok_and(|o| o == data) {
             continue;
         }
         let Some(kind) = image_kind(&name) else {
@@ -1030,6 +1044,119 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    /// A CBR goes as a duplicate only when the CBZ beside it holds all of its files.
+    #[test]
+    fn a_cbz_is_the_same_comic_only_with_every_file() {
+        let Some(c) = ctx() else {
+            skip_test!("tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-samecbz-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let work = dir.join("work");
+        let extracted = work.join("x");
+        std::fs::create_dir_all(extracted.join("ch 2")).unwrap();
+        std::fs::write(extracted.join("info.txt"), b"first").unwrap();
+        std::fs::write(extracted.join("ch 2/notes.txt"), b"second").unwrap();
+        let cbz = |name: &str, files: &[(&str, &[u8])]| {
+            let path = dir.join(name);
+            let mut z = ZipWriter::new(File::create(&path).unwrap());
+            for (entry, data) in files {
+                z.start_file(*entry, SimpleFileOptions::default()).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+            path
+        };
+        let (first, second) = (
+            ("info.txt", &b"first"[..]),
+            ("ch 2/notes.txt", &b"second"[..]),
+        );
+        let same = |cbz: &Path| same_as_cbr_work(&c, &work, cbz).unwrap();
+        assert!(same(&cbz("whole.cbz", &[second, first])));
+        assert!(!same(&cbz("short.cbz", &[first])));
+        assert!(!same(&cbz("more.cbz", &[first, second, ("x.txt", b"")])));
+        assert!(!same(&cbz(
+            "other.cbz",
+            &[first, ("ch 2/notes.txt", b"other!")]
+        )));
+        // An extracted folder that can't be listed holds nothing to compare with.
+        let empty = cbz("empty.cbz", &[]);
+        assert!(!same_as_cbr_work(&c, &dir.join("gone"), &empty).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A rewritten archive is accepted only with exactly what it should hold.
+    #[test]
+    fn verify_notices_any_difference() {
+        let dir = std::env::temp_dir().join(format!("mo-zipverify-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.zip");
+        let mut z = ZipWriter::new(File::create(&path).unwrap());
+        let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        z.start_file("a.txt", stored).unwrap();
+        z.write_all(b"the content").unwrap();
+        z.finish().unwrap();
+        let expected = |name: &[u8], data: &[u8], stored, dir| {
+            [Expected {
+                name: name.into(),
+                crc: crc32(data),
+                stored,
+                dir,
+            }]
+        };
+        let same = |e: &[Expected]| verify(&path, e).ok().unwrap();
+        assert!(same(&expected(b"a.txt", b"the content", true, false)));
+        assert!(!same(&expected(b"b.txt", b"the content", true, false)));
+        assert!(!same(&expected(b"a.txt", b"other content", true, false)));
+        assert!(!same(&expected(b"a.txt", b"the content", false, false)));
+        assert!(!same(&expected(b"a.txt", b"the content", true, true)));
+        assert!(!same(&[]));
+        // The directory still says the right CRC; the data no longer has it.
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.windows(11).position(|w| w == b"the content").unwrap();
+        bytes[at] ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        assert!(!same(&expected(b"a.txt", b"the content", true, false)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same for a ZIP recompressed as a whole: other content of the same size, another
+    /// name or an entry less is noticed, and so is damaged data.
+    #[test]
+    fn a_recompressed_zip_must_hold_the_same() {
+        let dir = std::env::temp_dir().join(format!("mo-ziprecomp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.zip");
+        let write = |name: &str, data: &[u8]| {
+            let mut z = ZipWriter::new(File::create(&path).unwrap());
+            let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+            z.start_file(name, stored).unwrap();
+            z.write_all(data).unwrap();
+            z.finish().unwrap();
+        };
+        let expected = [ZipEntryExpect {
+            name: b"a.txt".to_vec(),
+            crc: crc32(b"the content"),
+            size: 11,
+            dir: false,
+        }];
+        let same = || holds_the_same(&path, &expected).unwrap();
+        write("a.txt", b"the content");
+        assert!(same());
+        assert!(!holds_the_same(&path, &[]).unwrap());
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.windows(11).position(|w| w == b"the content").unwrap();
+        bytes[at] ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        assert!(!same());
+        write("a.txt", b"THE CONTENT");
+        assert!(!same());
+        write("b.txt", b"the content");
+        assert!(!same());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An ODF-like document and a comic: same entries in the same order, `mimetype` still

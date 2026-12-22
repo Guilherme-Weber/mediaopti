@@ -58,7 +58,7 @@ pub struct Tools {
 }
 
 /// The program a Scoop shim starts (`x.exe` next to `x.shim` holding `path = "..."`). Run
-/// directly, Pause suspends the tool itself (not just the shim) and its reads can be counted.
+/// directly, Stop and Pause end the tool itself (not just the shim) and its reads can be counted.
 fn shim_target(exe: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(exe.with_extension("shim")).ok()?;
     // A shim that adds arguments is kept: running the target alone would drop them.
@@ -564,11 +564,11 @@ pub enum RunError {
     Unavailable(String),
 }
 
-/// Runs a tool to completion, killing it on Stop or after `timeout`, suspending it while
-/// paused.
+/// Runs a tool to completion, killing it on Stop and Pause (both cancel the gate, ADR 0003)
+/// or after `timeout`.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the tool runner itself (Gate: Stop kills, Pause suspends)"
+    reason = "the tool runner itself (Gate: Stop and Pause kill)"
 )]
 pub fn run(
     program: &Path,
@@ -582,6 +582,8 @@ pub fn run(
         return Err(RunError::Cancelled);
     }
     let capture_stdout = !matches!(capture, Capture::None);
+    #[cfg(test)]
+    let label = usage::label(program, &args);
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -621,7 +623,10 @@ pub fn run(
             let (mut bytes, mut hasher, mut len) = (Vec::new(), Sha256::new(), 0u64);
             loop {
                 match out.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
+                    Ok(0) => break,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    // Not the end: what was read so far is not the tool's output.
+                    Err(e) => return Err(e),
                     Ok(n) => {
                         len += n as u64;
                         match capture {
@@ -639,7 +644,7 @@ pub fn run(
                 }
             }
             let hash = matches!(capture, Capture::Hash).then(|| hasher.finalize().into());
-            (bytes, hash, len)
+            Ok((bytes, hash, len))
         })
     });
     // Drained so a chatty tool never blocks on a full pipe.
@@ -704,7 +709,19 @@ pub fn run(
         }
         wait_child(&child, 50);
     };
-    let (stdout, hash, stdout_len) = out_thread.and_then(|t| t.join().ok()).unwrap_or_default();
+    #[cfg(test)]
+    usage::add(label, started.elapsed(), crate::system::cpu_time(&child));
+    let unreadable = |why: String| {
+        RunError::Unavailable(format!(
+            "could not read the output of {}: {why}",
+            program.display()
+        ))
+    };
+    let (stdout, hash, stdout_len) = match out_thread.map(std::thread::JoinHandle::join) {
+        None => (Vec::new(), None, 0),
+        Some(Ok(read)) => read.map_err(|e| unreadable(e.to_string()))?,
+        Some(Err(_)) => return Err(unreadable("its reader stopped".into())),
+    };
     let stderr = err_thread.join().unwrap_or_default();
     let success =
         status.is_some_and(|s| s.success()) && !overflow.load(std::sync::atomic::Ordering::Relaxed);
@@ -721,6 +738,48 @@ pub fn run(
         code,
         stderr,
     })
+}
+
+/// What each tool cost in this process, for `bench_folder`: runs, wall and CPU time.
+#[cfg(test)]
+pub(crate) mod usage {
+    use std::collections::BTreeMap;
+    use std::ffi::OsString;
+    use std::path::Path;
+    use std::sync::{Mutex, PoisonError};
+    use std::time::Duration;
+
+    static USED: Mutex<BTreeMap<String, (u32, Duration, Duration)>> = Mutex::new(BTreeMap::new());
+
+    /// The program and its first argument without a value (`beeim -quantizer`).
+    pub(super) fn label(program: &Path, args: &[OsString]) -> String {
+        let name = program.file_stem().unwrap_or_default().to_string_lossy();
+        let first = args.first().map_or_default(|a| a.to_string_lossy());
+        let option = first.split('=').next().filter(|a| a.starts_with('-'));
+        format!("{name} {}", option.unwrap_or_default())
+    }
+
+    pub(super) fn add(label: String, wall: Duration, cpu: Option<Duration>) {
+        let mut used = USED.lock().unwrap_or_else(PoisonError::into_inner);
+        let entry = used.entry(label).or_default();
+        entry.0 += 1;
+        entry.1 += wall;
+        entry.2 += cpu.unwrap_or_default();
+    }
+
+    /// One line per tool, most CPU time first.
+    pub(crate) fn report() -> Vec<String> {
+        let used = USED.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut lines: Vec<_> = used.iter().collect();
+        lines.sort_by_key(|(_, u)| std::cmp::Reverse(u.2));
+        lines
+            .iter()
+            .map(|(name, (runs, wall, cpu))| {
+                let (wall, cpu) = (wall.as_secs_f64(), cpu.as_secs_f64());
+                format!("{name:<24} {runs:>6} runs {wall:>8.1} s wall {cpu:>8.1} s CPU")
+            })
+            .collect()
+    }
 }
 
 /// Waits up to `ms` milliseconds for `child` to exit, waking immediately when it does

@@ -1,8 +1,8 @@
 //! One video job: claim, encode with fallbacks, check, commit, and finish through one funnel.
 
-use super::ffmpeg::{Attempt, AttemptStatus};
-use super::scan::file_state;
-use super::vmaf::{self, round1, Retry, Stopped};
+use super::ffmpeg::{Attempt, AttemptStatus, EncodeJob};
+use super::scan::{file_state, FileState};
+use super::vmaf::{self, round1, PresetOutput, Retry, Stopped};
 use super::{Engine, Inner, Outcome};
 use crate::args::{self, ImageMode};
 use crate::progress::Diagnostics;
@@ -519,6 +519,13 @@ impl Engine {
             gpu_decode,
             streams: streams.clone(),
         };
+        let job = EncodeJob {
+            worker_id,
+            input: &input,
+            tmp: &tmp,
+            display: &display,
+            cancel: &cancel,
+        };
         let mut attempt = match primary_done {
             Some((_, duration, _, _)) => {
                 self.log(format!("[Worker {worker_id}] {display}: the preset encode was done before the pause; continuing with the quality retry"));
@@ -529,17 +536,7 @@ impl Engine {
                     diag,
                 }
             }
-            None => {
-                self.encode(
-                    worker_id,
-                    &input,
-                    &tmp,
-                    &display,
-                    plan_for(initial_mode, gpu),
-                    &cancel,
-                )
-                .await
-            }
+            None => self.encode(job, plan_for(initial_mode, gpu)).await,
         };
         // The settings the final output was made with; the quality retry reuses them.
         let mut used_mode = primary_done.map_or(initial_mode, |p| p.2);
@@ -587,16 +584,7 @@ impl Engine {
                 "[Worker {worker_id}] NVENC hardware limit on {display}; falling back to CPU software encoder..."
             ));
             self.reset_worker(worker_id, &display, "encoding on the CPU");
-            attempt = self
-                .encode(
-                    worker_id,
-                    &input,
-                    &tmp,
-                    &display,
-                    plan_for(Mode::CpuFallback, None),
-                    &cancel,
-                )
-                .await;
+            attempt = self.encode(job, plan_for(Mode::CpuFallback, None)).await;
             used_mode = Mode::CpuFallback;
         }
 
@@ -624,16 +612,7 @@ impl Engine {
                 "[Worker {worker_id}] Stream copy failed on {display}; retrying with AAC audio transcode..."
             ));
             self.reset_worker(worker_id, &display, "encoding, audio as AAC");
-            attempt = self
-                .encode(
-                    worker_id,
-                    &input,
-                    &tmp,
-                    &display,
-                    plan_for(Mode::TranscodeAudio, gpu),
-                    &cancel,
-                )
-                .await;
+            attempt = self.encode(job, plan_for(Mode::TranscodeAudio, gpu)).await;
             used_mode = Mode::TranscodeAudio;
         }
 
@@ -644,16 +623,7 @@ impl Engine {
                 "[Worker {worker_id}] Hardware pipeline failed on {display}; attempting final CPU software fallback..."
             ));
             self.reset_worker(worker_id, &display, "encoding on the CPU");
-            attempt = self
-                .encode(
-                    worker_id,
-                    &input,
-                    &tmp,
-                    &display,
-                    plan_for(Mode::CpuFallback, None),
-                    &cancel,
-                )
-                .await;
+            attempt = self.encode(job, plan_for(Mode::CpuFallback, None)).await;
             used_mode = Mode::CpuFallback;
         }
 
@@ -735,17 +705,15 @@ impl Engine {
                     let retry_plan = plan_for(used_mode, gpu);
                     let r = self
                         .quality_retry(
-                            worker_id,
-                            &input,
-                            &tmp,
-                            &display,
-                            &retry_plan,
-                            in_size,
-                            out_size,
-                            attempt.diag.duration_sec,
+                            job,
+                            PresetOutput {
+                                plan: &retry_plan,
+                                in_size,
+                                out_size,
+                                duration_sec: attempt.diag.duration_sec,
+                            },
                             floor,
                             &mut memo,
-                            &cancel,
                         )
                         .await;
                     self.lock().workers.remove(&worker_id);
@@ -852,14 +820,10 @@ impl Engine {
             };
         }
         self.place_new_version(
-            worker_id,
-            input,
-            display,
-            tmp,
+            job,
             attempt.diag.duration_sec,
             (in_size as u64, out_size as u64),
             source_state,
-            &cancel,
         )
         .await
     }
@@ -867,22 +831,24 @@ impl Engine {
     /// The last step of a video job whose new version passed its checks: verifies source
     /// freshness before claiming a target name, delegates same-content resolution, atomic
     /// replacement, and attribute restoration to [`CommitJournal`].
-    #[allow(clippy::too_many_arguments)]
     async fn place_new_version(
         self: &Arc<Self>,
-        worker_id: u32,
-        input: PathBuf,
-        display: String,
-        tmp: PathBuf,
+        job: EncodeJob<'_>,
         duration_sec: f64,
         (in_size, out_size): (u64, u64),
-        source_state: Option<(u64, Option<std::time::SystemTime>)>,
-        cancel: &CancellationToken,
+        source_state: FileState,
     ) -> VideoResult {
-        let in_ext = args::ext_lower(&input);
-        let tmp_ext = args::ext_lower(&tmp);
+        let EncodeJob {
+            worker_id,
+            input,
+            tmp,
+            display,
+            cancel,
+        } = job;
+        let in_ext = args::ext_lower(input);
+        let tmp_ext = args::ext_lower(tmp);
         let desired_target = if in_ext == tmp_ext {
-            input.clone()
+            input.to_path_buf()
         } else {
             let stem = input
                 .file_stem()
@@ -895,9 +861,9 @@ impl Engine {
 
         // Check source freshness before claiming a new target name so a modified original
         // cannot orphan a zero-byte claim placeholder.
-        let (in_c, st) = (input.clone(), source_state);
+        let (in_c, st) = (input.to_path_buf(), source_state);
         if self.blocking(move || file_state(&in_c) != st).await {
-            self.log_remove(&tmp);
+            self.log_remove(tmp);
             return VideoResult::Skipped {
                 log: format!(
                     "[Worker {worker_id}] {display} changed while it was being encoded; left unchanged (it will be processed next time)"
@@ -906,12 +872,12 @@ impl Engine {
             };
         }
 
-        let disposal = self.lock().disposal_for(&input);
+        let disposal = self.lock().disposal_for(input);
         let commit_target = |target: PathBuf, claimed: bool| {
             let (engine, in_c, tmp_c, disp) = (
                 Arc::clone(self),
-                input.clone(),
-                tmp.clone(),
+                input.to_path_buf(),
+                tmp.to_path_buf(),
                 disposal.clone(),
             );
             async move {
@@ -919,17 +885,20 @@ impl Engine {
                 engine
                     .blocking(move || {
                         e2.journal.commit_claimed(
-                            &in_c,
+                            &super::replace::Commit {
+                                original: &in_c,
+                                initial_state: source_state,
+                                before_size: in_size,
+                                disposal: &disp,
+                                note: &|p| e2.note_content_now(p, history::Pass::Video).map(|_| ()),
+                                warn: &|msg| e2.log(msg),
+                            },
                             &target,
                             claimed,
-                            source_state,
                             Some(super::replace::Candidate::SiblingTemp {
                                 path: &tmp_c,
                                 size: out_size,
                             }),
-                            &disp,
-                            &|p| e2.note_content_now(p, history::Pass::Video).map(|_| ()),
-                            &|msg| e2.log(msg),
                         )
                     })
                     .await
@@ -938,7 +907,7 @@ impl Engine {
 
         let (journal, in_c, dt_c) = (
             Arc::clone(&self.journal),
-            input.clone(),
+            input.to_path_buf(),
             desired_target.clone(),
         );
         let first_step = self
@@ -949,29 +918,34 @@ impl Engine {
                 commit_target(target, claimed).await
             }
             super::replace::ClaimStep::Collision(existing) => match self
-                .same_video(&input, &existing, duration_sec, cancel)
+                .same_video(input, &existing, duration_sec, cancel)
                 .await
             {
                 Err(Stopped) => {
-                    self.log_remove(&tmp);
+                    self.log_remove(tmp);
                     return VideoResult::EndedEarly { memo: None };
                 }
                 Ok(true) => {
-                    let (engine, in_c, tmp_c) = (Arc::clone(self), input.clone(), tmp.clone());
+                    let (engine, in_c, tmp_c) =
+                        (Arc::clone(self), input.to_path_buf(), tmp.to_path_buf());
                     self.blocking(move || {
                         engine.journal.commit_same_content(
-                            &in_c,
+                            &super::replace::Commit {
+                                original: &in_c,
+                                initial_state: source_state,
+                                before_size: in_size,
+                                disposal: &disposal,
+                                note: &|p| {
+                                    engine.note_content_now(p, history::Pass::Video).map(|_| ())
+                                },
+                                warn: &|msg| engine.log(msg),
+                            },
                             &existing,
-                            source_state,
-                            in_size,
                             Some(super::replace::Candidate::SiblingTemp {
                                 path: &tmp_c,
                                 size: out_size,
                             }),
-                            &disposal,
                             &|p| engine.lock().queue.is_in_progress(p),
-                            &|p| engine.note_content_now(p, history::Pass::Video).map(|_| ()),
-                            &|msg| engine.log(msg),
                         )
                     })
                     .await
@@ -984,7 +958,7 @@ impl Engine {
                     {
                         commit_target(target, true).await
                     } else {
-                        self.log_remove(&tmp);
+                        self.log_remove(tmp);
                         super::replace::CommitOutcome::NoFreeName
                     }
                 }
@@ -1163,15 +1137,11 @@ mod tests {
         fn encode<'a>(
             &'a self,
             _engine: &'a Arc<Engine>,
-            _worker_id: u32,
-            input: &'a Path,
-            tmp: &'a Path,
-            _display: &'a str,
+            job: EncodeJob<'a>,
             plan: &'a EncodePlan,
-            _cancel: &'a CancellationToken,
         ) -> BoxFuture<'a, Attempt> {
             self.calls.lock().unwrap().push((plan.mode, plan.cq_boost));
-            let res = (self.encode_fn)(input, tmp, plan);
+            let res = (self.encode_fn)(job.input, job.tmp, plan);
             Box::pin(async move { res })
         }
 
@@ -1274,6 +1244,52 @@ mod tests {
         let mut d = Diagnostics::default();
         d.duration_sec = 10.0;
         d
+    }
+
+    /// A video that already has the name the new one wants is "the same" (and one of the two
+    /// goes) only at the quality floor, for the mean and for the worst frames.
+    #[test]
+    fn a_video_below_the_floor_is_not_the_same_video() {
+        let dir = std::env::temp_dir().join(format!("mo-same-video-{}", std::process::id()));
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        for (i, (scores, same)) in [
+            (Ok((93.0, 88.0)), true),
+            (Ok((92.9, 92.0)), false),
+            (Ok((97.0, 87.9)), false),
+            (Err("no scores".to_string()), false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let shown = format!("{scores:?}");
+            let engine = Engine::new_with_runner(
+                Box::new(LogUi::default()),
+                &dir.join(i.to_string()),
+                PathBuf::from("ffmpeg.exe"),
+                rt.handle().clone(),
+                Arc::new(ScriptedRunner {
+                    streams: Streams {
+                        duration: Some(10.0),
+                        ..Streams::default()
+                    },
+                    after_streams: None,
+                    timing_fn: None,
+                    calls: Arc::default(),
+                    encode_fn: Box::new(|_, _, _| panic!("nothing to encode")),
+                    vmaf_fn: Box::new(move |_, _| scores.clone()),
+                }),
+            );
+            engine.apply_options(video_opts());
+            let cancel = CancellationToken::new();
+            let result = rt.block_on(engine.same_video(
+                Path::new("a.mov"),
+                Path::new("a.mp4"),
+                10.0,
+                &cancel,
+            ));
+            assert!(matches!(result, Ok(r) if r == same), "{shown}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1590,14 +1606,10 @@ mod tests {
             fn encode<'a>(
                 &'a self,
                 _: &'a Arc<Engine>,
-                _: u32,
-                _: &'a Path,
-                tmp: &'a Path,
-                _: &'a str,
+                job: EncodeJob<'a>,
                 _: &'a EncodePlan,
-                _: &'a CancellationToken,
             ) -> BoxFuture<'a, Attempt> {
-                std::fs::write(tmp, vec![b'U'; 300]).unwrap();
+                std::fs::write(job.tmp, vec![b'U'; 300]).unwrap();
                 Box::pin(async {
                     Attempt {
                         status: AttemptStatus::Exited(0),
@@ -1848,16 +1860,12 @@ mod tests {
             fn encode<'a>(
                 &'a self,
                 engine: &'a Arc<Engine>,
-                _: u32,
-                _: &'a Path,
-                tmp: &'a Path,
-                _: &'a str,
+                job: EncodeJob<'a>,
                 plan: &'a EncodePlan,
-                _: &'a CancellationToken,
             ) -> BoxFuture<'a, Attempt> {
                 let _ = self.engine_arc.set(Arc::clone(engine));
                 let sz = if plan.cq_boost == 0 { 1100 } else { 500 };
-                std::fs::write(tmp, vec![b'P'; sz]).unwrap();
+                std::fs::write(job.tmp, vec![b'P'; sz]).unwrap();
                 Box::pin(async {
                     Attempt {
                         status: AttemptStatus::Exited(0),
@@ -1992,15 +2000,11 @@ mod tests {
             fn encode<'a>(
                 &'a self,
                 _: &'a Arc<Engine>,
-                _: u32,
-                input: &'a Path,
-                tmp: &'a Path,
-                _: &'a str,
+                job: EncodeJob<'a>,
                 plan: &'a EncodePlan,
-                _: &'a CancellationToken,
             ) -> BoxFuture<'a, Attempt> {
                 self.calls.lock().unwrap().push((plan.mode, plan.cq_boost));
-                let res = (self.encode_fn)(input, tmp, plan);
+                let res = (self.encode_fn)(job.input, job.tmp, plan);
                 Box::pin(async move { res })
             }
             fn measure_vmaf<'a>(

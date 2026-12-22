@@ -1182,6 +1182,55 @@ mod tests {
             .is_some());
     }
 
+    /// Another image starts only with memory for it: the more were just let in, the more is
+    /// asked for, until they are counted by what they use.
+    #[test]
+    fn cpu_jobs_wait_for_memory() {
+        let probe = FakeProbe::new(16, 16);
+        let budget = ResourceBudget::with_probe(Arc::clone(&probe) as Arc<dyn SystemProbe>);
+        probe.set_commit(Some(IMAGE_MIN_FREE_COMMIT - 1));
+        assert!(budget.can_admit_cpu(0).0, "one image always runs");
+        assert!(!budget.can_admit_cpu(1).0);
+        probe.set_commit(Some(IMAGE_MIN_FREE_COMMIT));
+        assert!(budget.can_admit_cpu(1).0);
+        budget.record_cpu_admission();
+        assert!(!budget.can_admit_cpu(1).0, "the one just let in is counted");
+        probe.set_commit(Some(IMAGE_MIN_FREE_COMMIT + CPU_ADMISSION_RESERVE));
+        assert!(budget.can_admit_cpu(1).0);
+        std::thread::sleep(CPU_ADMISSION_WARMUP);
+        probe.set_commit(Some(IMAGE_MIN_FREE_COMMIT));
+        assert!(budget.can_admit_cpu(1).0, "it has its memory by now");
+        probe.set_commit(None);
+        assert!(budget.can_admit_cpu(1).0, "unknown memory never blocks");
+    }
+
+    /// The folder on the file's own drive is a real one here: hidden while in use, and gone
+    /// with its last job. The temp folder can't be created (no such drive), so it is not used.
+    #[test]
+    fn the_work_folder_on_the_files_drive_is_hidden_and_removed() {
+        let budget = ResourceBudget::with_probe(FakeProbe::new(16, 16));
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("some file.wav");
+        let base = volume_root(&file).unwrap().join(DRIVE_WORK_DIR);
+        let free_letter = ('D'..='Z')
+            .map(|c| PathBuf::from(format!("{c}:\\")))
+            .find(|root| !root.exists())
+            .expect("a drive letter not in use");
+        let name = format!("mediaopti-img-test-hidden-{}", std::process::id());
+        let work = budget
+            .create_work_dir(&file, 1000, 4, &free_letter.join("temp"), &name)
+            .unwrap();
+        assert_eq!(work.path, base.join(&name));
+        assert!(work.path.is_dir());
+        let attributes =
+            std::os::windows::fs::MetadataExt::file_attributes(&std::fs::metadata(&base).unwrap());
+        assert_ne!(attributes & 0x2, 0, "hidden");
+        let path = work.path.clone();
+        drop(work);
+        assert!(!path.exists());
+        // Another job (or a run of the app) may still have its own folder in there.
+        assert!(!base.exists() || std::fs::read_dir(&base).unwrap().next().is_some());
+    }
+
     #[test]
     fn big_lossy_searches_need_their_memory_free() {
         let need = std::hint::black_box(13_481 * 12_136) * LOSSY_BYTES_PER_PIXEL;

@@ -9,9 +9,8 @@ use super::*;
 #[test]
 #[ignore = "needs MEDIAOPTI_STOP_DIR and an NVIDIA GPU"]
 fn nvenc_encodes_quit_cleanly() {
-    let (Some(ff), Ok(src)) = (ffmpeg(), std::env::var("MEDIAOPTI_STOP_DIR")) else {
-        return;
-    };
+    let ff = ffmpeg().expect("needs bin/ffmpeg.exe");
+    let src = std::env::var("MEDIAOPTI_STOP_DIR").expect("set MEDIAOPTI_STOP_DIR");
     let rounds: u32 = std::env::var("MEDIAOPTI_STOP_ROUNDS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -265,9 +264,8 @@ fn pause_releases_memory_and_resume_redoes_the_files() {
 #[test]
 #[ignore = "needs MEDIAOPTI_PAUSE_DIR; long"]
 fn pause_for_a_game() {
-    let (Some(ff), Ok(src)) = (ffmpeg(), std::env::var("MEDIAOPTI_PAUSE_DIR")) else {
-        return;
-    };
+    let ff = ffmpeg().expect("needs bin/ffmpeg.exe");
+    let src = std::env::var("MEDIAOPTI_PAUSE_DIR").expect("set MEDIAOPTI_PAUSE_DIR");
     let secs = |k: &str, d: u64| {
         std::env::var(k)
             .ok()
@@ -327,7 +325,7 @@ fn pause_for_a_game() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Stop works while paused: the suspended ffmpeg is killed and originals are untouched.
+/// Stop works while paused: the ffmpeg Pause ended leaves nothing, and originals are untouched.
 #[test]
 fn stop_while_paused_keeps_originals() {
     let Some(ff) = ffmpeg() else {

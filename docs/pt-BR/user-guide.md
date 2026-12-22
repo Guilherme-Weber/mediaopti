@@ -129,6 +129,8 @@ ser substituído.
 - `processedFiles.txt`: arquivos processados por caminho (um SHA-256 do caminho).
 - `processed-content.tsv`: arquivos processados por conteúdo (BLAKE2b-128), para que um arquivo
   movido ou copiado seja reconhecido.
+- `content-hashes.tsv`: hashes dos arquivos que um exame comparou pelo conteúdo, para que o próximo
+  não os leia de novo enquanto o tamanho e a data forem os mesmos. Pode ser apagado.
 - `pending-replacements.txt`: diário de recuperação após falha em uso (vazio quando ocioso).
 - `backup-folders.txt`: pastas de backup já usadas, excluídas dos próximos exames.
 - `tools\`: binários do pingo e do beeim, baixados na primeira abertura.

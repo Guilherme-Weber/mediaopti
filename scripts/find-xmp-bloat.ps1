@@ -59,10 +59,10 @@ if ($FromCsv) {
                 if (($attr -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
                 $stack.Push($sub)
             }
-        } catch { continue }
+        } catch { $readErrors++; continue }
 
         $enumFiles = $null
-        try { $enumFiles = $dir.EnumerateFiles('*.png') } catch { continue }
+        try { $enumFiles = $dir.EnumerateFiles('*.png') } catch { $readErrors++; continue }
         foreach ($f in $enumFiles) {
             $scannedPngs++
             if ($f.Length -lt ($minBytes + 64)) { continue }
