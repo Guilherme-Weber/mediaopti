@@ -1322,11 +1322,11 @@ pub(crate) struct Method<'e> {
 struct Qualities {
     lo: u32,
     hi: u32,
-    /// Tried first.
+    /// Tried first, or right after the lowest.
     probe: u32,
-    /// Tried right after the probe, unless the result must be above it: when even that one is
-    /// too big, the rest is not tried.
-    lowest_next: bool,
+    /// The lowest quality often settles it: too big, and the rest is not tried; good enough,
+    /// and it is the smallest. Only for a floor below the default, where it is within reach.
+    lowest_first: bool,
 }
 
 impl<'e> Method<'e> {
@@ -1335,7 +1335,7 @@ impl<'e> Method<'e> {
             lo,
             hi,
             probe: hi - (hi - lo) / 4,
-            lowest_next: false,
+            lowest_first: false,
         };
         Self {
             name,
@@ -1350,8 +1350,8 @@ impl<'e> Method<'e> {
         self
     }
 
-    fn lowest_next(mut self) -> Self {
-        self.range.lowest_next = true;
+    fn lowest_first(mut self) -> Self {
+        self.range.lowest_first = true;
         self
     }
 }
@@ -1370,20 +1370,27 @@ enum Trial {
 }
 
 /// Goes through `range`, halving it: lower after a result that passes or is too big, higher
-/// after one below the floor. A probe the encoder fails on ends it; so does a too big one with
-/// `stop_at_big_probe`.
+/// after one below the floor. A probe the encoder fails on ends it; so does a too big one at
+/// the default floor.
 fn search_range(
     range: Qualities,
-    stop_at_big_probe: bool,
+    default_floor: bool,
     mut attempt: impl FnMut(u32) -> Result<Trial, RunError>,
 ) -> Result<(), RunError> {
     let probe = i64::from(range.probe);
     let (mut lo, mut hi) = (i64::from(range.lo), i64::from(range.hi));
-    let lowest = lo;
+    if range.lowest_first && !default_floor {
+        if attempt(range.lo)? != Trial::TooLow {
+            return Ok(());
+        }
+        lo += 1;
+    }
     let mut bias_low = false;
     match attempt(range.probe)? {
         Trial::NoFile => return Ok(()),
-        Trial::TooBig if stop_at_big_probe => return Ok(()),
+        // At the default floor this skips already-optimized images cheaply (measured). At a
+        // lower one the wins sit below the probe (a JPEG saved at q75 grows at q88).
+        Trial::TooBig if default_floor => return Ok(()),
         Trial::TooBig => hi = probe - 1,
         Trial::TooLow => lo = probe + 1,
         Trial::Passes(above) => {
@@ -1392,18 +1399,14 @@ fn search_range(
             hi = probe - 1;
         }
     }
-    let mut lowest_next = range.lowest_next && hi < probe;
     while lo <= hi {
-        let n = if std::mem::take(&mut lowest_next) {
-            lo
-        } else if bias_low && hi - lo >= 6 {
+        let n = if bias_low && hi - lo >= 6 {
             bias_low = false;
             lo + (hi - lo) / 3
         } else {
             i64::midpoint(lo, hi)
         };
         match attempt(n as u32)? {
-            Trial::TooBig if range.lowest_next && n == lowest => return Ok(()),
             Trial::TooBig | Trial::Passes(_) => hi = n - 1,
             Trial::NoFile | Trial::TooLow => lo = n + 1,
         }
@@ -1430,10 +1433,8 @@ fn quality_search(
     use std::sync::atomic::Ordering::Relaxed;
     let mut encode = method.encode;
     let mut best: Option<(PathBuf, u64, f64)> = None;
-    // At the default floor a probe that is too big skips already-optimized images cheaply
-    // (measured). At a lower one the wins sit below it (a JPEG saved at q75 grows at q88).
-    let stop_at_big_probe = ctx.target >= f64::from(DEFAULT_TARGET);
-    search_range(method.range, stop_at_big_probe, |n| {
+    let default_floor = ctx.target >= f64::from(DEFAULT_TARGET);
+    search_range(method.range, default_floor, |n| {
         let Some((out, s)) = encode(n)?.and_then(|o| size(&o).map(|s| (o, s))) else {
             return Ok(Trial::NoFile);
         };
@@ -1646,12 +1647,12 @@ fn lossy_png(
         methods.push(
             Method::new("beeim-quantizer", 1, 100, quantizer)
                 .same_up_to(QUANTIZER_SAME_UP_TO)
-                .lowest_next(),
+                .lowest_first(),
         );
         methods.push(
             Method::new("beeim-predicter", 1, 100, predicter)
                 .same_up_to(PREDICTER_SAME_UP_TO)
-                .lowest_next(),
+                .lowest_first(),
         );
     }
     if ctx.tools.has("pingo") && (ctx.max.png_pingo || !ctx.tools.has("beeim")) {
@@ -1824,19 +1825,16 @@ fn lossy_jpeg(
 mod tests {
     use super::*;
 
-    fn range(lo: u32, hi: u32, probe: u32, lowest_next: bool) -> Qualities {
-        Qualities {
-            lo,
-            hi,
-            probe,
-            lowest_next,
-        }
-    }
-
     /// The qualities tried when size grows with quality: too big from `big`, passing from `pass`.
-    fn tried(range: Qualities, stop: bool, big: u32, pass: u32) -> Vec<u32> {
+    fn tried(lowest_first: bool, default_floor: bool, big: u32, pass: u32) -> Vec<u32> {
+        let range = Qualities {
+            lo: 60,
+            hi: 100,
+            probe: 76,
+            lowest_first,
+        };
         let mut tried = Vec::new();
-        search_range(range, stop, |n| {
+        search_range(range, default_floor, |n| {
             tried.push(n);
             Ok(match n {
                 n if n >= big => Trial::TooBig,
@@ -1849,28 +1847,23 @@ mod tests {
     }
 
     #[test]
-    fn the_search_stops_when_the_lowest_quality_is_too_big() {
-        assert_eq!(tried(range(60, 100, 76, true), false, 1, 80), [76, 60]);
-        // Without it the whole lower part is halved down.
-        assert_eq!(
-            tried(range(60, 100, 76, false), false, 1, 80),
-            [76, 67, 63, 61, 60]
-        );
-        // The lowest passes: it is the smallest there is.
-        assert_eq!(tried(range(60, 100, 76, true), false, 200, 1), [76, 60]);
-        // The probe is below the floor: the answer is above it, the lowest is not tried.
-        assert_eq!(
-            tried(range(60, 100, 76, true), false, 200, 78)[..2],
-            [76, 88]
-        );
-        assert_eq!(tried(range(60, 100, 76, true), true, 1, 80), [76]);
+    fn the_lowest_quality_can_settle_a_search() {
+        // Too big, or good enough: nothing else is tried.
+        assert_eq!(tried(true, false, 1, 80), [60]);
+        assert_eq!(tried(true, false, 200, 1), [60]);
+        // Below the floor: the search goes on above it.
+        assert_eq!(tried(true, false, 200, 78)[..3], [60, 76, 88]);
+        // Without it the lower part is halved down.
+        assert_eq!(tried(false, false, 1, 80), [76, 67, 63, 61, 60]);
+        // At the default floor the probe comes first, and a too big one ends the search.
+        assert_eq!(tried(true, true, 1, 80), [76]);
     }
 
     #[test]
     fn the_search_finds_the_lowest_quality_that_passes() {
-        for lowest_next in [false, true] {
+        for (lowest_first, default_floor) in [(false, false), (true, false), (true, true)] {
             for pass in 60..=100 {
-                let all = tried(range(60, 100, 76, lowest_next), false, 200, pass);
+                let all = tried(lowest_first, default_floor, 200, pass);
                 assert!(all.contains(&pass), "{pass}: {all:?}");
                 assert!(all.len() <= 8, "{pass}: {all:?}");
                 let unique: std::collections::HashSet<_> = all.iter().collect();

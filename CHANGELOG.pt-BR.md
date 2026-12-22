@@ -30,8 +30,9 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
   segundos em um disco rígido). Os hashes deles agora ficam em `content-hashes.tsv`, na pasta de
   dados, e valem enquanto o tamanho e a data do arquivo forem os mesmos.
 - **PNGs com perda mais rápidos nos níveis de qualidade 85 e 80:** a busca não tenta mais as
-  qualidades baixas em que o beeim gera sempre o mesmo arquivo, e para quando até a menor delas
-  é grande demais. Em 389 imagens no nível 80, 885 s viraram 616 s, com os mesmos arquivos no fim.
+  qualidades baixas em que o beeim gera sempre o mesmo arquivo, e começa pela menor que muda o
+  resultado, que muitas vezes já resolve. Em 389 imagens, 885 s viraram 524 s no nível 80 e 838 s
+  viraram 516 s no 85, com os mesmos arquivos no fim.
 
 ### Corrigido
 
