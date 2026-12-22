@@ -137,6 +137,7 @@ fn write_with_tail(out: &Path, head: &[u8], src: &Path, at: u64) -> io::Result<(
 }
 
 /// SHA-256 of the decoded audio (first audio stream, 32-bit samples: exact for any FLAC).
+/// `None` when nothing could be decoded: two such files are not the same audio.
 pub(crate) fn audio_hash(ctx: &Ctx, path: &Path) -> Result<Option<[u8; 32]>, RunError> {
     let args = crate::os_args!["-v", "error", "-i", path, "-map", "0:a:0", "-f", "s32le", "-"];
     let ran = tools::run(
@@ -147,7 +148,7 @@ pub(crate) fn audio_hash(ctx: &Ctx, path: &Path) -> Result<Option<[u8; 32]>, Run
         audio_timeout(ctx, path),
         &ctx.gate,
     )?;
-    Ok(ran.hash.filter(|_| ran.success))
+    Ok(ran.hash.filter(|_| ran.success && ran.stdout_len > 0))
 }
 
 /// Whether two audio files carry the same tags and as many cover pictures (their bytes may
@@ -482,7 +483,7 @@ fn decoded(
     )?;
     Ok(ran
         .hash
-        .filter(|_| ran.success)
+        .filter(|_| ran.success && ran.stdout_len > 0)
         .map(|h| (h, ran.stdout_len)))
 }
 
@@ -1779,6 +1780,37 @@ mod tests {
             .unwrap()
             .success();
         assert!(ok, "ffmpeg {args:?}");
+    }
+
+    /// The check every new audio file goes through: one sample of difference is another audio,
+    /// and files without any audio to compare are never "the same".
+    #[test]
+    fn same_audio_notices_a_single_sample() {
+        let Some(c) = ctx() else {
+            skip_test!("tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-sameaudio-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |n: &str| dir.join(n);
+        let wav = path("a.wav");
+        let tone = ["-f", "lavfi", "-i", "sine=d=1", "-bitexact"];
+        ff(&c, &[&tone[..], &[wav.to_str().unwrap()]].concat());
+        let flac = path("a.flac");
+        ff(&c, &["-i", wav.to_str().unwrap(), flac.to_str().unwrap()]);
+        let mut data = std::fs::read(&wav).unwrap();
+        *data.last_mut().unwrap() ^= 1;
+        std::fs::write(path("changed.wav"), &data).unwrap();
+        std::fs::write(path("shorter.wav"), &data[..data.len() - 2]).unwrap();
+        // The header alone: no samples.
+        std::fs::write(path("empty.wav"), &data[..44]).unwrap();
+        let same = |a: &Path, b: &Path| same_audio(&c, a, &mut None, b).unwrap();
+        assert!(same(&wav, &flac));
+        for other in ["changed.wav", "shorter.wav", "empty.wav"] {
+            assert!(!same(&flac, &path(other)), "{other}");
+        }
+        assert!(!same(&path("empty.wav"), &path("empty.wav")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// ALAC (with tags and cover art), 24-bit AIFF, WavPack and TTA become FLACs that decode to
