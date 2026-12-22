@@ -969,8 +969,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = |n: &str| dir.join(n);
-        // The same picture, and one with a small dark square added.
-        for (name, extra) in [("a", ""), ("b", ",drawbox=x=40:y=40:w=30:h=30:t=fill")] {
+        // The same picture, one with a small dark square added, and one with a faint one.
+        for (name, extra) in [
+            ("a", ""),
+            ("b", ",drawbox=x=40:y=40:w=30:h=30:t=fill"),
+            ("faint", ",drawbox=x=40:y=40:w=30:h=30:c=black@0.2:t=fill"),
+        ] {
             let (png, pdf) = (path(&format!("{name}.png")), path(&format!("{name}.pdf")));
             let source = format!("testsrc2=s=400x300{extra}");
             let args = ["-v", "error", "-y", "-f", "lavfi", "-i", &source];
@@ -1012,6 +1016,10 @@ mod tests {
         let look = |x: &Path, y: &Path| pages_look_same(&c, x, y, &path("w")).unwrap();
         assert_eq!(look(&a, &a), Some(100.0));
         assert_eq!(look(&a, &b), None);
+        // Close, but under the floor: the score decides, not that there is one.
+        let score = image::ssim_score(&c, &path("a.png"), &path("faint.png")).unwrap();
+        assert!(score.is_some_and(|s| s > 0.0 && s < c.target), "{score:?}");
+        assert_eq!(look(&a, &path("faint.pdf")), None);
         assert_eq!(look(&a, &two), None);
 
         let reference = Reference::read(&c, &a).unwrap().expect("a sound PDF");
