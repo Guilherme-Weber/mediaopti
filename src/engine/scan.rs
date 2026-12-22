@@ -242,11 +242,11 @@ pub fn is_drive_root(path: &Path) -> bool {
 /// A folder Windows keeps for itself (hidden and system: `$RECYCLE.BIN`, `System Volume
 /// Information`): what is inside belongs to the system, not to the library.
 fn is_system_folder(e: &walkdir::DirEntry) -> bool {
-    use std::os::windows::fs::MetadataExt;
+    use walkdir::os::windows::MetadataExt;
     const HIDDEN_AND_SYSTEM: u32 = 0x2 | 0x4;
-    // walkdir 3's own metadata has no attributes: the folder's, without following a link.
+    // Listed with the parent folder: no other disk access (a link is not followed).
     e.file_type().is_dir()
-        && std::fs::symlink_metadata(e.path())
+        && e.metadata()
             .is_ok_and(|m| m.file_attributes() & HIDDEN_AND_SYSTEM == HIDDEN_AND_SYSTEM)
 }
 
