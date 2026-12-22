@@ -1174,7 +1174,8 @@ mod tests {
 
     #[test]
     fn restores_dates_and_readonly_flag() {
-        let path = std::env::temp_dir().join(format!("bvp-attrs-{}.bin", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("attrs");
+        let path = dir.join("data.bin");
         std::fs::write(&path, b"data").unwrap();
         let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_577_836_800);
         let attrs = OriginalAttributes {
@@ -1201,8 +1202,8 @@ mod tests {
     #[test]
     #[ignore = "moves a temp file into the user's Recycle Bin"]
     fn recycles_files_under_long_paths() {
-        let mut dir = std::env::temp_dir().join(format!("mo-recycle-long-{}", std::process::id()));
-        let top = dir.clone();
+        let top = crate::test_dir::TestDir::new("recycle-long");
+        let mut dir = top.to_path_buf();
         for i in 0..5 {
             dir.push(format!(
                 "folder {i} with a long name to pass the old limit of Windows paths"
@@ -1214,7 +1215,6 @@ mod tests {
         fs::write(&tmp, b"new").unwrap();
         replace_file_with_retry(&tmp, &orig, &orig, &Disposal::RecycleBin).unwrap();
         assert_eq!(fs::read(&orig).unwrap(), b"new");
-        let _ = fs::remove_dir_all(&top);
     }
 
     #[test]
@@ -1240,23 +1240,18 @@ mod tests {
     #[test]
     #[ignore = "moves a temp file into the user's Recycle Bin"]
     fn recycles_and_replaces() {
-        let dir = std::env::temp_dir().join(format!("mo-recycle-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("recycle");
         let (orig, tmp) = (dir.join("clip.mp4"), dir.join("clip.mediaopti.w1.mp4"));
         fs::write(&orig, b"original").unwrap();
         fs::write(&tmp, b"new").unwrap();
         replace_file_with_retry(&tmp, &orig, &orig, &Disposal::RecycleBin).unwrap();
         assert_eq!(fs::read(&orig).unwrap(), b"new");
         assert!(!tmp.exists());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn moves_originals_to_a_backup_folder_without_overwriting() {
-        let dir = std::env::temp_dir().join(format!("mo-backup-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("backup");
         let backup = dir.join("backup").join("sub").join("clip.mp4");
         for round in 1..=2 {
             let (orig, tmp) = (dir.join("clip.mp4"), dir.join("clip.mediaopti.w1.mp4"));
@@ -1270,7 +1265,6 @@ mod tests {
             fs::read_to_string(backup.with_file_name("clip (2).mp4")).unwrap(),
             "original 2"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// "name (2)" keeps the name's own characters, even ones that aren't valid UTF-16 (a
@@ -1279,9 +1273,7 @@ mod tests {
     #[test]
     fn numbered_names_keep_the_original_characters() {
         use std::os::windows::ffi::{OsStrExt, OsStringExt};
-        let dir = std::env::temp_dir().join(format!("mo-unused-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("unused");
         let stem = std::ffi::OsString::from_wide(&[0xD800, u16::from(b'a')]);
         let mut name = stem.clone();
         name.push(".png");
@@ -1292,19 +1284,17 @@ mod tests {
         let mut want: Vec<u16> = stem.encode_wide().collect();
         want.extend(" (2).png".encode_utf16());
         assert_eq!(wide, want);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Originals moved at the same time to the same backup name (files of the same name from
     /// different folders) each get their own name: one never overwrites another's backup.
     #[test]
     fn simultaneous_backups_never_overwrite_each_other() {
-        let dir = std::env::temp_dir().join(format!("mo-race-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("race");
         let backup = dir.join("backup").join("IMG_0001.JPG");
         let threads: Vec<_> = (0..8)
             .map(|t| {
-                let (dir, backup) = (dir.clone(), backup.clone());
+                let (dir, backup) = (dir.to_path_buf(), backup.clone());
                 std::thread::spawn(move || {
                     let src = dir.join(format!("src{t}"));
                     fs::create_dir_all(&src).unwrap();
@@ -1324,7 +1314,6 @@ mod tests {
             .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
             .collect();
         assert_eq!(kept.len(), 200, "every original's backup is kept");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A backup on another drive is a copy (on the disk first, with the original's dates and
@@ -1337,12 +1326,8 @@ mod tests {
             skip_test!("needs a D: drive other than the temp folder's");
             return;
         }
-        let src = temp.join(format!("mo-xdrive-{}", std::process::id()));
-        let dest = other.join(format!("mo-xdrive-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&src);
-        let _ = fs::remove_dir_all(&dest);
-        fs::create_dir_all(&src).unwrap();
-        fs::create_dir_all(&dest).unwrap();
+        let src = crate::test_dir::TestDir::new_in(&temp, "xdrive");
+        let dest = crate::test_dir::TestDir::new_in(other, "xdrive");
         let orig = src.join("a.flac");
         fs::write(&orig, b"original").unwrap();
         let mut perms = fs::metadata(&orig).unwrap().permissions();
@@ -1366,8 +1351,6 @@ mod tests {
         assert!(failed.is_err());
         assert!(orig.exists(), "the original stays");
         assert!(!dest.join("b.flac").exists(), "no copy left behind");
-        let _ = fs::remove_dir_all(&src);
-        let _ = fs::remove_dir_all(&dest);
     }
 
     /// An original held open by another program (no delete sharing) can't be renamed over:
@@ -1376,9 +1359,7 @@ mod tests {
     #[test]
     fn an_original_held_open_is_never_rewritten_in_place() {
         use std::os::windows::fs::OpenOptionsExt;
-        let dir = std::env::temp_dir().join(format!("mo-held-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("held");
         let (orig, tmp) = (dir.join("photo.png"), dir.join("photo.mediaopti.i1.png"));
         fs::write(&orig, b"original").unwrap();
         fs::write(&tmp, b"new").unwrap();
@@ -1397,16 +1378,13 @@ mod tests {
             b"new",
             "the new version is kept for a later run"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// With the new version gone (removed by something else), the original is not set aside:
     /// it stays at its name.
     #[test]
     fn a_missing_new_version_leaves_the_original_in_place() {
-        let dir = std::env::temp_dir().join(format!("mo-missing-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("missing");
         let orig = dir.join("clip.mp4");
         fs::write(&orig, b"original").unwrap();
         let backup = dir.join("backup").join("clip.mp4");
@@ -1419,14 +1397,11 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(fs::read(&orig).unwrap(), b"original");
         assert!(!backup.exists());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn stale_work_folders_of_dead_runs_are_removed() {
-        let dir = std::env::temp_dir().join(format!("mo-stale-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("stale");
         let me = std::process::id();
         // 4294967 is far above any real process id on Windows.
         let dead = ["mediaopti-img-4294967-3", "mediaopti-vmaf-4294967-0.json"];
@@ -1453,14 +1428,11 @@ mod tests {
             kept.iter().all(|d| dir.join(d).exists()),
             "only dead runs' exact names are removed"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_new_name_is_claimed_once() {
-        let dir = std::env::temp_dir().join(format!("mo-claim-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("claim");
         let target = dir.join("a.png");
         let (a, b) = std::thread::scope(|s| {
             let a = s.spawn(|| claim_new_name(&target).is_ok());
@@ -1478,7 +1450,6 @@ mod tests {
         );
         release_claim(&target);
         assert!(!target.exists());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

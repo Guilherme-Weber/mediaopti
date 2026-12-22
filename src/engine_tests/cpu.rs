@@ -175,7 +175,6 @@ fn images_and_videos_in_one_batch() {
         logs4.contains("1 moved, renamed or copied files recognised"),
         "{logs4}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A picture done at the default floor (93) is done again when a lower one (80) is chosen,
@@ -259,7 +258,6 @@ fn a_lower_quality_floor_redoes_pictures_done_at_a_higher_one() {
         0,
         "known for the 80 pass its content had"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Cover art follows the picture floor: a FLAC done at 93 is done again at 80 (its cover may
@@ -363,7 +361,6 @@ fn cover_art_follows_the_picture_quality_floor() {
     assert_eq!(pending, 0, "both known at 80: {logs}");
     let (pending, logs) = run(93);
     assert_eq!(pending, 0, "done at 80, known at 93: {logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A picture whose visually lossless search couldn't have its memory gets the lossless pass
@@ -461,7 +458,6 @@ fn a_lossless_only_picture_is_redone_lossy_later() {
     rt.block_on(engine2.load_dir(media));
     let logs2 = rec2.logs.lock().unwrap().join("\n");
     assert_eq!(engine2.snapshot().pending_files, 1, "{logs2}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// WAV -> FLAC: integer PCM becomes a .flac with the original's date (the WAV goes to the
@@ -588,7 +584,6 @@ fn wav_becomes_flac_only_when_safe() {
         decode(&media.join("same.flac")),
         decode(&root.join("media (originals)").join("same.wav"))
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// What a batch tells: empty files are counted when scanned, a cut-off picture says so
@@ -660,7 +655,6 @@ fn empty_cut_off_and_skipped_files_are_told_apart() {
     let s = engine.snapshot();
     assert_eq!(s.skipped_this_run, 2, "the two names of one file\n{logs}");
     assert!(logs.contains("skipped for now 2"), "{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Tools that can't start (quarantined by an antivirus, a missing DLL) are not the files'
@@ -749,7 +743,6 @@ fn tools_that_cannot_start_do_not_mark_files_broken() {
     // JPEGs, whose tools work, were done (and remembered).
     rt.block_on(engine.load_dir(media));
     assert_eq!(engine.snapshot().pending_files, FILES, "{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A file already at the new name with the same picture or video, but without something the
@@ -876,7 +869,6 @@ fn same_content_keeps_what_the_original_has() {
         comment.iter().any(|(m, d)| *m == 0xFE && d.len() == 20_000),
         "the comment survives"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Same name, same or other content (pictures and a GIF + MP4), and wrong extensions fixed.
@@ -1026,5 +1018,4 @@ fn same_names_and_wrong_extensions() {
     // linked.png itself is a hard link: skipped, so still waiting.
     assert_eq!(s.pending_files, 1, "{:?}", engine.queue_preview(10));
     assert_eq!(s.total_files, want.len() - 1, "{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }

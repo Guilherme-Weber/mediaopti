@@ -763,8 +763,7 @@ mod tests {
     /// the second rename overwrote the first, and Resume put one video in the other's place.
     #[test]
     fn parked_names_never_collide() {
-        let dir = std::env::temp_dir().join(format!("mo-park-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("park");
         let (a, b) = (
             park_names(&dir.join("clip.avi"), "mp4"),
             park_names(&dir.join("clip.mkv"), "mp4"),
@@ -778,7 +777,6 @@ mod tests {
         std::fs::write(&a.0, b"leftover").unwrap();
         let c = park_names(&dir.join("clip.avi"), "mp4");
         assert!(c.0 != a.0 && c.1 != a.0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

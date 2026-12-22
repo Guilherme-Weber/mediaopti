@@ -668,8 +668,7 @@ mod tests {
     /// are streamed without truncation.
     #[test]
     fn segments_stream_past_one_megabyte() {
-        let dir = std::env::temp_dir().join(format!("mo-jpeg-big-hdr-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("jpeg-big-hdr");
         let path = dir.join("big-hdr.jpg");
         let mut raw = vec![0xFF, 0xD8];
         // 20 x 60 KB APP13 segments (~1.2 MB) before an ICC_PROFILE APP2 segment.
@@ -686,7 +685,6 @@ mod tests {
         assert!(segs
             .last()
             .is_some_and(|(m, d)| *m == 0xE2 && d == b"ICC_PROFILE\0tail-icc"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// JPEG segments, the EXIF orientation, the frame header, the quality estimate and the

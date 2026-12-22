@@ -172,8 +172,7 @@ mod tests {
 
     #[test]
     fn appends_and_rotates() {
-        let dir = std::env::temp_dir().join(format!("bvp-logs-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("logs");
         let log = FileLog::open(&dir);
         log.write_line("first line");
         assert!(fs::read_to_string(dir.join("mediaopti.log"))
@@ -205,6 +204,5 @@ mod tests {
                 && fails.contains("Failed on broken.png")
                 && !fails.contains("rotate 1")
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 }

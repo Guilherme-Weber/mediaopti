@@ -103,14 +103,13 @@ fn originals_go_to_a_mirrored_backup_folder() {
         .success());
     let (engine3, _) = new_engine(&rt, &root, ff);
     engine3.apply_options(opts("av1_nvenc", 1));
-    rt.block_on(engine3.load_dir(root.clone()));
+    rt.block_on(engine3.load_dir(root.to_path_buf()));
     let total = engine3.snapshot().total_files;
     let _ = Command::new("attrib").args(["-h", "-s"]).arg(&bin).status();
     assert_eq!(
         total, 2,
         "only media's own files: no backups, nothing from the system folder"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Files in a folder whose path is longer than 260 characters are processed like any other:
@@ -234,7 +233,6 @@ fn files_under_long_paths_are_processed() {
             "{name} in the backup folder\n{logs}"
         );
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A panic while processing one file (a bug, a malformed file nobody foresaw) fails that
@@ -376,5 +374,4 @@ fn a_panic_fails_only_its_own_file() {
     // The two that panicked are still to do; the others are done.
     rt.block_on(engine.load_dir(media));
     assert_eq!(engine.snapshot().pending_files, 2, "{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }

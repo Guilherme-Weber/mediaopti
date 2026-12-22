@@ -42,7 +42,10 @@ The code follows rustfmt's default style (`cargo fmt` before a commit). Clippy r
 warnings as errors. A warning is solved, not silenced: `#[allow]` is itself a warning
 (`allow_attributes` in `Cargo.toml`), and the few exceptions are `#[expect(..., reason = "...")]`,
 which fails once the warning it expects is gone. Tests that need a missing tool skip themselves and say so;
-set `MEDIAOPTI_REQUIRE_TOOLS=1` to make any skip fail (as `scripts/release.ps1` does). CI runs
+set `MEDIAOPTI_REQUIRE_TOOLS=1` to make any skip fail (as `scripts/release.ps1` does). A test
+works in a `test_dir::TestDir`, a temp folder that is removed however the test ends
+(`src/architecture.rs` refuses one made by hand); `MEDIAOPTI_KEEP_TEST_DIRS=1` keeps the
+folders, to look into a failure. CI runs
 the formatting check, Clippy, `cargo audit`, the non-GPU tests and a coverage summary (no
 fixed target: a drop in a module a change touches is a reason to look at it) on every push, and rejects text files containing
 control characters.

@@ -146,9 +146,7 @@ mod tests {
     /// or another path, is read again.
     #[test]
     fn only_an_unchanged_file_is_not_read_again() {
-        let dir = std::env::temp_dir().join(format!("mo-hashcache-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("hashcache");
         let file = dir.join("a.png");
         let old = SystemTime::now() - Duration::from_secs(3600);
         let write = |data: &[u8], time: SystemTime| {
@@ -189,6 +187,5 @@ mod tests {
         // Damaged lines are left out.
         std::fs::write(dir.join("content-hashes.tsv"), b"\x00\nzz\tzz\n00\t11\n").unwrap();
         assert_eq!(HashCache::load(&dir).loaded, 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

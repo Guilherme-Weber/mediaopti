@@ -61,7 +61,6 @@ fn hard_links_are_left_alone_and_small_gifs_stay_gifs() {
         videos.join("small.gif").exists(),
         "small GIF must stay a GIF"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Only a GIF whose video was not smaller goes through the GIF optimizer. One whose video
@@ -163,7 +162,6 @@ fn gifs_the_video_path_fails_on_are_left_alone() {
         queued.len() == 1 && queued[0].0.contains("still.gif") && queued[0].1 == "Image",
         "{queued:?}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A GIF with an extension block after its last picture (Photoshop and After Effects put
@@ -213,7 +211,6 @@ fn a_gif_with_data_after_its_last_frame_becomes_a_video() {
     assert!(!logs.contains("doesn't match the GIF"), "{logs}");
     assert_eq!(engine.snapshot().failed_this_run, 0, "{logs}");
     assert!(media.join("xmp.mp4").exists() && !gif.exists(), "{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A big GIF whose video was not smaller while images were off gets the GIF optimizer once
@@ -282,5 +279,4 @@ fn a_gif_remembered_as_video_gets_the_gif_optimizer_later() {
     std::fs::rename(&gif, media.join("renamed.gif")).unwrap();
     let (pending, logs) = run(ImageMode::Lossless);
     assert_eq!(pending, 0, "{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }

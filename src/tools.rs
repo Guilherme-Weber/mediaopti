@@ -863,8 +863,7 @@ mod tests {
 
     #[test]
     fn scoop_shims_resolve_to_their_program() {
-        let dir = std::env::temp_dir().join(format!("mediaopti-shim-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("shim");
         let (shim, real) = (dir.join("x.exe"), dir.join("real.exe"));
         std::fs::write(&shim, b"").unwrap();
         std::fs::write(&real, b"").unwrap();
@@ -881,14 +880,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(shim_target(&shim), None, "extra arguments: keep the shim");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A tool found only as a shim with arguments runs through the shim, which Stop and
     /// Pause can't see past: the tool summary in the log says so.
     #[test]
     fn shims_kept_for_their_arguments_are_reported() {
-        let data = std::env::temp_dir().join(format!("mediaopti-shimwarn-{}", std::process::id()));
+        let data = crate::test_dir::TestDir::new("shimwarn");
         let tools = data.join("tools");
         std::fs::create_dir_all(&tools).unwrap();
         let real = data.join("real.exe");
@@ -906,7 +904,6 @@ mod tests {
             "the data folder's tools come before PATH"
         );
         assert!(summary.contains("only the shim): gifsicle"), "{summary}");
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     /// Cancelling the gate ends a running tool promptly instead of waiting for its timeout.
@@ -959,8 +956,7 @@ mod tests {
     #[test]
     #[ignore = "downloads pingo and beeim from css-ig.net"]
     fn downloads_pingo_and_beeim() {
-        let dir = std::env::temp_dir().join(format!("mo-download-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("download");
         let lines = download_missing(&Tools::default(), &dir);
         println!("{lines:#?}");
         for (name, _) in DOWNLOADED {
@@ -985,7 +981,6 @@ mod tests {
             download_missing(&found, &dir).is_empty(),
             "nothing to do once present"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

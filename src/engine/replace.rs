@@ -884,9 +884,7 @@ mod tests {
     /// that name, left by the same interruption, is replaced).
     #[test]
     fn leftover_temps_are_removed_or_recovered() {
-        let dir = std::env::temp_dir().join(format!("mo-orphans-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("orphans");
         let j = CommitJournal::in_memory();
         let w = |n: &str, d: &[u8]| std::fs::write(dir.join(n), d).unwrap();
         w("clip.mkv", b"original video");
@@ -946,7 +944,6 @@ mod tests {
             Settled::LeftAlone
         );
         assert!(dir.join("song.mediaopti.i1.flac").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A file with the temp's stem but of another kind is not its original: a video's temp
@@ -954,9 +951,7 @@ mod tests {
     /// and so is a FLAC's temp beside `album.cue`.
     #[test]
     fn same_stem_files_of_another_kind_are_not_the_original() {
-        let dir = std::env::temp_dir().join(format!("mo-siblings-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("siblings");
         let j = CommitJournal::in_memory();
         let w = |n: &str, d: &[u8]| std::fs::write(dir.join(n), d).unwrap();
         w("IMG_1.JPG", b"live photo still");
@@ -985,7 +980,6 @@ mod tests {
             Settled::Removed
         );
         assert!(dir.join("IMG_2.MOV").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A temp in the replacement journal whose original was set aside is the file now, even
@@ -993,9 +987,7 @@ mod tests {
     /// original still in place it is removed.
     #[test]
     fn journaled_temps_follow_their_original() {
-        let dir = std::env::temp_dir().join(format!("mo-journaled-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("journaled");
         let j = CommitJournal::in_memory();
         let (orig, tmp) = (dir.join("manual.pdf"), dir.join("manual.mediaopti.i1.pdf"));
         std::fs::write(&orig, b"original pdf").unwrap();
@@ -1019,16 +1011,13 @@ mod tests {
             Settled::Removed
         );
         assert_eq!(std::fs::read(&orig).unwrap(), b"original");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A new version kept for its name keeps it: a later job with the same temp name gets
     /// another number instead of overwriting or removing it.
     #[test]
     fn kept_temps_are_never_reused() {
-        let dir = std::env::temp_dir().join(format!("mo-kept-temp-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("kept-temp");
         let j = CommitJournal::in_memory();
         let (orig, tmp) = (dir.join("clip.mp4"), dir.join("clip.mediaopti.w1.mp4"));
         let name = |n: u32| crate::video_spec::temp_name_with(&orig, n, "mp4");
@@ -1040,7 +1029,6 @@ mod tests {
         assert_eq!(other, dir.join("clip.mediaopti.w10001.mp4"));
         assert!(is_orphan_temp(&other), "the cleanup still knows it");
         j.journal_end(&tmp);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The new version carries the original's alternate data streams: the Mark of the Web
@@ -1049,9 +1037,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_new_version_keeps_the_originals_streams() {
-        let dir = std::env::temp_dir().join(format!("mo-streams-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("streams");
         let j = CommitJournal::in_memory();
         let (orig, tmp) = (
             dir.join("report.docm"),
@@ -1087,7 +1073,6 @@ mod tests {
             .join("e".repeat(120))
             .join("f.bin");
         assert!(system::has_named_streams(&deep), "unknown or long: yes");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1107,9 +1092,7 @@ mod tests {
     /// panicked (and a panic aborts the app in release).
     #[test]
     fn stems_with_non_ascii_letters_are_cut_safely() {
-        let dir = std::env::temp_dir().join(format!("mo-stem-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("stem");
         let stem = "\u{212A}\u{212A}\u{e9}";
         std::fs::write(dir.join(format!("{stem}.mov")), b"original").unwrap();
         let temp = dir.join(format!("{stem}.mediaopti.w1.mp4"));
@@ -1122,7 +1105,6 @@ mod tests {
             Settled::Removed
         );
         assert!(dir.join(format!("{stem}.mov")).exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1146,7 +1128,7 @@ mod tests {
     /// A pending entry on an unplugged drive must not be dropped when the journal loads.
     #[test]
     fn volume_mounted_distinguishes_unplugged_drives() {
-        assert!(volume_mounted(&std::env::temp_dir().join("x.tmp")));
+        assert!(volume_mounted(&std::env::temp_dir()));
         assert!(!volume_mounted(Path::new(
             r"Q:\unplugged-drive-test\a.mediaopti.i1.png"
         )));
@@ -1154,9 +1136,7 @@ mod tests {
 
     #[test]
     fn empty_placeholders_of_an_interrupted_run_are_removed() {
-        let dir = std::env::temp_dir().join(format!("mo-claims-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("claims");
         let (empty, filled, other) = (dir.join("a.png"), dir.join("b.flac"), dir.join("user.png"));
         std::fs::write(&empty, b"").unwrap();
         std::fs::write(&filled, b"converted").unwrap();
@@ -1174,14 +1154,11 @@ mod tests {
             "",
             "journal emptied"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn commit_candidate_handles_replace_collision_duplicates_option_a_freshness_and_busy() {
-        let dir = std::env::temp_dir().join(format!("mo-commit-tx-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("commit-tx");
         let j = CommitJournal::in_memory();
         let no_busy = |_: &Path| false;
         let ok_note = |_: &Path| Ok(());
@@ -1402,17 +1379,13 @@ mod tests {
             .unwrap();
         assert_eq!(r, CommitOutcome::BusyDuplicate(g_mp4.clone()));
         assert!(g_mov.exists() && g_mp4.exists() && !g_tmp.exists());
-
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The check right before the original is touched: a file changed since the job read it is
     /// left as it is, its new version goes and the claimed name is given back.
     #[test]
     fn commit_claimed_never_replaces_a_file_that_changed() {
-        let dir = std::env::temp_dir().join(format!("mo-commit-stale-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("commit-stale");
         let j = CommitJournal::in_memory();
         let (orig, target) = (dir.join("a.mov"), dir.join("a.mp4"));
         let tmp = dir.join("a.mediaopti.w1.mp4");
@@ -1446,13 +1419,11 @@ mod tests {
             b"edited by the user meanwhile"
         );
         assert!(!tmp.exists() && !target.exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn commit_journal_open_is_isolated_per_data_dir() {
-        let base = std::env::temp_dir().join(format!("mo-cj-iso-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = crate::test_dir::TestDir::new("cj-iso");
         let (d1, d2) = (base.join("d1"), base.join("d2"));
         std::fs::create_dir_all(&d1).unwrap();
         std::fs::create_dir_all(&d2).unwrap();
@@ -1475,7 +1446,6 @@ mod tests {
         assert_eq!(unread, None);
         assert_eq!(rem1, 1);
         assert!(!placeholder.exists(), "d1 cleaned its own placeholder");
-        let _ = std::fs::remove_dir_all(&base);
     }
 }
 

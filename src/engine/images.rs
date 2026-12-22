@@ -1523,10 +1523,8 @@ mod tests {
         options: Options,
         runner: Arc<dyn CpuRunner>,
         budget: Option<Arc<crate::budget::ResourceBudget>>,
-    ) -> (Arc<Engine>, Vec<String>, PathBuf) {
-        let dir =
-            std::env::temp_dir().join(format!("mo-cpu-scripted-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    ) -> (Arc<Engine>, Vec<String>, crate::test_dir::TestDir) {
+        let dir = crate::test_dir::TestDir::new(&format!("cpu-scripted-{name}"));
         let media = dir.join("media");
         std::fs::create_dir_all(&media).unwrap();
         for (fname, data) in files {
@@ -1604,7 +1602,7 @@ mod tests {
             .map(|(n, c)| (n.as_str(), c.as_slice()))
             .collect();
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let (engine, logs, dir) = run_cpu_scripted(
+        let (engine, logs, _dir) = run_cpu_scripted(
             &rt,
             name,
             &list,
@@ -1622,7 +1620,6 @@ mod tests {
         assert_eq!(s.kept_this_run, files, "every file done: {logs:#?}");
         assert!(!s.cpu_waiting_memory);
         assert_eq!(engine.budget.promised(), 0, "all memory given back");
-        let _ = std::fs::remove_dir_all(&dir);
         most.load(Ordering::SeqCst)
     }
 
@@ -1656,8 +1653,7 @@ mod tests {
 
     #[test]
     fn only_pictures_with_a_known_need_run_beyond_the_automatic_count() {
-        let dir = std::env::temp_dir().join(format!("mo-job-memory-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("job-memory");
         // A BMP header is enough: 14 bytes of file header, then size, width and height.
         let bmp = |name: &str, w: i32, h: i32| {
             let mut b = b"BM".to_vec();
@@ -1679,7 +1675,6 @@ mod tests {
         assert!(!job_memory(&big, true).1, "its search waits for a turn");
         assert!(job_memory(&big, false).1, "lossless: no search");
         assert_eq!(job_memory(&dir.join("a.pdf"), true), (PAGE_COMMIT, false));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1760,6 +1755,5 @@ mod tests {
         // while broken.png, kept.png, and convert.png are skipped from history.
         rt.block_on(engine.load_dir(dir.join("media")));
         assert_eq!(engine.snapshot().pending_files, 2, "{text}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

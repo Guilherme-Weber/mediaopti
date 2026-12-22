@@ -648,8 +648,7 @@ mod tests {
     /// the others, the backup folder above all, are kept, and the problem is reported.
     #[test]
     fn a_bad_field_doesnt_reset_the_other_settings() {
-        let dir = std::env::temp_dir().join(format!("mo-prefs-bad-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("prefs-bad");
         let path = dir.join("ui-settings.json");
         std::fs::write(&path, r#"{"version":1,"concurrency":"four","originals":2,"backup_dir":"F:\\backup","gpu_decoding":"yes","strip":true}"#).unwrap();
         let (p, problem) = Prefs::load(&path);
@@ -672,15 +671,13 @@ mod tests {
         // No file yet: defaults, nothing to report.
         let (_, problem) = Prefs::load(&dir.join("none.json"));
         assert!(problem.is_none());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Saved settings name their format version, and the parts of maximum effort only when
     /// they differ from the default (so a better default reaches everyone who kept it).
     #[test]
     fn saved_settings_have_a_version_and_only_changed_parts() {
-        let dir = std::env::temp_dir().join(format!("mo-prefs-save-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("prefs-save");
         let path = dir.join("ui-settings.json");
         Prefs::default().save(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
@@ -701,7 +698,6 @@ mod tests {
         std::fs::write(&path, r#"{"encoder":"av1_nvenc","images":0}"#).unwrap();
         let (old, problem) = Prefs::load(&path);
         assert!(problem.is_none() && !old.images_on && old.version == PREFS_VERSION);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -785,9 +781,7 @@ mod tests {
 
     #[test]
     fn settings_store_manages_patches_toggles_and_resets() {
-        let dir = std::env::temp_dir().join(format!("mo-settings-store-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("settings-store");
         let path = dir.join("ui-settings.json");
 
         let (mut store, problem) = SettingsStore::load(path.clone());
@@ -849,6 +843,5 @@ mod tests {
         store.prefs().save(&dir.join("ui-settings.json")).unwrap();
         let (reloaded, _) = SettingsStore::load(path);
         assert_eq!(reloaded.prefs(), store.prefs());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

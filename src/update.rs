@@ -457,10 +457,8 @@ mod tests {
         }
     }
 
-    fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mo-update-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+    fn temp(name: &str) -> crate::test_dir::TestDir {
+        let dir = crate::test_dir::TestDir::new(&format!("update-{name}"));
         dir
     }
 
@@ -491,7 +489,6 @@ mod tests {
         remove_leftovers_in(&to);
         assert!(!old_name(&to.join(EXE)).exists());
         assert!(to.join("keep.txt").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -535,7 +532,6 @@ mod tests {
             Path::new("ffmpeg.exe")
         )
         .is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -552,7 +548,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(to.join(EXE)).unwrap(), "old exe");
         assert!(!old_name(&to.join(EXE)).exists());
         assert!(!to.join("missing.dll").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Downloads the latest release from GitHub (network, ~90 MB) and installs it over a
@@ -560,8 +555,9 @@ mod tests {
     #[test]
     #[ignore = "downloads the latest release from GitHub"]
     fn installs_the_latest_release_over_a_running_app() {
+        let own = temp("e2e");
         let dir = std::env::var_os("MEDIAOPTI_UPDATE_TEST_DIR")
-            .map_or_else(|| temp("e2e"), PathBuf::from);
+            .map_or_else(|| own.to_path_buf(), PathBuf::from);
         let app = dir.join("app");
         let _ = std::fs::remove_dir_all(&app);
         std::fs::create_dir_all(&app).unwrap();
@@ -631,7 +627,6 @@ mod tests {
         assert!(!app.join(STAGE).exists());
         install(sha, len).unwrap();
         assert_eq!(std::fs::read(app.join(EXE)).unwrap(), b"MZ new");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -654,7 +649,6 @@ mod tests {
             .join("flac")
             .join("flac.exe")
             .is_file());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
