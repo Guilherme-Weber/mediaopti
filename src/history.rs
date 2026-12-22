@@ -689,7 +689,6 @@ mod tests {
             problems[0].contains("processed-content.tsv"),
             "{problems:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -697,10 +696,8 @@ mod tests {
         let file = Path::new(r"F:\Pictures\Á pasta\foto 1.png");
         for lossy in [false, true] {
             for strip in [false, true] {
-                let mut h = History::load(
-                    temp(&format!("modes-{lossy}-{strip}")).join("processedFiles.txt"),
-                )
-                .0;
+                let dir = temp(&format!("modes-{lossy}-{strip}"));
+                let mut h = History::load(dir.join("processedFiles.txt")).0;
                 let done = Pass::image(lossy, strip, 93);
                 h.hashes.insert(hash_image_path(file, done.as_wire_str()));
                 // A lossy entry covers both requests; a stripped one covers any.
@@ -770,10 +767,8 @@ mod tests {
         assert!(h.take_save().is_some(), "kept for the next save");
     }
 
-    fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mo-history-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+    fn temp(name: &str) -> crate::test_dir::TestDir {
+        let dir = crate::test_dir::TestDir::new(&format!("history-{name}"));
         dir
     }
 
@@ -826,7 +821,6 @@ mod tests {
         assert!(History::load(path)
             .0
             .contains_content(&[4u8; 16], Pass::image(true, true, 93)));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -856,7 +850,6 @@ mod tests {
             hex::encode(hash_file(&f).unwrap()),
             "04fec7e7c4008ac37dc243373d9252fe"
         );
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -886,7 +879,6 @@ mod tests {
         let reloaded = History::load(file).0;
         assert_eq!(reloaded.len(), 1);
         assert!(reloaded.contains(Path::new(r"C:\v\d.mp4")));
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1014,7 +1006,6 @@ mod tests {
             r.contains_pass(f, Pass::image(false, true, 93))
                 && r.contains_pass(f, Pass::image(true, true, 93))
         );
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1043,7 +1034,6 @@ mod tests {
         import_imageopti(&io, &new); // second call does nothing
         let text = std::fs::read_to_string(new.join("processed-content.tsv")).unwrap();
         assert_eq!(text, format!("{line}\n"));
-        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

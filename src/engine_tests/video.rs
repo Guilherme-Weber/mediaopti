@@ -173,8 +173,6 @@ fn historical_problem_files_are_handled() {
     engine2.apply_options(opts("av1_nvenc", 2)); // same settings as the run
     rt.block_on(engine2.load_dir(videos));
     assert_eq!(engine2.snapshot().pending_files, 0, "{logs}");
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Nothing besides the picture is lost: an MKV keeps both audio tracks, its subtitles,
@@ -337,7 +335,6 @@ fn videos_keep_audio_tracks_subtitles_attachments_and_chapters() {
         (1, ["webvtt".to_string()].as_slice()),
         "{clip:?}\n{logs}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A stream probe that doesn't finish (out of time, ffmpeg couldn't start, or a Pause) says
@@ -510,7 +507,6 @@ fn unfinished_probes_never_decide() {
     engine2.apply_options(opts("libx264", 2));
     rt.block_on(engine2.load_dir(media));
     assert_eq!(engine2.snapshot().pending_files, 2, "{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The same video under the new name, ours smaller: if the rename fails after that copy was
@@ -608,7 +604,6 @@ fn a_new_version_kept_after_a_failed_rename_survives() {
     rt.block_on(engine2.load_dir(media));
     let logs2 = rec2.logs.lock().unwrap().join("\n");
     assert!(mp4.exists(), "{logs2}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A file with two cameras (dashcam front + rear) is left as it is: only the first video
@@ -664,7 +659,6 @@ fn a_second_video_track_is_never_dropped() {
         "never encoded: {logs}"
     );
     assert_eq!(std::fs::read(&file).unwrap(), before);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A camera MOV with PCM audio and a timecode track becomes an MKV (with FLAC): MKV has no
@@ -721,7 +715,6 @@ fn a_camera_timecode_survives_as_an_mkv_tag() {
         .unwrap();
     let after = crate::video_spec::Streams::parse(&String::from_utf8_lossy(&listing.stderr));
     assert_eq!(after.timecode.as_deref(), Some("01:00:00:00"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A phone video's tags survive: recording date, place, make and model in the MP4, and the
@@ -839,7 +832,6 @@ fn videos_keep_their_tags() {
             after.tags
         );
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Audio is never lost or downmixed: PCM in a MOV becomes FLAC in an MKV (checked to
@@ -930,7 +922,6 @@ fn audio_is_kept_or_made_flac_and_hdr10_is_kept() {
     );
     let hdr = probe(&media.join("hdr10.mkv"));
     assert!(hdr.hdr, "{hdr:?}\n{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// An already-compressed H.264 that AV1 at the preset cannot shrink.
@@ -1039,7 +1030,6 @@ fn pause_during_quality_retry_resumes_from_the_last_step() {
         .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti."))
         .collect();
     assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -1101,7 +1091,6 @@ fn quality_retry_accepts_only_above_the_vmaf_floor() {
         .filter(|e| e.file_name().to_string_lossy().contains(".mediaopti."))
         .collect();
     assert!(leftovers.is_empty(), "temp files left: {leftovers:?}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// VMAF pairs the frames that show the same picture (known-failures: "VMAF one frame
@@ -1161,5 +1150,4 @@ fn vmaf_pairs_the_same_frames_when_timestamps_are_offset() {
             "{seconds} s: a near-lossless encode scored {mean:.1} (worst {worst:.1})"
         );
     }
-    let _ = std::fs::remove_dir_all(&root);
 }

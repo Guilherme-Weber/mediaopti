@@ -154,8 +154,6 @@ fn full_batch_handles_every_file_kind() {
         logs3.contains("2 moved, renamed or copied files recognised"),
         "{logs3}"
     );
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Dropped files and folders: added to what is loaded (the start folder becomes their common
@@ -237,7 +235,6 @@ fn dropped_items_join_the_queue() {
     assert_eq!(s.completed_this_run, 4, "{logs}");
     assert_eq!(s.failed_this_run, 0, "{logs}");
     assert_eq!(s.compressed_this_run, 4, "{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The queue runs in stages: videos first, then (as soon as no video is left to start)
@@ -351,7 +348,6 @@ fn queue_runs_in_stages_and_types_can_be_skipped() {
         [(1, 1), (2, 2), (0, 0), (2, 2)],
         "{logs}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Several folders picked at once replace what was loaded; the start folder is their common one.
@@ -391,5 +387,4 @@ fn several_chosen_folders_replace_the_queue() {
         s.dir.as_deref(),
         Some(root.join("lib").to_string_lossy().as_ref())
     );
-    let _ = std::fs::remove_dir_all(&root);
 }

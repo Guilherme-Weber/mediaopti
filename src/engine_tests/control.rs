@@ -54,7 +54,6 @@ fn nvenc_encodes_quit_cleanly() {
         println!("round {round}: ended in {:.1} s, {killed} encode(s) had to be killed, {temps} temp file(s) left", t.elapsed().as_secs_f64() - 10.0);
         assert_eq!(killed, 0, "{logs}");
         drop(rt);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
@@ -99,8 +98,6 @@ fn stop_kills_ffmpeg_and_keeps_originals() {
         "temp file left behind"
     );
     assert!(logs.contains("Stopped while processing long.mp4"), "{logs}");
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Audio codec of the first audio stream, read from ffmpeg's stream listing.
@@ -186,7 +183,6 @@ fn pause_ends_ffmpeg_and_resume_finishes() {
     );
     assert!(logs.contains("Resumed"), "{logs}");
     assert!(!logs.contains("Stall watchdog"), "{logs}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A Pause that must give memory back (a game started): the files in progress are ended,
@@ -255,7 +251,6 @@ fn pause_releases_memory_and_resume_redoes_the_files() {
         .map(|e| e.file_name())
         .collect();
     assert_eq!(left.len(), 3, "{left:?}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A real-size Pause: MEDIAOPTI_PAUSE_DIR=<folder of copies> is processed (4 jobs), paused
@@ -322,7 +317,6 @@ fn pause_for_a_game() {
         let _ = std::fs::remove_dir_all(&keep);
         std::fs::rename(&media, &keep).unwrap();
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Stop works while paused: the ffmpeg Pause ended leaves nothing, and originals are untouched.
@@ -366,5 +360,4 @@ fn stop_while_paused_keeps_originals() {
         !videos.join("long.mediaopti.w1.mp4").exists(),
         "temp file left behind"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }

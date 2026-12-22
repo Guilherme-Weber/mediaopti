@@ -1053,8 +1053,7 @@ mod tests {
             skip_test!("tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-samecbz-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("samecbz");
         let work = dir.join("work");
         let extracted = work.join("x");
         std::fs::create_dir_all(extracted.join("ch 2")).unwrap();
@@ -1085,14 +1084,12 @@ mod tests {
         // An extracted folder that can't be listed holds nothing to compare with.
         let empty = cbz("empty.cbz", &[]);
         assert!(!same_as_cbr_work(&c, &dir.join("gone"), &empty).unwrap());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A rewritten archive is accepted only with exactly what it should hold.
     #[test]
     fn verify_notices_any_difference() {
-        let dir = std::env::temp_dir().join(format!("mo-zipverify-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("zipverify");
         let path = dir.join("a.zip");
         let mut z = ZipWriter::new(File::create(&path).unwrap());
         let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -1120,15 +1117,13 @@ mod tests {
         bytes[at] ^= 1;
         std::fs::write(&path, bytes).unwrap();
         assert!(!same(&expected(b"a.txt", b"the content", true, false)));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The same for a ZIP recompressed as a whole: other content of the same size, another
     /// name or an entry less is noticed, and so is damaged data.
     #[test]
     fn a_recompressed_zip_must_hold_the_same() {
-        let dir = std::env::temp_dir().join(format!("mo-ziprecomp-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("ziprecomp");
         let path = dir.join("a.zip");
         let write = |name: &str, data: &[u8]| {
             let mut z = ZipWriter::new(File::create(&path).unwrap());
@@ -1156,7 +1151,6 @@ mod tests {
         assert!(!same());
         write("b.txt", b"the content");
         assert!(!same());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An ODF-like document and a comic: same entries in the same order, `mimetype` still
@@ -1167,9 +1161,7 @@ mod tests {
             skip_test!("tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-zip-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("zip");
         let pic = png_bytes(&c, &dir);
         let text = "<doc>".repeat(2000);
         for (name, kind) in [("doc.odt", Kind::Doc), ("comic.cbz", Kind::Cbz)] {
@@ -1236,7 +1228,6 @@ mod tests {
             "{:?}",
             r.note
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Java's ZipOutputStream and Python's zipfile write folder entries deflated; the zip
@@ -1248,9 +1239,7 @@ mod tests {
             skip_test!("tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-zip-dir-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("zip-dir");
         let pic = png_bytes(&c, &dir);
         let src = dir.join("book.cbz");
         let mut z = ZipWriter::new(File::create(&src).unwrap());
@@ -1271,7 +1260,6 @@ mod tests {
         std::fs::create_dir_all(&work).unwrap();
         let r = optimize(&c, Kind::Cbz, &src, &work).unwrap();
         assert!(r.best.is_some(), "repack thrown away: {:?}", r.note);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A comic with more pages than a batch, on borrowed CPU slots: every page optimized,
@@ -1288,9 +1276,7 @@ mod tests {
         c.slots = Some(slots.clone());
         let progress = std::sync::Arc::new(Progress::default());
         c.progress = Some(progress.clone());
-        let dir = std::env::temp_dir().join(format!("mo-comic-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("comic");
         let pic = png_bytes(&c, &dir);
         let src = dir.join("comic.cbz");
         let mut z = ZipWriter::new(File::create(&src).unwrap());
@@ -1327,7 +1313,6 @@ mod tests {
         );
         assert_eq!(slots.borrow_idle(10), 3, "borrowed slots returned");
         assert_eq!(progress.get(), Some((pages, pages)), "every page counted");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A zip with non-UTF-8 entry names is skipped cleanly (never reported as broken/failed).
@@ -1337,9 +1322,7 @@ mod tests {
             skip_test!("tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-nonutf8-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("nonutf8");
         let src = dir.join("legacy.cbz");
         {
             let mut z = ZipWriter::new(File::create(&src).unwrap());
@@ -1369,7 +1352,6 @@ mod tests {
             "{:?}",
             r.note
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Plain `.zip` archives are recompressed losslessly at max effort (`ect -9`) with every
@@ -1380,9 +1362,7 @@ mod tests {
             skip_test!("ect not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-zipmax-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("zipmax");
         let src = dir.join("pack.zip");
         let payload = "mediaopti zip maximum recompression test line\n".repeat(4000);
         {
@@ -1411,7 +1391,6 @@ mod tests {
             .read_to_string(&mut got)
             .unwrap();
         assert_eq!(got, payload);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// `7z l -slt` output: the archive's block, then one block per entry.
@@ -1514,9 +1493,7 @@ mod tests {
             skip_test!("tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-rar-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("rar");
         let sz = c.tools.get("7z").unwrap().to_path_buf();
         for (name, bytes) in [("windows.rar", RAR_WINDOWS), ("blake2.rar", RAR_BLAKE2)] {
             let src = dir.join(name);
@@ -1563,7 +1540,6 @@ mod tests {
             "{:?}",
             r.note
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

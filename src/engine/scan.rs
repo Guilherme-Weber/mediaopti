@@ -805,9 +805,7 @@ mod tests {
     /// Only the GIFs asked for are opened; the scan shows that step and counts them.
     #[test]
     fn a_scan_opens_only_the_gifs_asked_for() {
-        let dir = std::env::temp_dir().join(format!("mo-scan-gifs-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("scan-gifs");
         // Nothing in them says "animated": opened, each is a still one.
         for (name, len) in [("a.gif", 10), ("b.gif", 20), ("c.webp", 30), ("d.png", 40)] {
             std::fs::write(dir.join(name), vec![0; len]).unwrap();
@@ -816,7 +814,7 @@ mod tests {
         let scan = |smallest: u64| {
             progress.restart();
             scan_folder(&ScanConfig {
-                roots: std::slice::from_ref(&dir),
+                roots: &[dir.to_path_buf()],
                 exclude: &[],
                 temp: None,
                 progress: &progress,
@@ -845,7 +843,6 @@ mod tests {
         assert!(none.static_gifs.is_empty());
         assert_eq!(none.unopened, paths(&["a.gif", "b.gif", "c.webp"]));
         assert_eq!(progress.snapshot().phase, ScanPhase::Listing);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -878,10 +875,8 @@ mod tests {
         assert!(q.drive_root().is_none());
     }
 
-    fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mo-scan-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+    fn temp(name: &str) -> crate::test_dir::TestDir {
+        let dir = crate::test_dir::TestDir::new(&format!("scan-{name}"));
         dir
     }
 
@@ -998,7 +993,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert_eq!(waiting(), (3, 3));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Files the size of a processed one are compared by content: shown as a step, and read only
@@ -1043,7 +1037,6 @@ mod tests {
         write("same.mp4", b"DIFFERENT");
         let _ = std::fs::remove_file(root.join("appdata").join("processedFiles.txt"));
         assert_eq!(scan(), 2);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Cancel while files are compared by content: nothing of the scan is loaded.
@@ -1067,7 +1060,6 @@ mod tests {
         rt.block_on(engine.load_dir(media));
         let s = engine.snapshot();
         assert_eq!((s.total_files, s.status), (1, Status::Ready));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Two scans of `MEDIAOPTI_BENCH_SCAN` with every file the size of a processed one:
@@ -1110,6 +1102,5 @@ mod tests {
                 started.elapsed().as_secs_f64()
             );
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

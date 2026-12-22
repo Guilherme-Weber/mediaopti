@@ -413,10 +413,8 @@ pub(crate) mod tests {
         p
     }
 
-    fn dir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("mo-png-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
+    fn dir(name: &str) -> crate::test_dir::TestDir {
+        let d = crate::test_dir::TestDir::new(&format!("png-{name}"));
         d
     }
 
@@ -459,7 +457,6 @@ pub(crate) mod tests {
             "Display P3 must not become sRGB"
         );
         assert!(info(&d.join("missing.png")).is_none());
-        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
@@ -497,7 +494,6 @@ pub(crate) mod tests {
         std::fs::write(&n, png(0, &[])).unwrap();
         restore_chunks(&o, &n, false).unwrap();
         assert!(!info(&n).unwrap().chunks.contains("iCCP"));
-        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
@@ -527,7 +523,6 @@ pub(crate) mod tests {
         let other = d.join("not.png");
         std::fs::write(&other, b"hello").unwrap();
         assert_eq!(trailing_data(&other), None);
-        let _ = std::fs::remove_dir_all(d);
     }
 
     /// PNG chunk listing, the sRGB profile check and the eXIf rotation: no panic, and every

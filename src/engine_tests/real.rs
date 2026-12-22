@@ -137,7 +137,6 @@ fn bench_folder() {
             }
         }
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Real run, in place, on a folder of copies: `MEDIAOPTI_REAL_DIR=<folder>
@@ -238,5 +237,4 @@ fn vmaf_of_real_pairs() {
             Err(_) => println!("{orig}: stopped"),
         }
     }
-    let _ = std::fs::remove_dir_all(&root);
 }

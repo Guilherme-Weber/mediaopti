@@ -1790,8 +1790,7 @@ mod tests {
             skip_test!("tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-sameaudio-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("sameaudio");
         let path = |n: &str| dir.join(n);
         let wav = path("a.wav");
         let tone = ["-f", "lavfi", "-i", "sine=d=1", "-bitexact"];
@@ -1810,7 +1809,6 @@ mod tests {
             assert!(!same(&flac, &path(other)), "{other}");
         }
         assert!(!same(&path("empty.wav"), &path("empty.wav")));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// ALAC (with tags and cover art), 24-bit AIFF, WavPack and TTA become FLACs that decode to
@@ -1821,9 +1819,7 @@ mod tests {
             skip_test!("tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-lossless-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("lossless");
         let p = |n: &str| dir.join(n).to_string_lossy().into_owned();
         ff(
             &c,
@@ -1927,7 +1923,6 @@ mod tests {
                 "{name}: format and art"
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Same tags, but only one has a cover: not the same content, also when the one with the
@@ -1939,9 +1934,7 @@ mod tests {
             skip_test!("tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-covers-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("covers");
         let p = |n: &str| dir.join(n).to_string_lossy().into_owned();
         ff(
             &c,
@@ -2004,7 +1997,6 @@ mod tests {
             same_tags_and_art(&c, &dir.join("plain.m4a"), &dir.join("without.flac")).unwrap(),
             "no cover either way"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A game-rip WAV with loop points (`smpl` chunk) becomes a FLAC that keeps them: decoding
@@ -2015,9 +2007,7 @@ mod tests {
             skip_test!("tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-wavsmpl-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("wavsmpl");
         let plain = dir.join("plain.wav");
         ff(
             &c,
@@ -2072,7 +2062,6 @@ mod tests {
             wav,
             "loop points and audio restored exactly"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A FLAC and an MP3 with a badly compressed PNG cover: the cover gets smaller, the
@@ -2083,9 +2072,7 @@ mod tests {
             skip_test!("audio tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-audio-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("audio");
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let cover = dir.join("cover.png");
         ff(
@@ -2178,7 +2165,6 @@ mod tests {
                 assert!(r.steps.iter().any(|s| s == "flac-8p"), "{:?}", r.steps);
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A modern FLAC with padding: left alone by default; with `strip`, the padding goes and
@@ -2189,9 +2175,7 @@ mod tests {
             skip_test!("audio tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-padding-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("padding");
         let wav = dir.join("tone.wav");
         ff(
             &c,
@@ -2272,7 +2256,6 @@ mod tests {
             audio_hash(&c, &flac).unwrap()
         );
         assert_eq!(tags(&c, &best).unwrap(), tags(&c, &flac).unwrap());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// libvorbis output repacked by OptiVorbis: smaller, same format, tags and samples
@@ -2283,9 +2266,7 @@ mod tests {
             skip_test!("optivorbis not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-ogg-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("ogg");
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let ogg = dir.join("song.ogg");
         ff(
@@ -2339,7 +2320,6 @@ mod tests {
             Some(info),
             "format or tags changed"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An Ogg Opus file with an uncompressed PNG cover (`METADATA_BLOCK_PICTURE`): the cover
@@ -2351,9 +2331,7 @@ mod tests {
             skip_test!("audio tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-opus-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("opus");
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let plain = dir.join("plain.opus");
         ff(
@@ -2438,7 +2416,6 @@ mod tests {
             audio_hash(&c, &best).unwrap(),
             "decoded audio changed"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

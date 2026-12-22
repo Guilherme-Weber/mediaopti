@@ -3,6 +3,7 @@
 
 use crate::args::{Conversions, ImageMode, Options, Originals};
 use crate::engine::{Engine, StateDto, Status, Ui};
+use crate::test_dir::TestDir;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -39,11 +40,8 @@ fn make(ffmpeg: &Path, args: &[&str], out: &Path) {
     assert!(status.success(), "could not create {}", out.display());
 }
 
-fn test_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("mediaopti-test-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+fn test_dir(name: &str) -> TestDir {
+    TestDir::new(&format!("test-{name}"))
 }
 
 fn lossless_video(ffmpeg: &Path, seconds: u32, size: &str, out: &Path) {

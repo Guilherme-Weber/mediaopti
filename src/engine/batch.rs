@@ -663,7 +663,7 @@ mod tests {
             fn state(&self, _: &StateDto) {}
         }
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let data = std::env::temp_dir().join(format!("mo-settings-order-{}", std::process::id()));
+        let data = crate::test_dir::TestDir::new("settings-order");
         let engine = Engine::new(
             Box::new(Quiet),
             &data,
@@ -682,7 +682,6 @@ mod tests {
         // Straight calls (tests, the start of a batch) always apply.
         engine.apply_options(jobs(2));
         assert_eq!(engine.lock().options.concurrency, 2);
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

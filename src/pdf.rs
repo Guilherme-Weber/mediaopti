@@ -710,9 +710,7 @@ mod tests {
             skip_test!("PDF tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-pdfdamaged-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("pdfdamaged");
         let (ff, mutool) = (
             c.tools.ffmpeg.clone(),
             c.tools.get("mutool").unwrap().to_path_buf(),
@@ -762,15 +760,13 @@ mod tests {
             r.note
         );
         assert!(r.steps[0].contains("pages checked"), "{:?}", r.steps);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Re-encoded JPEGs go into PDFs only when sequential: the check must read the frame
     /// marker (it looked for it among the APPn/COM segments, where it never is).
     #[test]
     fn progressive_jpegs_are_not_sequential() {
-        let dir = std::env::temp_dir().join(format!("mo-seq-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("seq");
         let jpeg = |sof: u8| {
             let mut j = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, b'h', b'i'];
             j.extend([0xFF, 0xDB, 0, 3, 0]);
@@ -783,7 +779,6 @@ mod tests {
         std::fs::write(&prog, jpeg(0xC2)).unwrap();
         assert!(sequential(&base));
         assert!(!sequential(&prog), "progressive");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn ctx(lossy: bool) -> Option<Ctx> {
@@ -827,9 +822,7 @@ mod tests {
             skip_test!("PDF tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-pdf-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("pdf");
         let (ff, mutool) = (
             lossless.tools.ffmpeg.clone(),
             lossless.tools.get("mutool").unwrap().to_path_buf(),
@@ -954,7 +947,6 @@ mod tests {
         let r = optimize(&slotted, &multi, &work).unwrap();
         assert!(r.best.is_some(), "multi-page PDF optimized: {:?}", r.note);
         assert_eq!(slots.borrow_idle(10), 3, "every borrowed slot returned");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The two checks a rewritten PDF passes: the same pages with a sound structure, and pages
@@ -965,9 +957,7 @@ mod tests {
             skip_test!("PDF tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-pdfpages-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("pdfpages");
         let path = |n: &str| dir.join(n);
         // The same picture, one with a small dark square added, and one with a faint one.
         for (name, extra) in [
@@ -1027,19 +1017,16 @@ mod tests {
         assert!(!reference.accepts(&c, &two).unwrap());
         assert_eq!(pages(&c, &cut).unwrap(), pages(&c, &a).unwrap());
         assert!(!reference.accepts(&c, &cut).unwrap());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn page_renders_that_cannot_be_read_are_not_identical() {
-        let dir = std::env::temp_dir().join(format!("mo-pdfbytes-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("pdfbytes");
         let (a, b, gone) = (dir.join("a"), dir.join("b"), dir.join("gone"));
         std::fs::write(&a, b"page").unwrap();
         std::fs::write(&b, b"page").unwrap();
         assert!(same_bytes(&a, &b));
         assert!(!same_bytes(&a, &gone) && !same_bytes(&gone, &gone));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Every PDF in `MEDIAOPTI_TEST_PDFS` (copies), lossy: prints what each one gets.
@@ -1053,13 +1040,7 @@ mod tests {
             if crate::args::ext_lower(&src) != "pdf" {
                 continue;
             }
-            let work = std::env::temp_dir().join(format!(
-                "mo-pdfs-{}-{}",
-                std::process::id(),
-                e.file_name().to_string_lossy()
-            ));
-            let _ = std::fs::remove_dir_all(&work);
-            std::fs::create_dir_all(&work).unwrap();
+            let work = crate::test_dir::TestDir::new("pdfs");
             let t = std::time::Instant::now();
             let r = optimize(&c, &src, &work).unwrap();
             let after = r.best.as_deref().map_or(size(&src), size);
@@ -1073,7 +1054,6 @@ mod tests {
                 r.note,
                 e.file_name().to_string_lossy()
             );
-            let _ = std::fs::remove_dir_all(&work);
         }
     }
 

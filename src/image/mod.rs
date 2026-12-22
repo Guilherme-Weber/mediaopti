@@ -1885,9 +1885,7 @@ mod tests {
             skip_test!("beeim or pingo not found");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("mo-same-quality-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("same-quality");
         let source = |name: &str| {
             let out = dir.join(name);
             let args = [
@@ -1931,7 +1929,6 @@ mod tests {
                 "{tool} -{option}: {same} is not the last"
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Lossy scores are floored to 0.1 without rounding up and combined via `merge_min_score`.
@@ -2039,8 +2036,7 @@ mod tests {
             skip_test!("image tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-samemeta-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("samemeta");
         let picture = ["-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1"];
         let path = |n: &str| dir.join(n);
         make(&t.ffmpeg, &picture, &path("plain.png"));
@@ -2069,7 +2065,6 @@ mod tests {
             assert!(!same_metadata(&c, &noted, &plain), "{ext}: would be lost");
         }
         assert!(same_metadata(&c, &path("plain.bmp"), &path("noted.png")));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Files nothing can be decoded from are not "the same picture", whatever they are called.
@@ -2079,8 +2074,7 @@ mod tests {
             skip_test!("image tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-undecoded-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("undecoded");
         let picture = ["-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1"];
         let c = ctx(t, false);
         for ext in ["png", "jpg", "gif", "bmp", "tga"] {
@@ -2095,7 +2089,6 @@ mod tests {
             std::fs::write(&b, [&data[..head], b"\0\0".as_slice()].concat()).unwrap();
             assert!(!same_picture(&c, &a, &b).unwrap(), "{ext}: nothing decoded");
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2104,9 +2097,7 @@ mod tests {
             skip_test!("image tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-image-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("image");
         let ff = t.ffmpeg.clone();
         let png = dir.join("photo.png");
         make(
@@ -2200,7 +2191,6 @@ mod tests {
                 r.steps
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Metadata survives by default and is removed only with `strip`: a PNG text chunk, a
@@ -2211,9 +2201,7 @@ mod tests {
             skip_test!("image tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-strip-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("strip");
         let ff = t.ffmpeg.clone();
         let marker = b"mediaopti-marker";
 
@@ -2355,7 +2343,6 @@ mod tests {
                 );
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Real photos from a folder (`MEDIAOPTI_TEST_IMAGES`): the lossy search must find
@@ -2370,13 +2357,7 @@ mod tests {
             let Some(kind) = Kind::of(&src).filter(|k| *k != Kind::Gif) else {
                 continue;
             };
-            let work = std::env::temp_dir().join(format!(
-                "mo-real-{}-{}",
-                std::process::id(),
-                entry.file_name().to_string_lossy()
-            ));
-            let _ = std::fs::remove_dir_all(&work);
-            std::fs::create_dir_all(&work).unwrap();
+            let work = crate::test_dir::TestDir::new("real");
             let c = ctx(t.clone(), true);
             let r = optimize(&c, kind, &src, &work).unwrap();
             let before = size(&src).unwrap();
@@ -2390,7 +2371,6 @@ mod tests {
                 ),
                 None => println!("{}: no gain", src.display()),
             }
-            let _ = std::fs::remove_dir_all(&work);
         }
     }
 
@@ -2409,9 +2389,7 @@ mod tests {
             skip_test!("gifsicle not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-giftime-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("giftime");
         let gif = dir.join("a.gif");
         make(
             &t.ffmpeg,
@@ -2473,7 +2451,6 @@ mod tests {
         );
         assert_eq!(sniff_picture(&jpg_as_png), Some(Kind::Jpg));
         assert_eq!(sniff_picture(&gif), Some(Kind::Gif));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Motion photos, MPO and Ultra HDR keep data after the picture's end: such files are
@@ -2484,9 +2461,7 @@ mod tests {
             skip_test!("image tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-trailing-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("trailing");
         let c = ctx(t, false);
         // A Samsung trailer: data block, then the SEFH directory, its size and "SEFT".
         let sef = |data: &[u8]| {
@@ -2576,7 +2551,6 @@ mod tests {
                 }
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2614,8 +2588,7 @@ mod tests {
     /// Picture sizes come from the headers, by content (a JPEG named .png is still a JPEG).
     #[test]
     fn pixel_counts_from_headers() {
-        let dir = std::env::temp_dir().join(format!("mo-pixels-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("pixels");
         let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
         png.extend(13_481u32.to_be_bytes());
         png.extend(12_136u32.to_be_bytes());
@@ -2673,7 +2646,6 @@ mod tests {
             None,
             "a cut header is unknown, not zero"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2682,9 +2654,7 @@ mod tests {
             skip_test!("image tools not found");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("mo-topng-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("topng");
         let ff = t.ffmpeg.clone();
         let src = "mandelbrot=s=320x240,trim=end_frame=1";
         let cases: [(&str, &[&str], &str); 4] = [
@@ -2745,6 +2715,5 @@ mod tests {
                 r.steps
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

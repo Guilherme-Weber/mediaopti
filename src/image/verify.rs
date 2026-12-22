@@ -455,9 +455,7 @@ mod tests {
 
     #[test]
     fn streaming_png_verifier_matches_formats_and_masked_alpha() {
-        let dir = std::env::temp_dir().join(format!("mo-png-stream-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("png-stream");
         let write_png = |name: &str, ct: ::png::ColorType, depth: ::png::BitDepth, data: &[u8]| {
             let p = dir.join(name);
             let mut enc = ::png::Encoder::new(std::fs::File::create(&p).unwrap(), 2, 1);
@@ -532,6 +530,5 @@ mod tests {
         );
         assert_eq!(png_masked_equal(&a1, &a2, false), Some(true));
         assert_eq!(png_masked_equal(&a1, &a3, false), Some(false));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

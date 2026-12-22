@@ -296,7 +296,7 @@ mod tests {
         let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("bin")
             .join("ffmpeg.exe");
-        let dir = std::env::temp_dir().join(format!("mo-newtools-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("newtools");
         let tools = Tools::discover(ffmpeg, &dir);
         let newer = check_downloaded(&tools, &dir, true).unwrap();
         println!(
@@ -320,7 +320,6 @@ mod tests {
             std::fs::read_to_string(staging(&dir).join("checked.txt")).unwrap(),
             before
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -332,7 +331,7 @@ mod tests {
             skip_test!("bundled ffmpeg not found");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("mo-toolver-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("toolver");
         let tools = Tools::discover(ffmpeg, &dir);
         let list = list(&tools);
         let ff = list.iter().find(|t| t.name == "ffmpeg").unwrap();

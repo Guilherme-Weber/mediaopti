@@ -831,7 +831,7 @@ mod tests {
             fn state(&self, _: &StateDto) {}
         }
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let data = std::env::temp_dir().join(format!("mo-job-token-{}", std::process::id()));
+        let data = crate::test_dir::TestDir::new("job-token");
         let engine = Engine::new(
             Box::new(Quiet),
             &data,
@@ -861,7 +861,6 @@ mod tests {
             "released job keeps seeing its old cancelled token"
         );
         engine.lock().working = false;
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     /// A probe that never ends (a pathological file) gives up at its time limit, and Stop or

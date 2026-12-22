@@ -249,8 +249,7 @@ mod tests {
     /// return one entry per file.
     #[test]
     fn a_cancelled_content_check_keeps_one_entry_per_file() {
-        let dir = std::env::temp_dir().join(format!("mo-hash-cancel-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("hash-cancel");
         let files: Vec<PathBuf> = (0..9).map(|i| dir.join(format!("{i}.png"))).collect();
         for f in &files {
             std::fs::write(f, f.to_string_lossy().as_bytes()).unwrap();
@@ -264,6 +263,5 @@ mod tests {
             assert!(r.iter().all(|(_, h)| h.is_none() == cancelled));
             assert_eq!(scan.snapshot().done, files.len());
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

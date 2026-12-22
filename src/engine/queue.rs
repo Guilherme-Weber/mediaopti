@@ -1223,7 +1223,7 @@ mod bench {
     #[ignore = "benchmark"]
     fn queue_scale() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let data = std::env::temp_dir().join(format!("mo-queue-bench-{}", std::process::id()));
+        let data = crate::test_dir::TestDir::new("queue-bench");
         let engine = Engine::new(
             Box::new(Quiet),
             &data,
@@ -1288,6 +1288,5 @@ mod bench {
             (m2 - m1) * 1_048_576.0 / N as f64
         );
         drop(inner);
-        let _ = std::fs::remove_dir_all(&data);
     }
 }

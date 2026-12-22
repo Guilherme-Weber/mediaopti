@@ -1168,8 +1168,7 @@ mod tests {
         encode_fn: EncodeFn,
         vmaf_fn: VmafFn,
     ) -> (StateDto, Vec<(Mode, u32)>, Vec<u8>, String) {
-        let dir = std::env::temp_dir().join(format!("mo-scripted-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new(&format!("scripted-{name}"));
         let media = dir.join("media");
         std::fs::create_dir_all(&media).unwrap();
         let clip = media.join("clip.mp4");
@@ -1213,7 +1212,6 @@ mod tests {
         let snap = engine.snapshot();
         let logs = ui.logs.lock().unwrap().join("\n");
         let recorded = calls.lock().unwrap().clone();
-        let _ = std::fs::remove_dir_all(&dir);
         (snap, recorded, final_bytes, logs)
     }
 
@@ -1250,7 +1248,7 @@ mod tests {
     /// goes) only at the quality floor, for the mean and for the worst frames.
     #[test]
     fn a_video_below_the_floor_is_not_the_same_video() {
-        let dir = std::env::temp_dir().join(format!("mo-same-video-{}", std::process::id()));
+        let dir = crate::test_dir::TestDir::new("same-video");
         let rt = tokio::runtime::Runtime::new().unwrap();
         for (i, (scores, same)) in [
             (Ok((93.0, 88.0)), true),
@@ -1289,7 +1287,6 @@ mod tests {
             ));
             assert!(matches!(result, Ok(r) if r == same), "{shown}");
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1630,9 +1627,7 @@ mod tests {
             }
         }
         for (tag, fail_output) in [("probe-in", false), ("probe-out", true)] {
-            let dir =
-                std::env::temp_dir().join(format!("mo-scripted-{tag}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
+            let dir = crate::test_dir::TestDir::new(&format!("scripted-{tag}"));
             let media = dir.join("media");
             std::fs::create_dir_all(&media).unwrap();
             let clip = media.join("clip.mp4");
@@ -1672,7 +1667,6 @@ mod tests {
                 leftovers.is_empty(),
                 "{tag}: temp left behind: {leftovers:?}"
             );
-            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
@@ -1896,8 +1890,7 @@ mod tests {
                 Box::pin(async { Ok(Ok((93.5, 92.0))) })
             }
         }
-        let dir = std::env::temp_dir().join(format!("mo-scripted-resume-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new("scripted-resume");
         let media = dir.join("media");
         std::fs::create_dir_all(&media).unwrap();
         let clip = media.join("clip.mp4");
@@ -1950,7 +1943,6 @@ mod tests {
             "{logs}"
         );
         assert_eq!(*vmaf_attempts.lock().unwrap(), 2, "{logs}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     type VmafWithThreadsFn =
@@ -2020,8 +2012,7 @@ mod tests {
                 Box::pin(async move { Ok(res) })
             }
         }
-        let dir = std::env::temp_dir().join(format!("mo-scripted-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dir::TestDir::new(&format!("scripted-{name}"));
         let media = dir.join("media");
         std::fs::create_dir_all(&media).unwrap();
         let clip = media.join("clip.mp4");
@@ -2060,7 +2051,6 @@ mod tests {
         let snap = engine.snapshot();
         let out_logs = ui.logs.lock().unwrap().join("\n");
         let recorded = calls.lock().unwrap().clone();
-        let _ = std::fs::remove_dir_all(&dir);
         (snap, recorded, final_bytes, out_logs)
     }
 }

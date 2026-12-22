@@ -54,6 +54,8 @@ mod progress;
 mod system;
 #[expect(unsafe_code, reason = "COM taskbar progress (ITaskbarList3)")]
 mod taskbar;
+#[cfg(test)]
+mod test_dir;
 mod tools;
 mod toolver;
 mod update;

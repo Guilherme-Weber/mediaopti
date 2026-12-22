@@ -85,6 +85,42 @@ fn temp_names_are_the_ones_cleanup_recognises() {
 }
 
 #[test]
+fn tests_work_in_folders_that_remove_themselves() {
+    // A folder made by hand in the temp folder stays behind when its test fails before the
+    // line that removes it (or never had one): 183 of them were found on 2026-12-22.
+    fn walk(dir: &Path, wrong: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, wrong);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (at, call) in text.match_indices("temp_dir()") {
+                if makes_a_path(&text[at + call.len()..]) {
+                    wrong.push(location(&path, &text, at));
+                }
+            }
+        }
+    }
+    fn makes_a_path(after: &str) -> bool {
+        after.trim_start().starts_with(".join(")
+    }
+    assert!(makes_a_path("\n            .join(name)"));
+    assert!(!makes_a_path(");"));
+    let mut wrong = Vec::new();
+    walk(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut wrong,
+    );
+    assert!(
+        wrong.is_empty(),
+        "a test makes its folder with `test_dir::TestDir`, which removes it however the test \
+         ends; made by hand at: {wrong:?}"
+    );
+}
+
+#[test]
 fn every_exception_to_clippy_toml_says_why() {
     // `#[expect]` (not `allow`) so a stale exception fails the lint, and a reason so a
     // reviewer can check the site against the rule it bypasses.
