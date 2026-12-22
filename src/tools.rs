@@ -58,7 +58,7 @@ pub struct Tools {
 }
 
 /// The program a Scoop shim starts (`x.exe` next to `x.shim` holding `path = "..."`). Run
-/// directly, Pause suspends the tool itself (not just the shim) and its reads can be counted.
+/// directly, Stop and Pause end the tool itself (not just the shim) and its reads can be counted.
 fn shim_target(exe: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(exe.with_extension("shim")).ok()?;
     // A shim that adds arguments is kept: running the target alone would drop them.
@@ -564,11 +564,11 @@ pub enum RunError {
     Unavailable(String),
 }
 
-/// Runs a tool to completion, killing it on Stop or after `timeout`, suspending it while
-/// paused.
+/// Runs a tool to completion, killing it on Stop and Pause (both cancel the gate, ADR 0003)
+/// or after `timeout`.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the tool runner itself (Gate: Stop kills, Pause suspends)"
+    reason = "the tool runner itself (Gate: Stop and Pause kill)"
 )]
 pub fn run(
     program: &Path,

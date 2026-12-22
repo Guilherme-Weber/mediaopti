@@ -3,8 +3,13 @@
 // `unsafe` only where Win32 is called: `system` and `taskbar`, and four single calls (each
 // carries `#[expect(unsafe_code, reason = "...")]`; every block says why it is sound).
 #![deny(unsafe_code)]
-// clippy.toml's disallowed methods guard the app's own code; tests set up files freely.
-#![cfg_attr(test, allow(clippy::disallowed_methods, clippy::disallowed_types))]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::disallowed_methods,
+        reason = "clippy.toml guards the app's own code; tests set up files freely"
+    )
+)]
 
 // NVENC through ffmpeg.exe, the Recycle Bin, job objects, %APPDATA%: Windows only.
 #[cfg(not(windows))]

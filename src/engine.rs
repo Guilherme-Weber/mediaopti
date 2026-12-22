@@ -263,7 +263,6 @@ impl Engine {
         )
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn new_with_runners(
         ui: Box<dyn Ui>,
         data_dir: &Path,

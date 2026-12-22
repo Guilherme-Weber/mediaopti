@@ -97,6 +97,19 @@ pub(crate) type BoxFuture<'a, T> =
     std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 pub(crate) type VmafOutcome = Result<Result<(f64, f64), String>, super::vmaf::Stopped>;
 
+/// The file a video worker is on: what every encode, check and commit of its job shares.
+#[derive(Clone, Copy)]
+pub(crate) struct EncodeJob<'a> {
+    pub worker_id: u32,
+    pub input: &'a Path,
+    /// Where the new version is written (`temp_name_with`).
+    pub tmp: &'a Path,
+    /// How the log and the window name the file.
+    pub display: &'a str,
+    /// The job's release token (Stop, Pause).
+    pub cancel: &'a CancellationToken,
+}
+
 /// Coarse seam isolating all FFmpeg process supervision from video job orchestration.
 /// Production uses [`FfmpegAdapter`]; unit tests inject a scripted or decorating adapter.
 pub(crate) trait VideoRunner: Send + Sync {
@@ -120,16 +133,11 @@ pub(crate) trait VideoRunner: Send + Sync {
         index: usize,
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<bool, Unfinished>>;
-    #[allow(clippy::too_many_arguments)]
     fn encode<'a>(
         &'a self,
         engine: &'a Arc<Engine>,
-        worker_id: u32,
-        input: &'a Path,
-        tmp: &'a Path,
-        display: &'a str,
+        job: EncodeJob<'a>,
         plan: &'a video_spec::EncodePlan,
-        cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Attempt>;
     fn measure_vmaf<'a>(
         &'a self,
@@ -178,14 +186,10 @@ impl VideoRunner for FfmpegAdapter {
     fn encode<'a>(
         &'a self,
         engine: &'a Arc<Engine>,
-        worker_id: u32,
-        input: &'a Path,
-        tmp: &'a Path,
-        display: &'a str,
+        job: EncodeJob<'a>,
         plan: &'a video_spec::EncodePlan,
-        cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Attempt> {
-        Box::pin(engine.ffmpeg_run_attempt(worker_id, input, tmp, display, plan, cancel))
+        Box::pin(engine.ffmpeg_run_attempt(job, plan))
     }
 
     fn measure_vmaf<'a>(
@@ -210,13 +214,16 @@ impl Engine {
     )]
     pub(super) async fn ffmpeg_run_attempt(
         self: &Arc<Self>,
-        worker_id: u32,
-        input: &Path,
-        tmp: &Path,
-        display: &str,
+        job: EncodeJob<'_>,
         plan: &video_spec::EncodePlan,
-        cancel: &CancellationToken,
     ) -> Attempt {
+        let EncodeJob {
+            worker_id,
+            input,
+            tmp,
+            display,
+            cancel,
+        } = job;
         let mut diag = Diagnostics::default();
         let options = self.lock().options.clone();
         let jobs = u64::from(options.concurrency.max(1));
@@ -402,23 +409,23 @@ impl Engine {
     /// a failed GPU decode is redone with the CPU decoding.
     pub(super) async fn encode(
         self: &Arc<Self>,
-        worker_id: u32,
-        input: &Path,
-        tmp: &Path,
-        display: &str,
+        job: EncodeJob<'_>,
         mut plan: video_spec::EncodePlan,
-        cancel: &CancellationToken,
     ) -> Attempt {
+        let EncodeJob {
+            worker_id,
+            tmp,
+            display,
+            cancel,
+            ..
+        } = job;
         const MEMORY_RETRIES: u32 = 5;
         if plan.mode == Mode::CpuFallback {
             plan.gpu_decode = None;
         }
         let mut memory_retries = 0;
         loop {
-            let mut attempt = self
-                .video_runner
-                .encode(self, worker_id, input, tmp, display, &plan, cancel)
-                .await;
+            let mut attempt = self.video_runner.encode(self, job, &plan).await;
             if attempt.diag.out_of_memory && matches!(attempt.status, AttemptStatus::Exited(0)) {
                 // Frames were dropped for lack of memory: never a result to keep.
                 self.log(format!("[Worker {worker_id}] {display}: ffmpeg ran out of memory mid-encode; discarding its output"));

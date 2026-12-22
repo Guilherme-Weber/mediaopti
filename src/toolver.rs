@@ -124,7 +124,7 @@ fn scoop_version(program: &Path) -> Option<String> {
 
 /// Every tool found, with its version and where it comes from. Blocking (runs the tools,
 /// all at once; about a second).
-pub fn list(tools: &Tools, _data_dir: &Path) -> Vec<ToolVersion> {
+pub fn list(tools: &Tools) -> Vec<ToolVersion> {
     let mut found: Vec<(&'static str, PathBuf)> = vec![("ffmpeg", tools.ffmpeg.clone())];
     found.extend(
         NAMES
@@ -333,7 +333,7 @@ mod tests {
         }
         let dir = std::env::temp_dir().join(format!("mo-toolver-{}", std::process::id()));
         let tools = Tools::discover(ffmpeg, &dir);
-        let list = list(&tools, &dir);
+        let list = list(&tools);
         let ff = list.iter().find(|t| t.name == "ffmpeg").unwrap();
         assert!(
             ff.version

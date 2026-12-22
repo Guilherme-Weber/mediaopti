@@ -843,7 +843,7 @@ pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimi
     let mut lossless_only = false;
     let try_lossy =
         ctx.lossy && ctx.tools.has("ssimulacra2") && matches!(kind, Kind::Png | Kind::Jpg);
-    let mut chain = if kind == Kind::Png
+    let chain = if kind == Kind::Png
         && try_lossy
         && !ver.png.as_ref().is_some_and(png::PngInfo::is_apng)
     {
@@ -920,7 +920,6 @@ pub fn optimize(ctx: &Ctx, kind: Kind, src: &Path, work: &Path) -> Result<Optimi
         }
         chain
     };
-    let _ = &mut chain;
     let best = (chain.best != src).then_some(chain.best);
     Ok(Optimized {
         lossless_only,

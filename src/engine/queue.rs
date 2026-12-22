@@ -79,6 +79,17 @@ pub(super) enum CpuClaim {
     Done,
 }
 
+/// The files an idle scan found, ready to be the queue (or to join it).
+pub(super) struct Scanned {
+    pub files: Vec<PathBuf>,
+    /// Size of each entry of `files`, same order.
+    pub sizes: Vec<u64>,
+    /// Single-frame GIFs (handled as images).
+    pub static_gifs: HashSet<PathBuf>,
+    /// Whether the scan opened the GIFs to tell which are animated.
+    pub gifs_checked: bool,
+}
+
 /// The scanned files, their pending queues, and in-flight/failed tracking.
 ///
 /// All fields are private so `files`, `file_sizes`, `file_index`, `pending_queue`,
@@ -491,29 +502,31 @@ impl WorkQueue {
     }
 
     /// Applies an idle scan's results (either replacing or merging into existing files) and rebuilds.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_scan(
         &mut self,
-        files: Vec<PathBuf>,
-        sizes: Vec<u64>,
-        static_gifs: HashSet<PathBuf>,
-        check_gifs: bool,
+        scanned: Scanned,
         add: bool,
         options: &Options,
         history: &History,
     ) {
+        let Scanned {
+            files,
+            sizes,
+            static_gifs,
+            gifs_checked,
+        } = scanned;
         if add {
             for (file, size) in only_new(&self.files, files, sizes) {
                 self.add_file(file, size);
             }
             self.static_gifs.extend(static_gifs);
-            self.gifs_checked = self.gifs_checked && check_gifs;
+            self.gifs_checked = self.gifs_checked && gifs_checked;
         } else {
             self.files = files;
             self.file_sizes = sizes;
             self.file_index = None;
             self.static_gifs = static_gifs;
-            self.gifs_checked = check_gifs;
+            self.gifs_checked = gifs_checked;
         }
         self.reset_run_state();
         self.rebuild(options, history);
@@ -909,7 +922,7 @@ mod tests {
     use super::*;
 
     fn empty_history() -> History {
-        History::load(PathBuf::from("nonexistent-queue-test-history.txt"))
+        History::load(PathBuf::from("nonexistent-queue-test-history.txt")).0
     }
 
     /// When many heavy images (>= 4 MiB) sit at the front of the queue, at most
@@ -1029,10 +1042,12 @@ mod tests {
         let opts = Options::default();
         let hist = empty_history();
         q.apply_scan(
-            vec![PathBuf::from("a.mp4")],
-            vec![10_000],
-            HashSet::new(),
-            true,
+            Scanned {
+                files: vec![PathBuf::from("a.mp4")],
+                sizes: vec![10_000],
+                static_gifs: HashSet::new(),
+                gifs_checked: true,
+            },
             false,
             &opts,
             &hist,

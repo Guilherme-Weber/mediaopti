@@ -83,9 +83,8 @@ fn every_exception_to_clippy_toml_says_why() {
     let mut bare = Vec::new();
     for (path, code) in production_sources() {
         for (at, _) in code.match_indices("clippy::disallowed_") {
-            let line_start = code[..at].rfind('\n').map_or(0, |i| i + 1);
-            if code[line_start..].starts_with("#![cfg_attr(test, allow(") {
-                continue; // main.rs: tests set up files freely
+            if path.ends_with("src/main.rs") && at < code.find("\nmod ").unwrap_or(0) {
+                continue; // the crate-wide exception for tests, which set up files freely
             }
             let attr_start = code[..at].rfind("#[").unwrap_or(at);
             let attr_end = code[at..].find(']').map_or(code.len(), |i| at + i);

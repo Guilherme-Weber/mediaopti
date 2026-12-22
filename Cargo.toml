@@ -33,6 +33,10 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Global
 # Beyond the default set, these selected pedantic lints keep the code idiomatic.
 [lints.clippy]
 all = { level = "warn", priority = -1 }
+# A warning is solved, or expected with a reason (`#[expect(.., reason = "..")]`, which
+# itself warns once the cause is gone); never silenced with a bare `#[allow]`.
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
 assigning_clones = "warn"
 if_not_else = "warn"
 ignore_without_reason = "warn"

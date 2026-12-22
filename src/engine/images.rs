@@ -265,7 +265,7 @@ impl Engine {
         release: tokio_util::sync::CancellationToken,
     ) -> super::Outcome {
         // The job's release token: a Pause ends the optimizer (and frees its memory) like any
-        // CPU job, instead of leaving it suspended.
+        // CPU job.
         let (ctx, disposal, lossy, strip, base_opts) = {
             let inner = self.lock();
             (
@@ -902,18 +902,32 @@ struct CpuPlan {
     work_factor: u64,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn resolve_cpu_plan(
+/// What the plan is made from: the file's name, its first bytes, and the tools at hand.
+#[derive(Clone, Copy)]
+struct CpuFacts<'a> {
     named: Kind,
     sniffed: Option<Kind>,
-    ext: &str,
+    ext: &'a str,
     fix_ext: bool,
     real_ext: Option<&'static str>,
     path_len: usize,
     is_ascii: bool,
     has_lossy_part: bool,
     supports_lossy: bool,
-) -> CpuPlan {
+}
+
+fn resolve_cpu_plan(facts: CpuFacts<'_>) -> CpuPlan {
+    let CpuFacts {
+        named,
+        sniffed,
+        ext,
+        fix_ext,
+        real_ext,
+        path_len,
+        is_ascii,
+        has_lossy_part,
+        supports_lossy,
+    } = facts;
     let pictures = [Kind::Png, Kind::Jpg, Kind::Gif];
     let kind = if pictures.contains(&named) {
         sniffed.filter(|k| pictures.contains(k)).unwrap_or(named)
@@ -1026,17 +1040,17 @@ fn process_image(
     } else {
         None
     };
-    let plan = resolve_cpu_plan(
+    let plan = resolve_cpu_plan(CpuFacts {
         named,
         sniffed,
-        &ext,
-        opts.fix_ext,
+        ext: &ext,
+        fix_ext: opts.fix_ext,
         real_ext,
-        path.as_os_str().len(),
-        path.to_str().is_some_and(str::is_ascii),
-        image::has_lossy_part(ctx, probe_kind),
-        runner.supports_lossy(&ctx.tools, probe_kind),
-    );
+        path_len: path.as_os_str().len(),
+        is_ascii: path.to_str().is_some_and(str::is_ascii),
+        has_lossy_part: image::has_lossy_part(ctx, probe_kind),
+        supports_lossy: runner.supports_lossy(&ctx.tools, probe_kind),
+    });
     let kind = plan.kind;
     let spec = kind.spec();
     let Some(state) = file_state(path) else {
@@ -1224,16 +1238,18 @@ fn process_image(
             worker_id,
         });
     let outcome = match journal.commit_candidate(
-        path,
+        &super::replace::Commit {
+            original: path,
+            initial_state: Some(state),
+            before_size: before,
+            disposal,
+            note: &|p| note(opts, p, actual_lossy, &noted),
+            warn: &warn_fn,
+        },
         &desired_target,
-        Some(state),
-        before,
         candidate,
-        disposal,
         &busy_check,
         |existing| same_content(ctx, kind, &src, existing, &work),
-        &|p| note(opts, p, actual_lossy, &noted),
-        &warn_fn,
     ) {
         Ok(o) => o,
         Err(RunError::Cancelled) => {
@@ -1399,63 +1415,63 @@ mod tests {
     #[test]
     fn resolve_cpu_plan_covers_sniff_fix_ext_in_place_and_lossy_tools() {
         // Misnamed PNG -> JPEG: not eligible for short-path in-place, fix_to jpeg.
-        let p = resolve_cpu_plan(
-            Kind::Png,
-            Some(Kind::Jpg),
-            "png",
-            true,
-            Some("jpeg"),
-            40,
-            true,
-            true,
-            true,
-        );
+        let p = resolve_cpu_plan(CpuFacts {
+            named: Kind::Png,
+            sniffed: Some(Kind::Jpg),
+            ext: "png",
+            fix_ext: true,
+            real_ext: Some("jpeg"),
+            path_len: 40,
+            is_ascii: true,
+            has_lossy_part: true,
+            supports_lossy: true,
+        });
         assert_eq!(p.kind, Kind::Jpg);
         assert_eq!(p.fix_to, Some("jpeg"));
         assert!(!p.in_place);
         assert!(!p.no_lossy_tools);
 
         // Matching short ASCII PNG: runs in-place, factor unchanged.
-        let p2 = resolve_cpu_plan(
-            Kind::Png,
-            Some(Kind::Png),
-            "png",
-            true,
-            Some("png"),
-            50,
-            true,
-            true,
-            false,
-        );
+        let p2 = resolve_cpu_plan(CpuFacts {
+            named: Kind::Png,
+            sniffed: Some(Kind::Png),
+            ext: "png",
+            fix_ext: true,
+            real_ext: Some("png"),
+            path_len: 50,
+            is_ascii: true,
+            has_lossy_part: true,
+            supports_lossy: false,
+        });
         assert!(p2.in_place);
         assert_eq!(p2.fix_to, None);
         assert!(p2.no_lossy_tools);
 
         // FLAC short path runs in-place with reduced work_factor = 2.
-        let flac = resolve_cpu_plan(
-            Kind::Flac,
-            None,
-            "flac",
-            false,
-            None,
-            100,
-            true,
-            false,
-            true,
-        );
+        let flac = resolve_cpu_plan(CpuFacts {
+            named: Kind::Flac,
+            sniffed: None,
+            ext: "flac",
+            fix_ext: false,
+            real_ext: None,
+            path_len: 100,
+            is_ascii: true,
+            has_lossy_part: false,
+            supports_lossy: true,
+        });
         assert!(flac.in_place);
         assert_eq!(flac.work_factor, 2);
-        let flac_long = resolve_cpu_plan(
-            Kind::Flac,
-            None,
-            "flac",
-            false,
-            None,
-            260,
-            true,
-            false,
-            true,
-        );
+        let flac_long = resolve_cpu_plan(CpuFacts {
+            named: Kind::Flac,
+            sniffed: None,
+            ext: "flac",
+            fix_ext: false,
+            real_ext: None,
+            path_len: 260,
+            is_ascii: true,
+            has_lossy_part: false,
+            supports_lossy: true,
+        });
         assert!(!flac_long.in_place);
         assert_eq!(flac_long.work_factor, Kind::Flac.spec().work_factor);
     }

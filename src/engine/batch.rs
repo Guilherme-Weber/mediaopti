@@ -370,7 +370,6 @@ impl Engine {
             }
         };
         let want_cpu = cpu.slots.min(cpu_files + inner.cpu_ids.len());
-        let _ = videos;
         while inner.cpu_ids.len() < want_cpu {
             let id = (1..).find(|i| !inner.cpu_ids.contains(i)).unwrap_or(1);
             inner.cpu_ids.insert(id);

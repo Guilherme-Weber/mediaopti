@@ -204,21 +204,30 @@ pub fn free_space(path: &Path) -> Option<u64> {
     }
 }
 
+const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
+const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+
+/// Gives a file or folder the attributes `change` makes of its current ones.
+fn change_attributes(path: &Path, change: impl Fn(u32) -> u32) -> std::io::Result<()> {
+    let current = std::os::windows::fs::MetadataExt::file_attributes(&fs::metadata(path)?);
+    let wanted = change(current);
+    if wanted == current {
+        return Ok(());
+    }
+    let wide = wide(path);
+    // SAFETY: `wide` is NUL-terminated and lives through the call.
+    let ok = unsafe {
+        windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(wide.as_ptr(), wanted)
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Gives a file or folder the hidden attribute (best effort).
 pub fn set_hidden(path: &Path) {
-    #[cfg(windows)]
-    {
-        let Ok(meta) = fs::metadata(path) else { return };
-        let current = std::os::windows::fs::MetadataExt::file_attributes(&meta);
-        let wide = wide(path);
-        // SAFETY: `wide` is NUL-terminated and lives through the call.
-        unsafe {
-            windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(
-                wide.as_ptr(),
-                current | 0x2,
-            )
-        };
-    }
+    let _ = change_attributes(path, |a| a | FILE_ATTRIBUTE_HIDDEN);
 }
 
 /// Whether a process with this id is running.
@@ -442,15 +451,9 @@ pub fn show_running_instance() -> bool {
     true
 }
 
+/// Best effort: what comes next (a removal, a move) fails and is reported when it didn't work.
 fn clear_readonly(path: &Path) {
-    if let Ok(meta) = fs::metadata(path) {
-        let mut perms = meta.permissions();
-        if perms.readonly() {
-            #[allow(clippy::permissions_set_readonly_false)]
-            perms.set_readonly(false);
-            let _ = fs::set_permissions(path, perms);
-        }
-    }
+    let _ = change_attributes(path, |a| a & !FILE_ATTRIBUTE_READONLY);
 }
 
 /// Deletes a file if present, clearing the read-only attribute first.
@@ -1116,22 +1119,7 @@ pub fn restore_attributes(path: &Path, attrs: &OriginalAttributes) -> std::io::R
         perms.set_readonly(true);
         fs::set_permissions(path, perms)?;
     }
-    #[cfg(windows)]
-    if attrs.flags != 0 {
-        let current = std::os::windows::fs::MetadataExt::file_attributes(&fs::metadata(path)?);
-        let wide = wide(path);
-        // SAFETY: `wide` is NUL-terminated and lives through the call.
-        if unsafe {
-            windows_sys::Win32::Storage::FileSystem::SetFileAttributesW(
-                wide.as_ptr(),
-                current | attrs.flags,
-            )
-        } == 0
-        {
-            return Err(std::io::Error::last_os_error());
-        }
-    }
-    Ok(())
+    change_attributes(path, |a| a | attrs.flags)
 }
 
 fn local_time() -> (u16, u16, u16, u16, u16, u16) {

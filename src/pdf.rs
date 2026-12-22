@@ -437,6 +437,13 @@ fn optimize_images(
         threads: 1,
         ..ctx.sub_job()
     };
+    let document = PdfImages {
+        deref: &deref,
+        soft_masks: &soft_masks,
+        work,
+        lossy,
+        keep_ratio,
+    };
     let (mut items, _) = ctx.budget.parallel_on_slots(
         ctx.slots.as_ref(),
         image_entries,
@@ -445,22 +452,10 @@ fn optimize_images(
         ctx.progress.as_deref(),
         |(n, key, obj), single_slot| {
             let img_ctx = if single_slot { &single_ctx } else { &multi_ctx };
-            Ok(
-                match optimize_pdf_image(
-                    img_ctx,
-                    n,
-                    key,
-                    obj,
-                    &deref,
-                    &soft_masks,
-                    work,
-                    lossy,
-                    keep_ratio,
-                )? {
-                    Some(item) => SlotStep::Item(item),
-                    None => SlotStep::Skip,
-                },
-            )
+            Ok(match optimize_pdf_image(img_ctx, &document, n, key, obj)? {
+                Some(item) => SlotStep::Item(item),
+                None => SlotStep::Skip,
+            })
         },
     )?;
     let (mut update, mut n_lossless, mut n_lossy) = (Map::new(), 0, 0);
@@ -529,23 +524,37 @@ fn parse_raw_image_spec(
     Some((w, h, comps))
 }
 
+/// What the pictures of one PDF share while they are optimized.
+struct PdfImages<'a, D> {
+    /// Follows a reference to the object it names.
+    deref: &'a D,
+    /// Objects used as another picture's transparency: never touched.
+    soft_masks: &'a HashSet<&'a str>,
+    work: &'a Path,
+    lossy: bool,
+    /// A lossy version must be at most this share of the best lossless size.
+    keep_ratio: f64,
+}
+
 /// Optimizes a single `/Image` stream object from a qpdf JSON export.
-#[allow(clippy::too_many_arguments)]
 #[expect(
     clippy::disallowed_methods,
     reason = "copies a picture into the job's own work folder"
 )]
 fn optimize_pdf_image(
     ctx: &Ctx,
+    document: &PdfImages<'_, impl Fn(&Value) -> Value>,
     n: usize,
     key: &str,
     obj: &Value,
-    deref: &impl Fn(&Value) -> Value,
-    soft_masks: &HashSet<&str>,
-    work: &Path,
-    lossy: bool,
-    keep_ratio: f64,
 ) -> Result<Option<(String, Value, bool)>, RunError> {
+    let PdfImages {
+        deref,
+        soft_masks,
+        work,
+        lossy,
+        keep_ratio,
+    } = *document;
     let (Some(dict), Some(file)) = (
         obj.pointer("/stream/dict").and_then(Value::as_object),
         obj.pointer("/stream/datafile")

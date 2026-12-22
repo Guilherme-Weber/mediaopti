@@ -1,6 +1,6 @@
 //! The VMAF-checked quality retry for videos and the VMAF measurement.
 
-use super::ffmpeg::AttemptStatus;
+use super::ffmpeg::{AttemptStatus, EncodeJob};
 use super::Engine;
 use crate::args::{self, Options};
 use crate::system;
@@ -221,6 +221,15 @@ pub(super) fn summarize_vmaf(mut scores: Vec<f64>) -> Option<(f64, f64)> {
     Some((mean, p5))
 }
 
+/// The preset's encode that was not smaller: what the quality retry starts from.
+#[derive(Clone, Copy)]
+pub(super) struct PresetOutput<'a> {
+    pub plan: &'a video_spec::EncodePlan,
+    pub in_size: f64,
+    pub out_size: f64,
+    pub duration_sec: f64,
+}
+
 impl Engine {
     /// Re-encodes with stronger settings (higher CQ/CRF) when the preset output was not
     /// smaller. A step is accepted only if its output is smaller and its VMAF against the
@@ -230,25 +239,30 @@ impl Engine {
     /// On the author's library each +4 CQ made AV1 output about 28% smaller, so the first
     /// step is the one predicted to get under the original size. If its quality fails, one
     /// gentler step is tried once.
-    #[allow(clippy::too_many_arguments)]
     #[expect(
         clippy::disallowed_methods,
         reason = "parks outputs under `park_names`, a pair unique to the job that is never an existing file"
     )]
     pub(super) async fn quality_retry(
         self: &Arc<Self>,
-        worker_id: u32,
-        input: &Path,
-        tmp: &Path,
-        display: &str,
-        base_plan: &video_spec::EncodePlan,
-        in_size: f64,
-        out_size: f64,
-        duration_sec: f64,
+        job: EncodeJob<'_>,
+        first: PresetOutput<'_>,
         floor: f64,
         memo: &mut VideoResume,
-        cancel: &CancellationToken,
     ) -> Retry {
+        let EncodeJob {
+            worker_id,
+            input,
+            tmp,
+            display,
+            cancel,
+        } = job;
+        let PresetOutput {
+            plan: base_plan,
+            in_size,
+            out_size,
+            duration_sec,
+        } = first;
         const STEPS: [u32; 4] = [4, 8, 12, 16];
         const SHRINK_PER_STEP: f64 = 0.72;
         // Climb further only with some quality to spare: each step costs an encode.
@@ -324,9 +338,7 @@ impl Engine {
                         cq_boost: boost,
                         ..base_plan.clone()
                     };
-                    let attempt = self
-                        .encode(worker_id, input, tmp, display, step_plan, cancel)
-                        .await;
+                    let attempt = self.encode(job, step_plan).await;
                     match attempt.status {
                         AttemptStatus::Stopped => {
                             self.park(&keep, &park_keep, best.map(|b| b.0), memo).await;

@@ -1,5 +1,6 @@
 //! Loading folders and dropped files into the queue: scanning, readability checks, file state.
 
+use super::queue::Scanned;
 use super::replace::{self, is_orphan_temp, Settled};
 use super::{Engine, Inner, RunStats, Status};
 use crate::{args, system};
@@ -47,7 +48,9 @@ pub(super) fn default_backup_root(scanned: &Path) -> PathBuf {
 }
 
 /// Size and modification time, to detect a file that changed during processing.
-pub(super) fn file_state(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+pub(super) type FileState = Option<(u64, Option<std::time::SystemTime>)>;
+
+pub(super) fn file_state(path: &Path) -> FileState {
     std::fs::metadata(path)
         .ok()
         .map(|m| (m.len(), m.modified().ok()))
@@ -724,10 +727,12 @@ impl Engine {
                     ..
                 } = &mut *inner;
                 queue.apply_scan(
-                    result.files,
-                    result.sizes,
-                    result.static_gifs,
-                    check_gifs,
+                    Scanned {
+                        files: result.files,
+                        sizes: result.sizes,
+                        static_gifs: result.static_gifs,
+                        gifs_checked: check_gifs,
+                    },
                     add,
                     options,
                     history,
