@@ -202,11 +202,17 @@ merges it (`main` takes changes only through a pull request with the `check` job
 pushes the annotated tag `vX.Y.Z` on the merge commit. `release.yml` builds and attests the zip
 and creates a draft; the script waits for it, checks the draft's `.sha256`, its attestation and
 its files against the local zip, sets the notes, keeps the `.pdb` in `dist\symbols` and
-publishes the release. If CI fails before the tag, the script stops on the release branch: fix
-it there, or close the pull request and delete the branch. Release tags `v*` cannot be moved or
-deleted: if something fails after the tag, fix it and release the next patch version. The
-release asset must keep the
-`mediaopti-<version>-win64.zip` name so the updater finds it. Never bundle pingo or beeim;
+publishes the release.
+
+If the script stops after the release commit for a passing reason (GitHub unreachable, a CI job
+that only needs a rerun), run the same command plus `-Resume`: it goes on from where it stopped,
+with the commit and the local zip that were checked (recorded in `dist\release-X.Y.Z.json`),
+without repeating the checks or anything already done on GitHub. If the release commit itself
+needs a change before the tag, start over: close the pull request, delete the release branch
+(here and on GitHub) and the `.json`. Release tags `v*` cannot be moved or deleted: if what was
+tagged is wrong, fix it and release the next patch version.
+
+The release asset must keep the `mediaopti-<version>-win64.zip` name so the updater finds it. Never bundle pingo or beeim;
 their licence forbids redistribution.
 
 ## Reporting a problem
