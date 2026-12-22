@@ -251,7 +251,7 @@ pub fn same_picture(ctx: &Ctx, a: &Path, b: &Path) -> Result<bool, RunError> {
             return Ok(single_frame && ssim_score(ctx, a, b)?.is_some_and(|s| s >= ctx.target));
         }
     }
-    let decode = |p: &Path| -> Result<Option<(Vec<u8>, usize)>, RunError> {
+    let decode = |p: &Path| -> Result<Option<Vec<String>>, RunError> {
         let args = crate::os_args![
             "-v",
             "error",
@@ -280,21 +280,18 @@ pub fn same_picture(ctx: &Ctx, a: &Path, b: &Path) -> Result<bool, RunError> {
         if !ran.success {
             return Ok(None);
         }
-        let lines: Vec<u8> = String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .filter(|l| !l.starts_with('#'))
-            .flat_map(|l| l.bytes().chain(*b"\n"))
-            .collect();
-        let frames = lines.iter().filter(|&&c| c == b'\n').count();
-        Ok(Some((lines, frames)))
+        let text = String::from_utf8_lossy(&ran.stdout);
+        let frames: Vec<String> = verify::framemd5_lines(&text).map(str::to_string).collect();
+        // Nothing decoded: two such files are not "the same picture".
+        Ok((!frames.is_empty()).then_some(frames))
     };
-    let (Some((da, fa)), Some((db, fb))) = (decode(a)?, decode(b)?) else {
+    let (Some(da), Some(db)) = (decode(a)?, decode(b)?) else {
         return Ok(false);
     };
     if da == db {
         return Ok(true);
     }
-    Ok(fa == 1 && fb == 1 && ssim_score(ctx, a, b)?.is_some_and(|s| s >= ctx.target))
+    Ok(da.len() == 1 && db.len() == 1 && ssim_score(ctx, a, b)?.is_some_and(|s| s >= ctx.target))
 }
 
 /// The parts of the "maximum" effort, each one on or off (measured separately, see

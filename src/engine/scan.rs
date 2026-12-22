@@ -202,18 +202,18 @@ pub(super) fn known_backup_folders(data_dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Adds `folder` to the backup folders used so far (once).
-pub(super) fn note_backup_folder(data_dir: &Path, folder: &Path) {
+pub(super) fn note_backup_folder(data_dir: &Path, folder: &Path) -> std::io::Result<()> {
     if known_backup_folders(data_dir)
         .iter()
         .any(|k| same_path(k, folder))
     {
-        return;
+        return Ok(());
     }
-    let _ = crate::history::append_lines(
+    crate::history::append_lines(
         &data_dir.join(BACKUP_FOLDERS),
         &format!("{}\n", folder.display()),
         false,
-    );
+    )
 }
 
 /// A path as Windows compares it: case-insensitive, either slash, no trailing one.

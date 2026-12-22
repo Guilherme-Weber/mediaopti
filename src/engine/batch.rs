@@ -186,8 +186,14 @@ impl Engine {
             (inner.run.total, inner.options.clone())
         };
         // Its originals land there: later scans leave it out whatever the option says then.
-        if let Some(folder) = self.lock().backup_root().filter(|_| total > 0) {
-            super::scan::note_backup_folder(&self.data_dir, &folder);
+        let backups = self.lock().backup_root().filter(|_| total > 0);
+        if let Some(folder) = backups {
+            if let Err(err) = super::scan::note_backup_folder(&self.data_dir, &folder) {
+                self.log(format!(
+                    "Could not note the backup folder {} ({err}): once the option points elsewhere, a scan that includes it would process the originals kept there",
+                    folder.display()
+                ));
+            }
         }
 
         if total == 0 {

@@ -235,10 +235,12 @@ fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<
         {
             return Ok(None);
         }
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).map_or_else(
-            |_| Vec::new(),
-            |d| d.filter_map(|e| e.ok().map(|e| e.path())).collect(),
-        );
+        let Ok(mut files) = std::fs::read_dir(&dir).and_then(|d| {
+            d.map(|e| Ok(e?.path()))
+                .collect::<std::io::Result<Vec<_>>>()
+        }) else {
+            return Ok(None);
+        };
         files.sort();
         rendered.push(files);
     }
@@ -249,7 +251,7 @@ fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<
     let diff_pairs: Vec<(&PathBuf, &PathBuf)> = rendered[0]
         .iter()
         .zip(&rendered[1])
-        .filter(|(x, y)| std::fs::read(x).ok() != std::fs::read(y).ok())
+        .filter(|(x, y)| !same_bytes(x, y))
         .collect();
     let lowest = if diff_pairs.is_empty() {
         Some(100.0_f64)
@@ -269,6 +271,11 @@ fn pages_look_same(ctx: &Ctx, a: &Path, b: &Path, work: &Path) -> Result<Option<
     };
     let _ = std::fs::remove_dir_all(work);
     Ok(lowest)
+}
+
+/// Whether two files were both read and hold the same bytes.
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 struct Update {
@@ -920,6 +927,18 @@ mod tests {
         let r = optimize(&slotted, &multi, &work).unwrap();
         assert!(r.best.is_some(), "multi-page PDF optimized: {:?}", r.note);
         assert_eq!(slots.borrow_idle(10), 3, "every borrowed slot returned");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn page_renders_that_cannot_be_read_are_not_identical() {
+        let dir = std::env::temp_dir().join(format!("mo-pdfbytes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, gone) = (dir.join("a"), dir.join("b"), dir.join("gone"));
+        std::fs::write(&a, b"page").unwrap();
+        std::fs::write(&b, b"page").unwrap();
+        assert!(same_bytes(&a, &b));
+        assert!(!same_bytes(&a, &gone) && !same_bytes(&gone, &gone));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

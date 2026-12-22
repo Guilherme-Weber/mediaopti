@@ -422,7 +422,12 @@ pub fn same_as_folder(ctx: &Ctx, dir: &Path, cbz: &Path, work: &Path) -> Result<
     let mut on_disk = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+        // A file missed here would make a CBZ without it look complete, and the CBR go.
+        let Ok(entries) = std::fs::read_dir(&d).and_then(Iterator::collect::<io::Result<Vec<_>>>)
+        else {
+            return Ok(false);
+        };
+        for e in entries {
             let p = e.path();
             if p.is_dir() {
                 stack.push(p);
@@ -464,7 +469,7 @@ pub fn same_as_folder(ctx: &Ctx, dir: &Path, cbz: &Path, work: &Path) -> Result<
             return Ok(false);
         }
         let orig = dir.join(&name);
-        if std::fs::read(&orig).is_ok_and(|o| crc32(&o) == crc32(&data)) {
+        if std::fs::read(&orig).is_ok_and(|o| o == data) {
             continue;
         }
         let Some(kind) = image_kind(&name) else {
@@ -1030,6 +1035,48 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    /// A CBR goes as a duplicate only when the CBZ beside it holds all of its files.
+    #[test]
+    fn a_cbz_is_the_same_comic_only_with_every_file() {
+        let Some(c) = ctx() else {
+            skip_test!("tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-samecbz-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let work = dir.join("work");
+        let extracted = work.join("x");
+        std::fs::create_dir_all(extracted.join("ch 2")).unwrap();
+        std::fs::write(extracted.join("info.txt"), b"first").unwrap();
+        std::fs::write(extracted.join("ch 2/notes.txt"), b"second").unwrap();
+        let cbz = |name: &str, files: &[(&str, &[u8])]| {
+            let path = dir.join(name);
+            let mut z = ZipWriter::new(File::create(&path).unwrap());
+            for (entry, data) in files {
+                z.start_file(*entry, SimpleFileOptions::default()).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+            path
+        };
+        let (first, second) = (
+            ("info.txt", &b"first"[..]),
+            ("ch 2/notes.txt", &b"second"[..]),
+        );
+        let same = |cbz: &Path| same_as_cbr_work(&c, &work, cbz).unwrap();
+        assert!(same(&cbz("whole.cbz", &[second, first])));
+        assert!(!same(&cbz("short.cbz", &[first])));
+        assert!(!same(&cbz("more.cbz", &[first, second, ("x.txt", b"")])));
+        assert!(!same(&cbz(
+            "other.cbz",
+            &[first, ("ch 2/notes.txt", b"other!")]
+        )));
+        // An extracted folder that can't be listed holds nothing to compare with.
+        let empty = cbz("empty.cbz", &[]);
+        assert!(!same_as_cbr_work(&c, &dir.join("gone"), &empty).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An ODF-like document and a comic: same entries in the same order, `mimetype` still

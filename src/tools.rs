@@ -621,7 +621,10 @@ pub fn run(
             let (mut bytes, mut hasher, mut len) = (Vec::new(), Sha256::new(), 0u64);
             loop {
                 match out.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
+                    Ok(0) => break,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    // Not the end: what was read so far is not the tool's output.
+                    Err(e) => return Err(e),
                     Ok(n) => {
                         len += n as u64;
                         match capture {
@@ -639,7 +642,7 @@ pub fn run(
                 }
             }
             let hash = matches!(capture, Capture::Hash).then(|| hasher.finalize().into());
-            (bytes, hash, len)
+            Ok((bytes, hash, len))
         })
     });
     // Drained so a chatty tool never blocks on a full pipe.
@@ -704,7 +707,17 @@ pub fn run(
         }
         wait_child(&child, 50);
     };
-    let (stdout, hash, stdout_len) = out_thread.and_then(|t| t.join().ok()).unwrap_or_default();
+    let unreadable = |why: String| {
+        RunError::Unavailable(format!(
+            "could not read the output of {}: {why}",
+            program.display()
+        ))
+    };
+    let (stdout, hash, stdout_len) = match out_thread.map(std::thread::JoinHandle::join) {
+        None => (Vec::new(), None, 0),
+        Some(Ok(read)) => read.map_err(|e| unreadable(e.to_string()))?,
+        Some(Err(_)) => return Err(unreadable("its reader stopped".into())),
+    };
     let stderr = err_thread.join().unwrap_or_default();
     let success =
         status.is_some_and(|s| s.success()) && !overflow.load(std::sync::atomic::Ordering::Relaxed);

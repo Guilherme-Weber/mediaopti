@@ -23,7 +23,7 @@ pub(super) fn hash_files_parallel(
         let handles: Vec<_> = files
             .chunks(chunk)
             .map(|part| {
-                scope.spawn(move || {
+                let hashing = scope.spawn(move || {
                     part.iter()
                         .map(|f| {
                             let hash = (!cancel.load(Ordering::Relaxed))
@@ -33,12 +33,18 @@ pub(super) fn hash_files_parallel(
                             (f.clone(), hash)
                         })
                         .collect::<Vec<_>>()
-                })
+                });
+                (part, hashing)
             })
             .collect();
+        // One entry per file whatever happens: the caller pairs them with what each file wants.
         handles
             .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
+            .flat_map(|(part, hashing)| {
+                hashing
+                    .join()
+                    .unwrap_or_else(|_| part.iter().map(|f| (f.clone(), None)).collect())
+            })
             .collect()
     })
 }

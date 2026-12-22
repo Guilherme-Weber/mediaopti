@@ -261,7 +261,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             let mut s = store.borrow_mut();
             s.restore_advanced_defaults();
             s.prefs().apply_to_window(&w);
-            s.save();
+            s.save(&engine);
             engine.apply_options_in_background(s.to_options());
         });
     }
@@ -326,7 +326,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         window.on_start(move || {
             let Some(w) = weak.upgrade() else { return };
             let store = store.borrow();
-            store.save();
+            store.save(&engine);
             match decide_start(
                 w.get_update_running(),
                 engine.loaded_drive_root().as_deref(),
@@ -376,13 +376,14 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         with_controller(Controller::clear_log);
     });
     {
+        let engine = engine.clone();
         let weak = window.as_weak();
         let store = store.clone();
         window.on_nav_toggled(move || {
             if let Some(w) = weak.upgrade() {
                 let mut s = store.borrow_mut();
                 s.set_nav_compact(w.get_nav_compact());
-                s.save();
+                s.save(&engine);
             }
         });
     }
@@ -411,13 +412,14 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             let mut s = store.borrow_mut();
             s.restore_defaults();
             s.prefs().apply_to_window(&w);
-            s.save();
+            s.save(&engine);
             engine.apply_options_in_background(s.to_options());
         });
     }
     {
         // The window's language: lists of choices, Rust-side texts, the activity log shown
         // and the .slint texts switch at once; the choice is saved.
+        let engine = engine.clone();
         let weak = window.as_weak();
         let store = store.clone();
         window.on_language_changed(move || {
@@ -432,7 +434,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             s.set_language(lang);
             // Shown again for the Advanced page's own texts; the values don't change.
             s.prefs().apply_to_window(&w);
-            s.save();
+            s.save(&engine);
             with_controller(Controller::relanguage);
         });
     }
@@ -480,7 +482,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             if s.apply_main_patch(&patch) {
                 s.prefs().apply_to_window(&w);
             }
-            s.save();
+            s.save(&engine);
             engine.apply_options_in_background(s.to_options());
         });
     }
@@ -507,7 +509,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
                 w.set_temp_dir(dir_str.as_str().into());
                 let mut s = store.borrow_mut();
                 s.set_temp_dir(dir_str);
-                s.save();
+                s.save(&engine);
                 engine.apply_options_in_background(s.to_options());
             }
         });
@@ -525,7 +527,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
             w.set_backup_dir(dir_str.as_str().into());
             let mut s = store.borrow_mut();
             s.set_backup_dir(dir_str);
-            s.save();
+            s.save(&engine);
             engine.apply_options_in_background(s.to_options());
         });
     }
@@ -633,7 +635,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
     let result = window.run();
 
     engine.shutdown();
-    store.borrow().save();
+    store.borrow().save(&engine);
     CONTROLLER.with(|c| c.borrow_mut().take());
     drop(window);
     runtime.shutdown_timeout(std::time::Duration::from_secs(2));
@@ -651,7 +653,7 @@ fn show_confirm(w: &AppWindow, pending: &std::cell::Cell<ConfirmAction>, dlg: &C
 /// Windows 11 ships "Segoe Fluent Icons"; Windows 10 has the same glyphs in "Segoe MDL2 Assets".
 /// Saves the settings after a change on the Advanced page and shows whether they are the defaults.
 fn save_advanced(w: &AppWindow, engine: &Arc<Engine>, store: &SettingsStore) {
-    store.save();
+    store.save(engine);
     w.set_adv_default(store.prefs().advanced.is_default());
     engine.apply_options_in_background(store.to_options());
 }
@@ -661,7 +663,7 @@ fn save_advanced(w: &AppWindow, engine: &Arc<Engine>, store: &SettingsStore) {
 fn tool_info(engine: &Arc<Engine>, inbox: &Arc<Inbox>, force: bool) {
     inbox.push_about(AboutEvent::ToolsChecking(true));
     let tools = engine.tools();
-    let rows: Vec<ToolRowData> = crate::toolver::list(&tools, engine.data_dir())
+    let rows: Vec<ToolRowData> = crate::toolver::list(&tools)
         .into_iter()
         .map(|t| ToolRowData {
             name: t.name.to_string(),

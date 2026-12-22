@@ -39,6 +39,13 @@ struct Signature {
     timing: Vec<u8>,
 }
 
+/// The frame lines of a `framemd5` listing (its comments dropped).
+pub(super) fn framemd5_lines(listing: &str) -> impl Iterator<Item = &str> {
+    listing
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+}
+
 impl<'a> Verifier<'a> {
     pub fn new(ctx: &'a Ctx, kind: Kind, reference: &Path) -> Self {
         Self {
@@ -123,9 +130,9 @@ impl<'a> Verifier<'a> {
                     self.ctx.timeout,
                     &self.ctx.gate,
                 )?;
-                if ran.success {
+                if let Some(hash) = ran.hash.filter(|_| ran.success) {
                     let mut all = b"djpeg:".to_vec();
-                    all.extend(ran.hash.unwrap_or_default());
+                    all.extend(hash);
                     return Ok(Some(Signature {
                         all,
                         timing: Vec::new(),
@@ -138,11 +145,12 @@ impl<'a> Verifier<'a> {
         };
         let text = String::from_utf8_lossy(&ran.stdout);
         let (mut all, mut timing) = (Sha256::new(), Sha256::new());
+        let mut frames = framemd5_lines(&text).peekable();
+        if frames.peek().is_none() {
+            return Ok(None); // nothing decoded: two such files are not "the same picture"
+        }
         // Lines: stream, dts, pts, duration, size, md5.
-        for line in text
-            .lines()
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        {
+        for line in frames {
             all.update(line.as_bytes());
             all.update(b"\n");
             let fields: Vec<&str> = line.split(',').map(str::trim).collect();

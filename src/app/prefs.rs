@@ -235,17 +235,26 @@ impl Prefs {
     /// The saved settings, and what went wrong reading them, if anything (for the log). A
     /// field of an unexpected type costs that field only; an unreadable file gives defaults.
     pub(super) fn load(path: &Path) -> (Self, Option<String>) {
-        let Some(text) = std::fs::read_to_string(path).ok() else {
-            return (Self::default(), None);
+        let unread = |err: &dyn std::fmt::Display| {
+            let problem = format!(
+                "The settings file {} could not be read ({err}); default settings are used",
+                path.display()
+            );
+            (Self::default(), Some(problem))
+        };
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return (Self::default(), None);
+            }
+            Err(err) => return unread(&err),
         };
         let (mut p, problem) = match serde_json::from_str::<Prefs>(&text) {
             Ok(p) => (p, None),
             Err(err) => {
                 match serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text) {
                     Ok(fields) => Self::field_by_field(fields),
-                    Err(_) => {
-                        return (Self::default(), Some(format!("The settings file {} could not be read ({err}); default settings are used", path.display())));
-                    }
+                    Err(_) => return unread(&err),
                 }
             }
         };
@@ -296,10 +305,9 @@ impl Prefs {
     }
 
     /// Written whole or not at all (a crash mid-write must not leave a cut-off file).
-    pub(super) fn save(&self, path: &Path) {
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = crate::history::write_atomically(path, json.as_bytes());
-        }
+    pub(super) fn save(&self, path: &Path) -> std::io::Result<()> {
+        let json = serde_json::to_string_pretty(self)?;
+        crate::history::write_atomically(path, json.as_bytes())
     }
 
     /// Shows the selection in the window; unknown saved values (e.g. the removed OpenCL
@@ -431,7 +439,6 @@ impl Prefs {
 }
 
 /// Settings-page controls pushed from the Slint UI when the user edits an option.
-#[allow(clippy::struct_excessive_bools)]
 pub(super) struct MainPrefsPatch {
     pub(super) encoder_index: i32,
     pub(super) jobs_index: i32,
@@ -485,8 +492,13 @@ impl SettingsStore {
         self.prefs.to_options()
     }
 
-    pub(super) fn save(&self) {
-        self.prefs.save(&self.path);
+    pub(super) fn save(&self, engine: &crate::engine::Engine) {
+        if let Err(err) = self.prefs.save(&self.path) {
+            engine.log(format!(
+                "Could not save the settings in {}: {err}",
+                self.path.display()
+            ));
+        }
     }
 
     /// Applies main settings-page widget indices/toggles. Returns `true` when switching
@@ -670,7 +682,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mo-prefs-save-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("ui-settings.json");
-        Prefs::default().save(&path);
+        Prefs::default().save(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
             text.contains(r#""version": 1"#) && !text.contains("max_parts"),
@@ -683,7 +695,7 @@ mod tests {
             },
             ..Prefs::default()
         };
-        custom.save(&path);
+        custom.save(&path).unwrap();
         assert_eq!(Prefs::load(&path).0, custom);
         // A file from before versions: read like before, version 0.
         std::fs::write(&path, r#"{"encoder":"av1_nvenc","images":0}"#).unwrap();
@@ -834,7 +846,7 @@ mod tests {
         store.restore_advanced_defaults();
         assert!(store.prefs().advanced.is_default());
 
-        store.save();
+        store.prefs().save(&dir.join("ui-settings.json")).unwrap();
         let (reloaded, _) = SettingsStore::load(path);
         assert_eq!(reloaded.prefs(), store.prefs());
         let _ = std::fs::remove_dir_all(&dir);

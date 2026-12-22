@@ -178,15 +178,26 @@ impl CommitJournal {
     }
 
     /// Opens the journals inside `data_dir`, removes empty placeholders from `claimed-names.txt`,
-    /// and loads/compacts `pending-replacements.txt`. Returns `(journal, placeholders_removed)`.
-    pub(super) fn open(data_dir: &Path) -> (Arc<Self>, usize) {
+    /// and loads/compacts `pending-replacements.txt`. Returns the journal, how many
+    /// placeholders were removed, and what could not be read, if anything (for the log).
+    pub(super) fn open(data_dir: &Path) -> (Arc<Self>, usize, Option<String>) {
         let _ = std::fs::create_dir_all(data_dir);
         let claims_path = data_dir.join("claimed-names.txt");
         let removed = clean_claims(&claims_path);
 
         let pending_path = data_dir.join("pending-replacements.txt");
-        let text = std::fs::read(&pending_path)
-            .map_or_default(|b| String::from_utf8_lossy(&b).into_owned());
+        let (text, unread) = match std::fs::read(&pending_path) {
+            Ok(b) => (String::from_utf8_lossy(&b).into_owned(), None),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (String::new(), None),
+            // Left as it is on disk: the next start reads it again.
+            Err(err) => (
+                String::new(),
+                Some(format!(
+                    "Could not read {}: {err}. New versions left by an interrupted run are told apart without it",
+                    pending_path.display()
+                )),
+            ),
+        };
         let mut live = parse_journal(&text);
         live.retain(|_, p| p.temp.is_file() || !volume_mounted(&p.temp));
         let mut journal = Journal {
@@ -205,6 +216,7 @@ impl CommitJournal {
                 replacing: std::sync::atomic::AtomicUsize::new(0),
             }),
             removed,
+            unread,
         )
     }
 
@@ -1409,11 +1421,15 @@ mod tests {
         )
         .unwrap();
 
-        let (_j2, rem2) = CommitJournal::open(&d2);
+        // A journal that can't be read (a folder in its place) is said, not taken as empty.
+        std::fs::create_dir_all(d2.join("pending-replacements.txt")).unwrap();
+        let (_j2, rem2, unread) = CommitJournal::open(&d2);
         assert_eq!(rem2, 0);
+        assert!(unread.is_some_and(|u| u.contains("pending-replacements.txt")));
         assert!(placeholder.exists(), "d2 must not touch d1's claims");
 
-        let (_j1, rem1) = CommitJournal::open(&d1);
+        let (_j1, rem1, unread) = CommitJournal::open(&d1);
+        assert_eq!(unread, None);
         assert_eq!(rem1, 1);
         assert!(!placeholder.exists(), "d1 cleaned its own placeholder");
         let _ = std::fs::remove_dir_all(&base);
