@@ -10,6 +10,20 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Imagens ao mesmo tempo:** Configurações > Imagens define quantas imagens rodam juntas, até
+  200 (por padrão é automático: todos os núcleos menos um). É um limite máximo: além do número
+  automático, uma imagem só começa quando a memória livre cobre ela e todas as que já estão
+  rodando.
+- **Etapas do exame:** depois de listar as pastas, o exame agora diz o que ainda está fazendo
+  (conferindo quais GIFs e WebPs são animados, comparando com o histórico, comparando arquivos
+  pelo conteúdo), com contagem e barra de progresso. Antes ele ficava parado no total de arquivos.
+
+### Corrigido
+
+- **Cancelar durante o exame:** era ignorado enquanto os arquivos eram comparados pelo conteúdo.
+
 ## [3.7.1] - 2026-12-13
 
 ### Corrigido

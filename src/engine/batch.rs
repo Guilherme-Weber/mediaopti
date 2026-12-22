@@ -25,6 +25,15 @@ pub fn cpu_slot_count() -> usize {
     cores.saturating_sub(1).max(1)
 }
 
+/// Images processed at the same time under `opts`: the count chosen, else
+/// [`cpu_slot_count`]. Audio and documents never go past the automatic count.
+pub(super) fn files_at_once(opts: &Options) -> usize {
+    match opts.cpu_jobs {
+        0 => cpu_slot_count(),
+        n => n as usize,
+    }
+}
+
 fn mode_label(mode: ImageMode, target: u32) -> String {
     match mode {
         ImageMode::Off => "off".into(),
@@ -81,7 +90,7 @@ impl Engine {
     async fn ensure_gifs_checked(&self, opts: &Options) -> Option<HashSet<PathBuf>> {
         let gifs = unchecked_gifs_if_needed(&self.lock(), opts)?;
         Some(
-            self.blocking(move || scan::find_static_gifs(&gifs, None))
+            self.blocking(move || scan::find_static_gifs(&gifs, None, None))
                 .await,
         )
     }
@@ -114,7 +123,7 @@ impl Engine {
             }
             unchecked_gifs_if_needed(&inner, &opts)
         };
-        let checked_gifs = need_gifs.map(|gifs| scan::find_static_gifs(&gifs, None));
+        let checked_gifs = need_gifs.map(|gifs| scan::find_static_gifs(&gifs, None, None));
         {
             let mut inner = self.lock();
             if generation.is_some_and(|g| self.options_generation.load(Ordering::SeqCst) != g)
@@ -203,6 +212,12 @@ impl Engine {
                 mode_label(options.images, options.image_target),
                 mode_label(options.audio, options.image_target)
             ));
+            if options.cpu_jobs > 0 {
+                self.log(format!(
+                    "Images at the same time: up to {} (chosen in Settings), as many as free memory allows",
+                    options.cpu_jobs
+                ));
+            }
             self.log(self.tools().summary());
         }
         if options.originals == Originals::RecycleBin {
@@ -344,7 +359,7 @@ impl Engine {
             Arc::clone(c)
         } else {
             {
-                let slots = cpu_slot_count();
+                let slots = files_at_once(&inner.options);
                 let c = Arc::new(images::CpuCtx::new(
                     self.image_ctx(&inner.options, slots, inner.cancel.clone()),
                     &inner.options,

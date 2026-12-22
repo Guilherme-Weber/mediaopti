@@ -53,6 +53,85 @@ pub(super) fn file_state(path: &Path) -> Option<(u64, Option<std::time::SystemTi
         .map(|m| (m.len(), m.modified().ok()))
 }
 
+/// What a scan is doing. After the folders are listed, a big library still needs minutes of
+/// disk reading: the window says which and how much is left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScanPhase {
+    /// Walking the folders.
+    #[default]
+    Listing,
+    /// Opening each GIF and WebP to tell the animated ones.
+    Animations,
+    /// Comparing the files with the processed history (in memory).
+    History,
+    /// Reading files of the same size as a processed one, to recognise moved copies.
+    Contents,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScanDto {
+    pub phase: ScanPhase,
+    /// Media files found so far.
+    pub found: usize,
+    /// Files this phase has gone through, of `total` (0: not counted).
+    pub done: usize,
+    pub total: usize,
+}
+
+/// The running scan's [`ScanDto`], updated by its threads.
+#[derive(Default)]
+pub(super) struct ScanProgress {
+    phase: std::sync::Mutex<ScanPhase>,
+    found: AtomicUsize,
+    done: AtomicUsize,
+    total: AtomicUsize,
+}
+
+impl ScanProgress {
+    fn phase(&self) -> std::sync::MutexGuard<'_, ScanPhase> {
+        self.phase
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A new scan: nothing found yet.
+    fn restart(&self) {
+        self.found.store(0, Ordering::Relaxed);
+        self.begin(ScanPhase::Listing, 0);
+    }
+
+    pub(super) fn begin(&self, phase: ScanPhase, total: usize) {
+        let mut now = self.phase();
+        *now = phase;
+        self.done.store(0, Ordering::Relaxed);
+        self.total.store(total, Ordering::Relaxed);
+    }
+
+    pub(super) fn step(&self) {
+        self.done.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn snapshot(&self) -> ScanDto {
+        let phase = self.phase();
+        let total = self.total.load(Ordering::Relaxed);
+        ScanDto {
+            phase: *phase,
+            found: self.found.load(Ordering::Relaxed),
+            done: self.done.load(Ordering::Relaxed).min(total),
+            total,
+        }
+    }
+}
+
+/// Ends a background task when dropped, whichever way the function using it returns.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 pub(super) struct ScanResult {
     pub(super) files: Vec<PathBuf>,
     /// Single-frame GIFs (handled as images).
@@ -166,8 +245,13 @@ fn is_system_folder(e: &walkdir::DirEntry) -> bool {
             .is_ok_and(|m| m.file_attributes() & HIDDEN_AND_SYSTEM == HIDDEN_AND_SYSTEM)
 }
 
-/// Checks which GIFs and WebPs in `files` are static/non-animated (in parallel across up to 8 threads).
-pub(super) fn find_static_gifs(files: &[PathBuf], cancel: Option<&AtomicBool>) -> HashSet<PathBuf> {
+/// Checks which GIFs and WebPs in `files` are static/non-animated (in parallel across up to 8
+/// threads), counting them in `scan`.
+pub(super) fn find_static_gifs(
+    files: &[PathBuf],
+    cancel: Option<&AtomicBool>,
+    scan: Option<&ScanProgress>,
+) -> HashSet<PathBuf> {
     let pics: Vec<&PathBuf> = files
         .iter()
         .filter(|p| args::is_animated_picture(p))
@@ -184,7 +268,13 @@ pub(super) fn find_static_gifs(files: &[PathBuf], cancel: Option<&AtomicBool>) -
                 scope.spawn(move || {
                     part.iter()
                         .take_while(|_| cancel.is_none_or(|c| !c.load(Ordering::Relaxed)))
-                        .filter(|p| !crate::format::is_valid_animated_picture(p))
+                        .filter(|p| {
+                            let still = !crate::format::is_valid_animated_picture(p);
+                            if let Some(s) = scan {
+                                s.step();
+                            }
+                            still
+                        })
                         .map(|p| (*p).clone())
                         .collect::<Vec<_>>()
                 })
@@ -203,7 +293,7 @@ pub(super) struct ScanConfig<'a> {
     pub(super) roots: &'a [PathBuf],
     pub(super) exclude: &'a [PathBuf],
     pub(super) temp: Option<&'a Path>,
-    pub(super) found: &'a AtomicUsize,
+    pub(super) progress: &'a ScanProgress,
     pub(super) cancel: &'a AtomicBool,
     pub(super) ffmpeg: &'a Path,
     pub(super) journal: &'a replace::CommitJournal,
@@ -216,7 +306,7 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
         roots,
         exclude,
         temp,
-        found,
+        progress,
         cancel,
         ffmpeg,
         journal,
@@ -306,7 +396,7 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
         }
         match entry.metadata() {
             Ok(meta) if meta.len() > 0 => {
-                found.fetch_add(1, Ordering::Relaxed);
+                progress.found.fetch_add(1, Ordering::Relaxed);
                 with_sizes.push((entry.into_path(), meta.len()));
             }
             Ok(_) => empty += 1,
@@ -323,7 +413,17 @@ pub(super) fn scan_folder(cfg: &ScanConfig<'_>) -> ScanResult {
             .filter(|p| args::is_animated_picture(p))
             .cloned()
             .collect();
-        static_gifs = find_static_gifs(&anim_paths, Some(cancel));
+        progress.begin(ScanPhase::Animations, anim_paths.len());
+        let started = std::time::Instant::now();
+        static_gifs = find_static_gifs(&anim_paths, Some(cancel), Some(progress));
+        // Minutes on a hard disk with many GIFs: the log says where the scan's time went.
+        let secs = started.elapsed().as_secs();
+        if secs > 0 {
+            messages.push(format!(
+                "Checked {} GIFs and WebPs for animation in {secs} s",
+                anim_paths.len()
+            ));
+        }
     }
     if cancel.load(Ordering::Relaxed) {
         return ScanResult {
@@ -448,11 +548,12 @@ impl Engine {
                 inner.options.videos,
             )
         };
-        let found = Arc::clone(&self.scan_found);
-        found.store(0, Ordering::Relaxed);
+        let progress = Arc::clone(&self.scan);
+        progress.restart();
         let scan_cancel = Arc::clone(&self.scan_cancel);
         scan_cancel.store(false, Ordering::SeqCst);
-        let ticker = {
+        // Runs until the queue is built: the steps after the listing are shown too.
+        let ticker = AbortOnDrop({
             let engine = Arc::clone(self);
             self.rt.spawn(async move {
                 loop {
@@ -460,7 +561,7 @@ impl Engine {
                     engine.send_state(false);
                 }
             })
-        };
+        });
         let (ffmpeg, journal) = (self.ffmpeg_path.clone(), Arc::clone(&self.journal));
         let scan = self
             .rt
@@ -469,7 +570,7 @@ impl Engine {
                     roots: &items,
                     exclude: &exclude,
                     temp: temp.as_deref(),
-                    found: &found,
+                    progress: &progress,
                     cancel: &scan_cancel,
                     ffmpeg: &ffmpeg,
                     journal: &journal,
@@ -478,7 +579,6 @@ impl Engine {
                 })
             })
             .await;
-        ticker.abort();
         let result = match scan {
             Ok(r) => r,
             Err(err) => {
@@ -491,40 +591,58 @@ impl Engine {
             }
         };
         if result.cancelled {
-            if !working {
-                let mut inner = self.lock();
-                let Inner {
-                    queue,
-                    options,
-                    history,
-                    ..
-                } = &mut *inner;
-                inner.status = if queue.cancel_scan(old_dir, old_drive_root, add, options, history)
-                {
-                    Status::Ready
-                } else {
-                    Status::Idle
-                };
-            }
-            self.log("Scan cancelled");
-            self.send_state(true);
+            self.end_cancelled_scan(working, old_dir, old_drive_root, add);
             return;
         }
         self.report_scan_notes(&result);
+        self.scan.begin(ScanPhase::History, 0);
+        self.send_state(true);
         let recognised = self
             .recognise_by_content(&result.files, &result.sizes)
             .await;
+        if self.scan_cancel.load(Ordering::SeqCst) {
+            self.end_cancelled_scan(working, old_dir, old_drive_root, add);
+            return;
+        }
         if recognised > 0 {
             self.log(format!(
                 "{recognised} moved, renamed or copied files recognised as already processed"
             ));
         }
 
+        self.send_state(true);
+        drop(ticker);
         if working {
             self.finish_scan_during_run(result);
         } else {
             self.finish_scan_idle(result, check_gifs, add, &root);
         }
+    }
+
+    /// Cancelled while listing or while checking files: what was loaded before is back.
+    fn end_cancelled_scan(
+        self: &Arc<Self>,
+        working: bool,
+        old_dir: Option<PathBuf>,
+        old_drive_root: Option<PathBuf>,
+        add: bool,
+    ) {
+        if !working {
+            let mut inner = self.lock();
+            let Inner {
+                queue,
+                options,
+                history,
+                ..
+            } = &mut *inner;
+            inner.status = if queue.cancel_scan(old_dir, old_drive_root, add, options, history) {
+                Status::Ready
+            } else {
+                Status::Idle
+            };
+        }
+        self.log("Scan cancelled");
+        self.send_state(true);
     }
 
     fn report_scan_notes(&self, result: &ScanResult) {

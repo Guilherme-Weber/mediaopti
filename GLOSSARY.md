@@ -68,8 +68,11 @@ identifiers.
 
 ## Resources
 
-- **Slots** (`budget::Slots`): one per CPU core but one; a file holds one, a job with many parts
-  borrows idle ones.
+- **Slots** (`budget::Slots`): one per CPU core but one, or the **Images at the same time**
+  setting; a file holds one, a job with many parts borrows idle ones (never those beyond the
+  automatic count).
+- **Extra image** (`ResourceBudget::admit_extra_cpu`): one running beyond the automatic count,
+  with its memory held until it ends (ADR 0011).
 - **Resource budget** (`ResourceBudget`): memory, disk and VRAM admission for jobs, read through
   a **system probe** (`SystemProbe`) so tests can fake it.
 - **Work folder** (`WorkDir`): a job's own temp folder, reserving a multiple of the file's size;
