@@ -384,8 +384,17 @@ msgstr "Escolha uma ou mais pastas (Ctrl + clique para várias)"
 msgid "Process a whole drive?"
 msgstr "Processar um disco inteiro?"
 
+msgid "{} is the root of a drive. Every media file on it would be processed, including program and game files that rely on their exact names (a .bik or .webm made into .mp4 stops working). Choose the folders of your library instead unless this is what you want."
+msgstr "{} é a raiz de um disco. Todos os arquivos de mídia nele seriam processados, inclusive os de programas e jogos que dependem do nome exato (um .bik ou .webm transformado em .mp4 deixa de funcionar). Escolha as pastas da sua biblioteca, a menos que seja isso mesmo que você quer."
+
 msgid "Process the whole drive"
 msgstr "Processar o disco inteiro"
+
+msgid "All files · {} of {} · {} running"
+msgstr "Todos os arquivos · {} de {} · {} em andamento"
+
+msgid "Batch complete · {} made smaller · {} kept · {} skipped · {} failed"
+msgstr "Lote concluído · {} reduzidos · {} mantidos · {} pulados · {} com falha"
 
 msgid "Forget the processed history?"
 msgstr "Esquecer o histórico de processados?"

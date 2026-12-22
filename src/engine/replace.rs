@@ -1406,6 +1406,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The check right before the original is touched: a file changed since the job read it is
+    /// left as it is, its new version goes and the claimed name is given back.
+    #[test]
+    fn commit_claimed_never_replaces_a_file_that_changed() {
+        let dir = std::env::temp_dir().join(format!("mo-commit-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let j = CommitJournal::in_memory();
+        let (orig, target) = (dir.join("a.mov"), dir.join("a.mp4"));
+        let tmp = dir.join("a.mediaopti.w1.mp4");
+        std::fs::write(&orig, b"as it was read").unwrap();
+        std::fs::write(&tmp, b"new").unwrap();
+        let read = file_state(&orig);
+        std::fs::write(&orig, b"edited by the user meanwhile").unwrap();
+        assert!(matches!(
+            j.try_claim_first(&orig, &target),
+            ClaimStep::Ready { claimed: true, .. }
+        ));
+        let outcome = j.commit_claimed(
+            &Commit {
+                original: &orig,
+                initial_state: read,
+                before_size: 14,
+                disposal: &system::Disposal::Delete,
+                note: &|_| panic!("nothing to note"),
+                warn: &|w| panic!("{w}"),
+            },
+            &target,
+            true,
+            Some(Candidate::SiblingTemp {
+                path: &tmp,
+                size: 3,
+            }),
+        );
+        assert_eq!(outcome, CommitOutcome::OriginalChanged);
+        assert_eq!(
+            std::fs::read(&orig).unwrap(),
+            b"edited by the user meanwhile"
+        );
+        assert!(!tmp.exists() && !target.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn commit_journal_open_is_isolated_per_data_dir() {
         let base = std::env::temp_dir().join(format!("mo-cj-iso-{}", std::process::id()));

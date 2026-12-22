@@ -573,6 +573,12 @@ pub(crate) fn optimize_embedded(
     Ok(out)
 }
 
+/// A smooth grey picture (as an FFmpeg source) that JPEG holds above the quality floor at a
+/// fraction of its size. The colours are given: the filter picks random ones otherwise, even
+/// with a seed.
+#[cfg(test)]
+pub(crate) const SMOOTH_PICTURE: &str = "gradients=s=1200x900:type=radial:n=4:c0=0x3060a0:c1=0xd0b070:c2=0x70a090:c3=0x806080:x0=600:y0=450:x1=1100:y1=850,format=gray,format=rgb24";
+
 #[cfg(test)]
 pub(crate) fn test_ctx(tools: Tools, lossy: bool) -> Ctx {
     Ctx {
@@ -1778,7 +1784,7 @@ mod tests {
             .join("ffmpeg.exe");
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
         (ffmpeg.exists()
-            && ["oxipng", "jpegtran", "djpeg", "ssimulacra2"]
+            && ["oxipng", "jpegtran", "djpeg", "cjpeg", "ssimulacra2"]
                 .iter()
                 .all(|n| t.has(n)))
         .then_some(t)
@@ -1853,6 +1859,73 @@ mod tests {
         assert!(summary.contains("unavailable for pictures"), "{summary}");
     }
 
+    /// Two files that would share a name are one only when neither would lose anything: the
+    /// other then goes, so the same pixels with other metadata are not enough.
+    #[test]
+    fn same_metadata_compares_both_ways() {
+        let Some(t) = tools() else {
+            skip_test!("image tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-samemeta-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let picture = ["-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1"];
+        let path = |n: &str| dir.join(n);
+        make(&t.ffmpeg, &picture, &path("plain.png"));
+        make(&t.ffmpeg, &picture, &path("plain.jpg"));
+        make(&t.ffmpeg, &picture, &path("plain.bmp"));
+        // A text chunk after IHDR (8 + 25 bytes), a comment segment after SOI.
+        let png = std::fs::read(path("plain.png")).unwrap();
+        let mut chunk = b"tEXtComment\0kept".to_vec();
+        let crc = crc32fast::hash(&chunk);
+        chunk.splice(0..0, ((chunk.len() - 4) as u32).to_be_bytes());
+        chunk.extend(crc.to_be_bytes());
+        std::fs::write(path("noted.png"), [&png[..33], &chunk, &png[33..]].concat()).unwrap();
+        let jpg = std::fs::read(path("plain.jpg")).unwrap();
+        let comment = b"\xFF\xFE\x00\x06kept";
+        std::fs::write(
+            path("noted.jpg"),
+            [&jpg[..2], comment.as_slice(), &jpg[2..]].concat(),
+        )
+        .unwrap();
+        let c = ctx(t, false);
+        for ext in ["png", "jpg"] {
+            let (plain, noted) = (path(&format!("plain.{ext}")), path(&format!("noted.{ext}")));
+            assert!(same_picture(&c, &plain, &noted).unwrap(), "{ext}: pixels");
+            assert!(same_metadata(&c, &noted, &noted), "{ext}: itself");
+            assert!(!same_metadata(&c, &plain, &noted), "{ext}: would be lost");
+            assert!(!same_metadata(&c, &noted, &plain), "{ext}: would be lost");
+        }
+        assert!(same_metadata(&c, &path("plain.bmp"), &path("noted.png")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Files nothing can be decoded from are not "the same picture", whatever they are called.
+    #[test]
+    fn pictures_that_do_not_decode_are_never_the_same() {
+        let Some(t) = tools() else {
+            skip_test!("image tools not found");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("mo-undecoded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let picture = ["-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1"];
+        let c = ctx(t, false);
+        for ext in ["png", "jpg", "gif", "bmp", "tga"] {
+            let whole = dir.join(format!("whole.{ext}"));
+            make(&c.tools.ffmpeg, &picture, &whole);
+            assert!(same_picture(&c, &whole, &whole).unwrap(), "{ext}: itself");
+            // The header alone, and the same with other bytes after it.
+            let data = std::fs::read(&whole).unwrap();
+            let head = if ext == "png" { 33 } else { 18 };
+            let (a, b) = (dir.join(format!("a.{ext}")), dir.join(format!("b.{ext}")));
+            std::fs::write(&a, &data[..head]).unwrap();
+            std::fs::write(&b, [&data[..head], b"\0\0".as_slice()].concat()).unwrap();
+            assert!(!same_picture(&c, &a, &b).unwrap(), "{ext}: nothing decoded");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn png_and_jpeg_lossless_and_lossy() {
         let Some(t) = tools() else {
@@ -1893,18 +1966,38 @@ mod tests {
             ],
             &jpg,
         );
+        // A smooth quality-98 JPEG: re-encoding pays off, which it never does for the flat
+        // pattern above (its lossy pass keeps the lossless result).
+        let (ppm, fine) = (dir.join("fine.ppm"), dir.join("fine.jpg"));
+        make(
+            &ff,
+            &["-f", "lavfi", "-i", SMOOTH_PICTURE, "-frames:v", "1"],
+            &ppm,
+        );
+        let made = std::process::Command::new(t.get("cjpeg").expect("in tools()"))
+            .args(["-quality", "98", "-outfile"])
+            .args([&fine, &ppm])
+            .status()
+            .unwrap();
+        assert!(made.success());
 
-        for (src, kind) in [(&png, Kind::Png), (&jpg, Kind::Jpg)] {
+        for (src, kind, lossy_pays) in [
+            (&png, Kind::Png, true),
+            (&jpg, Kind::Jpg, false),
+            (&fine, Kind::Jpg, true),
+        ] {
             let before = size(src).unwrap();
             // lossless: smaller and pixel-identical
             let c = ctx(t.clone(), false);
-            let work = dir.join(format!("w-{kind:?}"));
+            let name = src.file_stem().unwrap().to_string_lossy();
+            let work = dir.join(format!("w-{name}-{kind:?}"));
             std::fs::create_dir_all(&work).unwrap();
             let r = optimize(&c, kind, src, &work).unwrap();
             let best = r
                 .best
-                .unwrap_or_else(|| panic!("{kind:?}: no lossless gain"));
-            assert!(size(&best).unwrap() < before);
+                .unwrap_or_else(|| panic!("{name} {kind:?}: no lossless gain"));
+            let lossless_size = size(&best).unwrap();
+            assert!(lossless_size < before);
             assert!(
                 Verifier::new(&c, kind, src).ok(&best).unwrap(),
                 "{kind:?}: pixels changed"
@@ -1917,7 +2010,7 @@ mod tests {
 
             // lossy: smaller still and SSIMULACRA2 >= 93
             let c = ctx(t.clone(), true);
-            let work = dir.join(format!("l-{kind:?}"));
+            let work = dir.join(format!("l-{name}-{kind:?}"));
             std::fs::create_dir_all(&work).unwrap();
             let r = optimize(&c, kind, src, &work).unwrap();
             let best = r.best.unwrap();
@@ -1928,6 +2021,12 @@ mod tests {
                 r.steps
             );
             assert!(score >= 93.0, "{kind:?}: quality {score}");
+            assert_eq!(
+                size(&best).unwrap() < lossless_size,
+                lossy_pays,
+                "{name} {kind:?}: {:?}",
+                r.steps
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2092,9 +2191,8 @@ mod tests {
     #[test]
     #[ignore = "needs MEDIAOPTI_TEST_IMAGES pointing at real photos"]
     fn lossy_matches_imageopti_on_real_photos() {
-        let (Some(t), Ok(dir)) = (tools(), std::env::var("MEDIAOPTI_TEST_IMAGES")) else {
-            return;
-        };
+        let t = tools().expect("needs bin/ffmpeg.exe");
+        let dir = std::env::var("MEDIAOPTI_TEST_IMAGES").expect("set MEDIAOPTI_TEST_IMAGES");
         for entry in std::fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
             let src = entry.path();
             let Some(kind) = Kind::of(&src).filter(|k| *k != Kind::Gif) else {

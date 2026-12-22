@@ -466,7 +466,6 @@ pub(super) struct FileRowData {
     pub(super) progress: f32,
 }
 
-#[allow(clippy::struct_excessive_bools)]
 pub(super) struct ViewModel {
     pub(super) status_key: &'static str,
     pub(super) status_label: String,
@@ -1440,7 +1439,10 @@ mod tests {
                 "[Images] Failed on a.png: could not read the file",
                 "failed",
             ),
+            ("[Images] Saved 22 KB (1%) from a.png", "saved"),
             ("[Worker 2] Processing: v.mp4", ""),
+            ("Found 39 files in D:/x", ""),
+            ("Saved by the user", "saved"),
         ];
         for (message, tone) in cases {
             assert_eq!(log_tone(message), tone, "{message}");
@@ -1450,6 +1452,29 @@ mod tests {
             (e.time.as_str(), e.text.as_str()),
             ("19:49:19", "[Documents] Kept a.pdf (already optimal)")
         );
+        assert_eq!(e.tone, "kept");
+        // Anything else stays whole, as the message.
+        for odd in ["[Documents] Kept a.pdf", "no time here", ""] {
+            let e = parse_log_entry(odd);
+            assert_eq!((e.time.as_str(), e.text.as_str()), ("", odd), "{odd:?}");
+        }
+        for (path, folder, name) in [
+            (
+                r"Pictures\Games\S.T.A.L.K.E.R. 2\_AAA_\concept\Artbook (12).pdf",
+                r"…\_AAA_\concept",
+                "Artbook (12).pdf",
+            ),
+            (r"Games\Fallout 4\Art.pdf", r"Games\Fallout 4", "Art.pdf"),
+            (r"Skyrim\Guide.pdf", "Skyrim", "Guide.pdf"),
+            ("a/b/c/d.png", "…/b/c", "d.png"),
+            ("loose.png", "", "loose.png"),
+        ] {
+            assert_eq!(
+                split_display_path(path),
+                (folder.to_string(), name),
+                "{path}"
+            );
+        }
         let row = file_row(
             r"Jogos\Doom\x.cbz",
             "pictures 3 of 9",

@@ -1182,6 +1182,33 @@ mod tests {
             .is_some());
     }
 
+    /// The folder on the file's own drive is a real one here: hidden while in use, and gone
+    /// with its last job. The temp folder can't be created (no such drive), so it is not used.
+    #[test]
+    fn the_work_folder_on_the_files_drive_is_hidden_and_removed() {
+        let budget = ResourceBudget::with_probe(FakeProbe::new(16, 16));
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("some file.wav");
+        let base = volume_root(&file).unwrap().join(DRIVE_WORK_DIR);
+        let free_letter = ('D'..='Z')
+            .map(|c| PathBuf::from(format!("{c}:\\")))
+            .find(|root| !root.exists())
+            .expect("a drive letter not in use");
+        let name = format!("mediaopti-img-test-hidden-{}", std::process::id());
+        let work = budget
+            .create_work_dir(&file, 1000, 4, &free_letter.join("temp"), &name)
+            .unwrap();
+        assert_eq!(work.path, base.join(&name));
+        assert!(work.path.is_dir());
+        let attributes =
+            std::os::windows::fs::MetadataExt::file_attributes(&std::fs::metadata(&base).unwrap());
+        assert_ne!(attributes & 0x2, 0, "hidden");
+        let path = work.path.clone();
+        drop(work);
+        assert!(!path.exists());
+        // Another job (or a run of the app) may still have its own folder in there.
+        assert!(!base.exists() || std::fs::read_dir(&base).unwrap().next().is_some());
+    }
+
     #[test]
     fn big_lossy_searches_need_their_memory_free() {
         let need = std::hint::black_box(13_481 * 12_136) * LOSSY_BYTES_PER_PIXEL;

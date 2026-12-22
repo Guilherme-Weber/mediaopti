@@ -329,6 +329,7 @@ mod tests {
             .join("bin")
             .join("ffmpeg.exe");
         if !ffmpeg.exists() {
+            skip_test!("bundled ffmpeg not found");
             return;
         }
         let dir = std::env::temp_dir().join(format!("mo-toolver-{}", std::process::id()));

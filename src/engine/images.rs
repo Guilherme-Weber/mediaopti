@@ -1634,7 +1634,8 @@ mod tests {
             .iter()
             .find(|&&n| n as usize >= auto + 6)
         else {
-            return; // more cores than the setting goes up to
+            skip_test!("more cores than the setting goes up to");
+            return;
         };
         let files = chosen as usize + 5;
         assert_eq!(

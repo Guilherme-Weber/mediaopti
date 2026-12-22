@@ -796,7 +796,14 @@ mod tests {
             .join("bin")
             .join("ffmpeg.exe");
         let t = Tools::discover(ffmpeg.clone(), &std::env::temp_dir());
-        let need = ["qpdf", "mutool", "jpegtran", "djpeg", "ssimulacra2"];
+        let need = [
+            "qpdf",
+            "mutool",
+            "jpegtran",
+            "djpeg",
+            "cjpeg",
+            "ssimulacra2",
+        ];
         (ffmpeg.exists() && need.iter().all(|n| t.has(n))).then(|| Ctx {
             lossy_docs: lossy,
             timeout: Duration::from_secs(300),
@@ -814,9 +821,11 @@ mod tests {
         assert!(ok, "{} {args:?}", program.display());
     }
 
-    /// A PDF holding a quality-98 JPEG and one holding a PNG (Flate): the lossless pass
-    /// optimizes the JPEG with identical pixels, the lossy pass re-encodes both and every
-    /// rendered page still scores >= 93.
+    /// PDFs holding one picture each. The lossless pass optimizes a JPEG with plain Huffman
+    /// tables, pixels identical; the lossy pass re-encodes a quality-98 JPEG and a PNG (Flate),
+    /// and every rendered page still scores >= 93. Each picture is one its step can shrink:
+    /// with the flat test pattern used before, neither step ran and only qpdf's rewrite was
+    /// tested.
     #[test]
     fn pdf_images_lossless_and_lossy() {
         let (Some(lossless), Some(lossy)) = (ctx(false), ctx(true)) else {
@@ -830,26 +839,42 @@ mod tests {
             lossless.tools.ffmpeg.clone(),
             lossless.tools.get("mutool").unwrap().to_path_buf(),
         );
-        let src = "testsrc2=s=800x600,trim=end_frame=1";
-        let (jpg, png) = (dir.join("photo.jpg"), dir.join("photo.png"));
-        for (out, q) in [(&jpg, ["-q:v", "1"]), (&png, ["-compression_level", "1"])] {
-            run_ok(
-                &ff,
-                &[
-                    "-v".as_ref(),
-                    "error".as_ref(),
-                    "-y".as_ref(),
-                    "-f".as_ref(),
-                    "lavfi".as_ref(),
-                    "-i".as_ref(),
-                    src.as_ref(),
-                    q[0].as_ref(),
-                    q[1].as_ref(),
-                    out.as_os_str(),
-                ],
-            );
+        let (plain, fine, png, ppm) = (
+            dir.join("photo.jpg"),
+            dir.join("fine.jpg"),
+            dir.join("photo.png"),
+            dir.join("photo.ppm"),
+        );
+        for (out, options) in [
+            (&plain, ["-q:v", "1", "-huffman", "default"].as_slice()),
+            (&png, &["-compression_level", "1", "-pred", "none"]),
+            (&ppm, &[]),
+        ] {
+            let mut args: Vec<&std::ffi::OsStr> = ["-v", "error", "-y", "-f", "lavfi", "-i"]
+                .into_iter()
+                .chain([image::SMOOTH_PICTURE])
+                .chain(["-frames:v", "1"])
+                .chain(options.iter().copied())
+                .map(std::ffi::OsStr::new)
+                .collect();
+            args.push(out.as_os_str());
+            run_ok(&ff, &args);
         }
-        for img in [&jpg, &png] {
+        run_ok(
+            lossless.tools.get("cjpeg").unwrap(),
+            &[
+                "-quality".as_ref(),
+                "98".as_ref(),
+                "-outfile".as_ref(),
+                fine.as_os_str(),
+                ppm.as_os_str(),
+            ],
+        );
+        for (img, lossless_step, lossy_step) in [
+            (&plain, "+1 jpeg", "+1 jpeg"),
+            (&fine, "", "+1 img lossy=ssim93"),
+            (&png, "", "+1 img lossy=ssim93"),
+        ] {
             let pdf = img.with_extension(format!("{}.pdf", crate::args::ext_lower(img)));
             run_ok(
                 &mutool,
@@ -867,10 +892,9 @@ mod tests {
                 ));
                 std::fs::create_dir_all(&work).unwrap();
                 let r = optimize(c, &pdf, &work).unwrap();
-                let Some(best) = r.best else {
-                    println!("{} {name}: no gain ({:?})", pdf.display(), r.note);
-                    continue;
-                };
+                let best = r
+                    .best
+                    .unwrap_or_else(|| panic!("{} {name}: no gain ({:?})", pdf.display(), r.note));
                 println!(
                     "{} {name}: {} -> {} {:?}",
                     pdf.file_name().unwrap().to_string_lossy(),
@@ -883,10 +907,18 @@ mod tests {
                     reference.accepts(c, &best).unwrap(),
                     "{name}: qpdf check failed"
                 );
+                // The picture steps ran, not only qpdf's rewrite.
+                let step = &r.steps[0];
+                let expected = if name == "lossless" {
+                    lossless_step
+                } else {
+                    lossy_step
+                };
+                assert!(step.contains(expected), "{name}: {step}");
                 if name == "lossless" {
-                    assert!(!r.steps[0].contains("lossy"), "{:?}", r.steps);
+                    assert!(!step.contains("lossy"), "{step}");
                 }
-                if r.steps[0].contains("lossy") {
+                if step.contains("lossy") {
                     assert!(
                         pages_look_same(c, &pdf, &best, &work.join("again"))
                             .unwrap()
@@ -918,7 +950,7 @@ mod tests {
                 "convert".as_ref(),
                 "-o".as_ref(),
                 multi.as_os_str(),
-                jpg.as_os_str(),
+                plain.as_os_str(),
                 png.as_os_str(),
             ],
         );
@@ -946,9 +978,8 @@ mod tests {
     #[test]
     #[ignore = "needs MEDIAOPTI_TEST_PDFS pointing at real PDFs"]
     fn pdf_folder() {
-        let (Some(c), Ok(dir)) = (ctx(true), std::env::var("MEDIAOPTI_TEST_PDFS")) else {
-            return;
-        };
+        let c = ctx(true).expect("needs bin/ffmpeg.exe and the PDF tools");
+        let dir = std::env::var("MEDIAOPTI_TEST_PDFS").expect("set MEDIAOPTI_TEST_PDFS");
         for e in std::fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
             let src = e.path();
             if crate::args::ext_lower(&src) != "pdf" {

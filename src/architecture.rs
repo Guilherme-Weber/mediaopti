@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 /// Every `.rs` file under `src/` except the tests (`engine_tests/`, this file), with its code before the
 /// `#[cfg(test)] mod tests` block (the code the app runs).
-fn production_sources() -> Vec<(PathBuf, String)> {
+pub(crate) fn production_sources() -> Vec<(PathBuf, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
             let path = entry.path();
@@ -40,6 +40,13 @@ fn production_sources() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
+/// Whether the rest of a string literal after ".mediaopti." is a name `is_orphan_temp` knows:
+/// one that is built (it has a `{}` slot) must go on with `w{` or `i{`.
+fn temp_name_is_recognised(rest: &str) -> bool {
+    let literal = rest.split('"').next().unwrap_or_default();
+    !literal.contains('{') || literal.starts_with("w{") || literal.starts_with("i{")
+}
+
 fn location(path: &Path, code: &str, at: usize) -> String {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     format!(
@@ -58,17 +65,18 @@ fn temp_names_are_the_ones_cleanup_recognises() {
     for (path, code) in production_sources() {
         for (at, _) in code.match_indices(".mediaopti.") {
             let line_start = code[..at].rfind('\n').map_or(0, |i| i + 1);
-            let line = code[line_start..].lines().next().unwrap_or_default();
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") || !line.contains("format!") {
-                continue; // comments, and code that reads names rather than building them
+            if code[line_start..].trim_start().starts_with("//") {
+                continue;
             }
-            let rest = &code[at + ".mediaopti.".len()..];
-            if !(rest.starts_with("w{") || rest.starts_with("i{")) {
+            if !temp_name_is_recognised(&code[at + ".mediaopti.".len()..]) {
                 wrong.push(location(&path, &code, at));
             }
         }
     }
+    // The rule reads the literal itself, so it holds however rustfmt lays out the call.
+    assert!(temp_name_is_recognised("w{worker}.{ext}\","));
+    assert!(temp_name_is_recognised("\") {"), "a name being read");
+    assert!(!temp_name_is_recognised("t{n}.{ext}\","));
     assert!(
         wrong.is_empty(),
         "temp names must be `<stem>.mediaopti.w<n>.<ext>` or `.i<n>` so `replace::is_orphan_temp` \

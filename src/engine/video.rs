@@ -1246,6 +1246,52 @@ mod tests {
         d
     }
 
+    /// A video that already has the name the new one wants is "the same" (and one of the two
+    /// goes) only at the quality floor, for the mean and for the worst frames.
+    #[test]
+    fn a_video_below_the_floor_is_not_the_same_video() {
+        let dir = std::env::temp_dir().join(format!("mo-same-video-{}", std::process::id()));
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        for (i, (scores, same)) in [
+            (Ok((93.0, 88.0)), true),
+            (Ok((92.9, 92.0)), false),
+            (Ok((97.0, 87.9)), false),
+            (Err("no scores".to_string()), false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let shown = format!("{scores:?}");
+            let engine = Engine::new_with_runner(
+                Box::new(LogUi::default()),
+                &dir.join(i.to_string()),
+                PathBuf::from("ffmpeg.exe"),
+                rt.handle().clone(),
+                Arc::new(ScriptedRunner {
+                    streams: Streams {
+                        duration: Some(10.0),
+                        ..Streams::default()
+                    },
+                    after_streams: None,
+                    timing_fn: None,
+                    calls: Arc::default(),
+                    encode_fn: Box::new(|_, _, _| panic!("nothing to encode")),
+                    vmaf_fn: Box::new(move |_, _| scores.clone()),
+                }),
+            );
+            engine.apply_options(video_opts());
+            let cancel = CancellationToken::new();
+            let result = rt.block_on(engine.same_video(
+                Path::new("a.mov"),
+                Path::new("a.mp4"),
+                10.0,
+                &cancel,
+            ));
+            assert!(matches!(result, Ok(r) if r == same), "{shown}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn nvenc_unsupported_falls_back_to_cpu_without_gpu() {
         let (snap, calls, bytes, logs) = run_scripted(
