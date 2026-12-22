@@ -125,6 +125,8 @@ replaced.
 - `processedFiles.txt`: processed files by path (a SHA-256 of the path).
 - `processed-content.tsv`: processed files by content (BLAKE2b-128), so a moved or copied file
   is recognized.
+- `content-hashes.tsv`: hashes of files a scan compared by content, so the next scan doesn't read
+  them again while their size and date stay the same. Safe to delete.
 - `pending-replacements.txt`: active crash-recovery journal (empty when idle).
 - `backup-folders.txt`: backup folders used so far, excluded from future scans.
 - `tools\`: pingo and beeim binaries downloaded on first start.
