@@ -42,6 +42,24 @@ pub(super) const IMAGES: &[(u32, &str)] = &[
     (4, "Smallest, slight banding up close (≥ 80, like Pinga)"),
     (1, "Lossless only (pixel-identical)"),
 ];
+/// Images at the same time (`args::ALLOWED_CPU_JOBS`).
+pub(super) const CPU_JOBS: &[(u32, &str)] = &[
+    (0, "Automatic (cores minus one)"),
+    (1, "1"),
+    (2, "2"),
+    (4, "4"),
+    (6, "6"),
+    (8, "8"),
+    (12, "12"),
+    (16, "16"),
+    (24, "24"),
+    (32, "32"),
+    (48, "48"),
+    (64, "64"),
+    (100, "100"),
+    (150, "150"),
+    (200, "200"),
+];
 pub(super) const PDFS: &[(u32, &str)] = &[
     (1, "Visually lossless images (pages checked)"),
     (0, "Lossless only"),
@@ -132,6 +150,8 @@ pub(super) struct Prefs {
     pub(super) vmaf_floor: u32,
     /// 1 = lossless, 2 = visually lossless (93), 3 = high quality (85), 4 = smallest (80).
     pub(super) images: u32,
+    /// Images at the same time; 0 = automatic.
+    pub(super) cpu_jobs: u32,
     /// Each type on or off.
     pub(super) videos: bool,
     pub(super) images_on: bool,
@@ -171,6 +191,7 @@ impl Default for Prefs {
             gif_min_mb: 1,
             vmaf_floor: 93,
             images: 2,
+            cpu_jobs: 0,
             videos: true,
             images_on: true,
             audio_on: true,
@@ -298,6 +319,7 @@ impl Prefs {
         w.set_gifs_index(position(GIFS, &self.gif_min_mb, &d.gif_min_mb));
         w.set_check_index(position(QUALITY_CHECK, &self.vmaf_floor, &d.vmaf_floor));
         w.set_images_index(position(IMAGES, &self.images, &d.images));
+        w.set_cpu_jobs_index(position(CPU_JOBS, &self.cpu_jobs, &d.cpu_jobs));
         w.set_videos_on(self.videos);
         w.set_images_on(self.images_on);
         w.set_audio_on(self.audio_on);
@@ -348,6 +370,7 @@ impl Prefs {
             preset: self.preset.clone(),
             encoder: self.encoder.clone(),
             concurrency: self.concurrency,
+            cpu_jobs: self.cpu_jobs,
             originals: match self.originals {
                 0 => Originals::Delete,
                 2 => Originals::BackupFolder(non_empty(&self.backup_dir)),
@@ -418,6 +441,7 @@ pub(super) struct MainPrefsPatch {
     pub(super) gifs_index: i32,
     pub(super) check_index: i32,
     pub(super) images_index: i32,
+    pub(super) cpu_jobs_index: i32,
     pub(super) pdf_index: i32,
     pub(super) audio_index: i32,
     pub(super) fix_ext_index: i32,
@@ -477,6 +501,7 @@ impl SettingsStore {
         self.prefs.gif_min_mb = GIFS[pick(patch.gifs_index, GIFS.len())].0;
         self.prefs.vmaf_floor = QUALITY_CHECK[pick(patch.check_index, QUALITY_CHECK.len())].0;
         self.prefs.images = IMAGES[pick(patch.images_index, IMAGES.len())].0;
+        self.prefs.cpu_jobs = CPU_JOBS[pick(patch.cpu_jobs_index, CPU_JOBS.len())].0;
         self.prefs.videos = patch.videos;
         self.prefs.images_on = patch.images_on;
         self.prefs.audio_on = patch.audio_on;
@@ -597,6 +622,7 @@ pub(super) fn set_choice_labels(w: &AppWindow) {
     w.set_gifs_options(labels(GIFS));
     w.set_check_options(labels(QUALITY_CHECK));
     w.set_images_options(labels(IMAGES));
+    w.set_cpu_jobs_options(labels(CPU_JOBS));
     w.set_pdf_options(labels(PDFS));
     w.set_fix_ext_options(labels(FIX_EXT));
     w.set_audio_options(labels(AUDIO));
@@ -676,6 +702,12 @@ mod tests {
         );
         assert_eq!(position(JOBS, &9, &d.concurrency), 3);
         assert_eq!(position(SPEEDS, &"medium", &d.preset.as_str()), 1);
+        // Every count listed is one the engine takes, and the other way round.
+        assert!(CPU_JOBS
+            .iter()
+            .map(|c| &c.0)
+            .eq(crate::args::ALLOWED_CPU_JOBS));
+        assert_eq!(position(CPU_JOBS, &77, &d.cpu_jobs), 0);
     }
 
     #[test]
@@ -759,6 +791,7 @@ mod tests {
             gifs_index: 0,
             check_index: 0,
             images_index: 0,
+            cpu_jobs_index: position(CPU_JOBS, &200, &0),
             pdf_index: 0,
             audio_index: 0,
             fix_ext_index: 0,
@@ -772,6 +805,7 @@ mod tests {
             conv_rar: true,
         };
         assert!(store.apply_main_patch(&patch));
+        assert_eq!(store.to_options().cpu_jobs, 200);
         assert_eq!(store.prefs().concurrency, 1);
         patch.encoder_index = 0;
         patch.jobs_index = position(JOBS, &1, &4);

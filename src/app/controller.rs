@@ -272,6 +272,8 @@ impl Controller {
         w.set_folder_summary(vm.folder_summary.into());
         w.set_busy(vm.busy);
         w.set_scanning(vm.scanning);
+        w.set_scan_progress(vm.scan_progress);
+        w.set_scan_detail(vm.scan_detail.into());
         w.set_processing(vm.processing);
         w.set_can_start(vm.can_start);
         w.set_stop_enabled(vm.stop_enabled);
@@ -326,6 +328,7 @@ impl Controller {
         };
         sync_model(&self.files_left, to_file_rows(vm.files_left));
         sync_model(&self.files_right, to_file_rows(vm.files_right));
+        w.set_files_more(vm.files_more.into());
 
         // The window may not exist yet on the first renders: try again until it does (once
         // it does, a failure to get the taskbar is final).

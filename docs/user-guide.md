@@ -8,7 +8,10 @@ it in the same commit.
 
 1. On the **Queue** page, drop files or folders onto the window, or click the drop area to
    choose folders. Folders are scanned with their subfolders. Files dropped during a run join
-   the running queue.
+   the running queue. After listing the files, the scan checks which GIFs and WebPs are
+   animated, then reads the files that are the same size as a processed one, to recognize those
+   only moved, renamed or copied. On a hard disk with a large library this takes minutes; the
+   window shows each step and its count.
 2. Click **Start**. The queue runs in stages, each sized to its bottleneck: videos on the GPU,
    then audio and documents (up to half the CPU workers each), then pictures on every free
    worker. When the loaded folder is the root of a drive (`C:\`, `D:\`), Start asks first: a
@@ -63,6 +66,7 @@ AV1 NVENC needs an RTX 40 series GPU or newer.
 |---|---|
 | Quality | Visually lossless (SSIMULACRA2 93 or more), High quality (85), Smallest (80, slight banding up close), Lossless only |
 | Wrong extensions | Keep file names, Rename to the real format (a JPEG named `.png` becomes `.jpg`) |
+| Images at the same time | Automatic (cores minus one), or 1 to 200. An upper limit: beyond the automatic count, an image starts only when free memory covers it and every image already running. With large pictures, memory rarely allows more than the automatic count. A higher number was not faster in our test (400 pictures), because the processor is already busy. A lower number also limits audio and documents; a higher one does not raise them. |
 
 ### Audio and documents
 

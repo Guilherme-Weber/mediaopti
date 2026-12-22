@@ -463,6 +463,7 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
                 gifs_index: w.get_gifs_index(),
                 check_index: w.get_check_index(),
                 images_index: w.get_images_index(),
+                cpu_jobs_index: w.get_cpu_jobs_index(),
                 pdf_index: w.get_pdf_index(),
                 audio_index: w.get_audio_index(),
                 fix_ext_index: w.get_fix_ext_index(),

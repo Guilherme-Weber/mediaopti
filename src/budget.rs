@@ -34,7 +34,7 @@ pub const IMAGE_MIN_FREE_COMMIT: u64 = 2 << 30;
 const CPU_ADMISSION_WARMUP: Duration = Duration::from_secs(1);
 /// Reserve per recently-admitted CPU job to spread stage-change bursts without slowing
 /// steady small-file runs.
-const CPU_ADMISSION_RESERVE: u64 = 512 << 20;
+pub const CPU_ADMISSION_RESERVE: u64 = 512 << 20;
 
 /// Memory a visually lossless search takes per pixel (measured on a 164 MP JPEG: ~141 B/px).
 pub const LOSSY_BYTES_PER_PIXEL: u64 = 150;
@@ -45,6 +45,9 @@ pub const BIG_LOSSY_RESERVE: u64 = 2 << 30;
 
 /// Free commit needed per extra parallel archive page or PDF image/page render.
 pub const PAGE_COMMIT: u64 = 1 << 30;
+
+/// What a CPU job takes besides its picture's pixels (processes, buffers).
+const CPU_JOB_BASE: u64 = 64 << 20;
 
 /// oxipng's commit memory model (measured on 31.2 MP PNG: 0.52 GB on 1 thread, 1.33 GB on 16).
 const MT_BASE_BYTES_PER_PIXEL: u64 = 17;
@@ -123,13 +126,24 @@ impl SystemProbe for OsProbe {
 #[derive(Debug)]
 pub struct Slots {
     free: Mutex<usize>,
+    /// Slots never lent: the ones beyond the automatic count, which exist only so that more
+    /// images can run at once (see `with_lendable`).
+    kept: usize,
     freed: Condvar,
 }
 
 impl Slots {
+    #[cfg(test)]
     pub fn new(n: usize) -> Arc<Self> {
+        Self::with_lendable(n, n)
+    }
+
+    /// `n` slots, of which jobs with many parts see only `lendable`: with 200 images at the
+    /// same time allowed, a comic still borrows what it would with the automatic count.
+    pub fn with_lendable(n: usize, lendable: usize) -> Arc<Self> {
         Arc::new(Self {
             free: Mutex::new(n),
+            kept: n.saturating_sub(lendable),
             freed: Condvar::new(),
         })
     }
@@ -161,7 +175,7 @@ impl Slots {
     /// Takes up to `max` idle slots without waiting; returns how many.
     pub fn borrow_idle(&self, max: usize) -> usize {
         let mut free = self.lock();
-        let n = (*free).min(max);
+        let n = free.saturating_sub(self.kept).min(max);
         *free -= n;
         n
     }
@@ -215,6 +229,28 @@ impl Drop for Promise {
             self.counter.fetch_sub(self.amount, Ordering::SeqCst);
             self.notify.notify();
         }
+    }
+}
+
+/// The most memory a running CPU job may take, noted without reserving it: a job within the
+/// automatic count starts as it always did, but [`ResourceBudget::admit_extra_cpu`] leaves
+/// this much for it. Taken back when dropped.
+pub struct ExpectedMemory {
+    amount: u64,
+    total: Arc<AtomicU64>,
+}
+
+impl ExpectedMemory {
+    pub fn set(&mut self, amount: u64) {
+        self.total.fetch_add(amount, Ordering::SeqCst);
+        self.total.fetch_sub(self.amount, Ordering::SeqCst);
+        self.amount = amount;
+    }
+}
+
+impl Drop for ExpectedMemory {
+    fn drop(&mut self) {
+        self.total.fetch_sub(self.amount, Ordering::SeqCst);
     }
 }
 
@@ -471,6 +507,20 @@ pub fn tool_memory(pixels: u64, threads: u64) -> u64 {
         )
 }
 
+/// The most memory one picture's job takes: its lossless tools on one thread, or its lossy
+/// search when that is more (they don't run together). Extra threads and searches side by
+/// side are promised apart, when they are used.
+pub fn picture_job_memory(pixels: u64, lossy: bool) -> u64 {
+    let search = if lossy {
+        pixels.saturating_mul(LOSSY_BYTES_PER_PIXEL)
+    } else {
+        0
+    };
+    tool_memory(pixels, 1)
+        .max(search)
+        .saturating_add(CPU_JOB_BASE)
+}
+
 /// Threads a PNG's lossless tools may use with `free` commit memory (free now, less what
 /// other jobs were promised): 0 = every core (the tool's default).
 pub fn picture_threads(pixels: u64, cores: u64, free: Option<u64>) -> usize {
@@ -518,6 +568,8 @@ pub fn encoder_fits(
 pub struct ResourceBudget {
     probe: Arc<dyn SystemProbe>,
     promised: Arc<AtomicU64>,
+    /// Sum of the live [`ExpectedMemory`].
+    expected: Arc<AtomicU64>,
     big_lossy: Arc<BigLossyGate>,
     disk_reserved: Arc<Mutex<Vec<(PathBuf, u64)>>>,
     cpu_admitted: Mutex<Vec<Instant>>,
@@ -534,6 +586,7 @@ impl ResourceBudget {
         Arc::new(Self {
             probe,
             promised,
+            expected: Arc::new(AtomicU64::new(0)),
             big_lossy,
             disk_reserved: Arc::new(Mutex::new(Vec::new())),
             cpu_admitted: Mutex::new(Vec::new()),
@@ -622,6 +675,32 @@ impl ResourceBudget {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         admitted.push(Instant::now());
+    }
+
+    /// Notes the most memory a job within the automatic count may take.
+    pub fn expect_cpu(&self, amount: u64) -> ExpectedMemory {
+        self.expected.fetch_add(amount, Ordering::SeqCst);
+        ExpectedMemory {
+            amount,
+            total: Arc::clone(&self.expected),
+        }
+    }
+
+    /// Lets a CPU job in beyond the automatic count, holding `need` for as long as it runs.
+    /// Only when free memory (RAM, and RAM plus page file) covers it, everything promised and
+    /// the most every other running job may still take, with [`BIG_LOSSY_RESERVE`] left:
+    /// however many are asked for, memory decides how many run. Unknown memory lets none in.
+    pub fn admit_extra_cpu(&self, need: u64) -> Option<Promise> {
+        let m = self.probe.memory_status()?;
+        let keep = self
+            .expected
+            .load(Ordering::SeqCst)
+            .saturating_add(BIG_LOSSY_RESERVE);
+        self.big_lossy.promise_on(
+            need,
+            Some(m.available_commit.min(m.available_physical)),
+            keep,
+        )
     }
 
     /// Before retrying a CPU job that hit OOM: wait up to 60 s for `2 * IMAGE_MIN_FREE_COMMIT`.
@@ -1223,6 +1302,61 @@ mod tests {
         s.release(2);
         assert_eq!(s.borrow_idle(1), 1);
         s.release(2);
+    }
+
+    #[test]
+    fn slots_beyond_the_automatic_count_are_not_lent() {
+        let s = Slots::with_lendable(200, 15);
+        let g = Gate::default();
+        for _ in 0..7 {
+            assert!(s.acquire(&g));
+        }
+        assert_eq!(s.borrow_idle(100), 8, "as with 15 slots");
+        s.release(8);
+        for _ in 0..93 {
+            assert!(s.acquire(&g));
+        }
+        assert_eq!(s.borrow_idle(100), 0, "100 images running");
+        s.release(100);
+        assert_eq!(Slots::with_lendable(4, 15).borrow_idle(100), 4);
+    }
+
+    #[test]
+    fn memory_decides_how_many_extra_jobs_run() {
+        let probe = FakeProbe::new(12, 12);
+        let budget = ResourceBudget::with_probe(Arc::clone(&probe) as Arc<dyn SystemProbe>);
+        let mut first = budget.expect_cpu(PAGE_COMMIT);
+        first.set(4 * GB);
+        // 12 GB, less the 2 GB reserve and the 4 GB the first job may take: 6 of 1 GB.
+        let mut held: Vec<Promise> = std::iter::from_fn(|| budget.admit_extra_cpu(GB)).collect();
+        assert_eq!(held.len(), 6);
+        held.pop();
+        assert!(budget.admit_extra_cpu(2 * GB).is_none());
+        assert!(budget.admit_extra_cpu(GB).is_some());
+        drop(first);
+        assert!(budget.admit_extra_cpu(5 * GB).is_some());
+        drop(held);
+        assert_eq!(budget.promised(), 0);
+
+        // A big page file is not RAM; unknown memory lets no extra job in.
+        *probe.mem.lock().unwrap() = mem(64, 2);
+        assert!(budget.admit_extra_cpu(GB).is_none());
+        probe.set_commit(None);
+        assert!(budget.admit_extra_cpu(1).is_none());
+    }
+
+    #[test]
+    fn a_picture_job_counts_its_biggest_step() {
+        let px = 10_000_000;
+        assert_eq!(
+            picture_job_memory(px, true),
+            px * LOSSY_BYTES_PER_PIXEL + CPU_JOB_BASE
+        );
+        assert_eq!(
+            picture_job_memory(px, false),
+            tool_memory(px, 1) + CPU_JOB_BASE
+        );
+        assert_eq!(picture_job_memory(u64::MAX, true), u64::MAX);
     }
 
     #[test]

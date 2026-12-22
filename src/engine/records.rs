@@ -1,14 +1,22 @@
 //! The engine's side of the history: recording processed files, recognising known content, saving.
 
 use super::replace::is_generated_name;
+use super::scan::{ScanPhase, ScanProgress};
 use super::{Engine, Status, HISTORY_SAVE_DELAY};
 use crate::args;
 use crate::history::{self, ContentHash};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-/// Content-hashes files on a few threads (disk-bound; more threads would only seek more).
-pub(super) fn hash_files_parallel(files: &[PathBuf]) -> Vec<(PathBuf, Option<ContentHash>)> {
+/// Content-hashes files on a few threads (disk-bound; more threads would only seek more),
+/// counting them in `scan`. After `cancel` the files left come back without a hash (one entry
+/// per file, in order, either way).
+pub(super) fn hash_files_parallel(
+    files: &[PathBuf],
+    cancel: &AtomicBool,
+    scan: &ScanProgress,
+) -> Vec<(PathBuf, Option<ContentHash>)> {
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().min(4));
     let chunk = files.len().div_ceil(threads).max(1);
     std::thread::scope(|scope| {
@@ -17,7 +25,13 @@ pub(super) fn hash_files_parallel(files: &[PathBuf]) -> Vec<(PathBuf, Option<Con
             .map(|part| {
                 scope.spawn(move || {
                     part.iter()
-                        .map(|f| (f.clone(), history::hash_file(f).ok()))
+                        .map(|f| {
+                            let hash = (!cancel.load(Ordering::Relaxed))
+                                .then(|| history::hash_file(f).ok())
+                                .flatten();
+                            scan.step();
+                            (f.clone(), hash)
+                        })
                         .collect::<Vec<_>>()
                 })
             })
@@ -159,9 +173,13 @@ impl Engine {
             "Checking {} files by content (same size as a processed one)",
             candidates.len()
         ));
+        self.scan.begin(ScanPhase::Contents, candidates.len());
+        self.send_state(true);
+        let (cancel, scan) = (Arc::clone(&self.scan_cancel), Arc::clone(&self.scan));
         let hashed = self
-            .blocking(move || hash_files_parallel(&candidates))
+            .blocking(move || hash_files_parallel(&candidates, &cancel, &scan))
             .await;
+        self.scan.begin(ScanPhase::History, 0);
         let hits = {
             let mut inner = self.lock();
             let mut hits = 0;
@@ -200,5 +218,31 @@ impl Engine {
         self.flush_history();
         self.log("Processed history cleared");
         self.send_state(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hashes are matched with their files by position: a cancelled check must still
+    /// return one entry per file.
+    #[test]
+    fn a_cancelled_content_check_keeps_one_entry_per_file() {
+        let dir = std::env::temp_dir().join(format!("mo-hash-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files: Vec<PathBuf> = (0..9).map(|i| dir.join(format!("{i}.png"))).collect();
+        for f in &files {
+            std::fs::write(f, f.to_string_lossy().as_bytes()).unwrap();
+        }
+        let scan = ScanProgress::default();
+        for cancelled in [false, true] {
+            scan.begin(ScanPhase::Contents, files.len());
+            let r = hash_files_parallel(&files, &AtomicBool::new(cancelled), &scan);
+            assert!(r.iter().map(|(f, _)| f).eq(&files));
+            assert!(r.iter().all(|(_, h)| h.is_none() == cancelled));
+            assert_eq!(scan.snapshot().done, files.len());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

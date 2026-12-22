@@ -498,6 +498,42 @@ msgstr "de {} · {} aguardando"
 msgid "of {} slots"
 msgstr "de {} vagas"
 
+msgid "{} · checking GIFs and WebPs: {} of {}"
+msgstr "{} · conferindo GIFs e WebPs: {} de {}"
+
+msgid "{} · comparing with the processed history…"
+msgstr "{} · comparando com o histórico de processados…"
+
+msgid "{} · comparing by content: {} of {}"
+msgstr "{} · comparando pelo conteúdo: {} de {}"
+
+msgid "Looking for media in the folders and their subfolders."
+msgstr "Procurando mídia nas pastas e subpastas."
+
+msgid "Each one is opened to tell whether it is animated or a still picture."
+msgstr "Cada um é aberto para saber se é animado ou uma imagem parada."
+
+msgid "Files already processed are left out of the queue."
+msgstr "Os arquivos já processados ficam fora da fila."
+
+msgid "These files are the same size as processed ones: each is read whole to tell whether it was only moved, renamed or copied."
+msgstr "Estes arquivos têm o mesmo tamanho de outros já processados: cada um é lido por inteiro para saber se só foi movido, renomeado ou copiado."
+
+msgid "The files to process are listed here when the scan finishes."
+msgstr "Os arquivos a processar aparecem aqui quando o exame terminar."
+
+msgid "and {} more"
+msgstr "e mais {}"
+
+msgid "Images at the same time"
+msgstr "Imagens ao mesmo tempo"
+
+msgid "At most: free memory may allow fewer."
+msgstr "No máximo: a memória livre pode reduzir."
+
+msgid "Automatic (cores minus one)"
+msgstr "Automático (núcleos menos um)"
+
 msgid "Scanning… {} found so far"
 msgstr "Examinando… {} encontrados até agora"
 
@@ -1317,6 +1353,14 @@ msgstr "Pare o processamento antes de apagar o histórico de processados"
 msgctxt "log"
 msgid "Stop processing before clearing the queue"
 msgstr "Pare o processamento antes de limpar a fila"
+
+msgctxt "log"
+msgid "Checked {} GIFs and WebPs for animation in {} s"
+msgstr "{} GIFs e WebPs conferidos (animados ou não) em {} s"
+
+msgctxt "log"
+msgid "Images at the same time: up to {} (chosen in Settings), as many as free memory allows"
+msgstr "Imagens ao mesmo tempo: até {} (escolhido em Configurações), quantas couberem na memória livre"
 
 msgctxt "log"
 msgid "Checking {} files by content (same size as a processed one)"

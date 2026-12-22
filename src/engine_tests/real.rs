@@ -51,7 +51,13 @@ fn bench_folder() {
         .ok()
         .and_then(|e| e.parse().ok())
         .unwrap_or(93);
+    // MEDIAOPTI_BENCH_CPU_JOBS=<n>: images at the same time (default 0, automatic).
+    let cpu_jobs: u32 = std::env::var("MEDIAOPTI_BENCH_CPU_JOBS")
+        .ok()
+        .and_then(|e| e.parse().ok())
+        .unwrap_or(0);
     let raw = || Options {
+        cpu_jobs,
         images: mode,
         audio: mode,
         image_target: target,
@@ -66,13 +72,32 @@ fn bench_folder() {
         lossy_docs: docs,
         ..opts("av1_nvenc", jobs)
     };
+    // How many files really ran at once, sampled four times a second.
+    let ended = std::sync::atomic::AtomicBool::new(false);
     let t = std::time::Instant::now();
-    rt.block_on(async {
-        engine.apply_options(raw());
-        engine.load_dir(media.clone()).await;
-        engine.clone().run_batch(raw()).await;
+    let running: Vec<usize> = std::thread::scope(|s| {
+        let sampler = s.spawn(|| {
+            let mut running = Vec::new();
+            while !ended.load(std::sync::atomic::Ordering::Relaxed) {
+                running.push(engine.snapshot().cpu_jobs.len());
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            running
+        });
+        rt.block_on(async {
+            engine.apply_options(raw());
+            engine.load_dir(media.clone()).await;
+            engine.clone().run_batch(raw()).await;
+        });
+        ended.store(true, std::sync::atomic::Ordering::Relaxed);
+        sampler.join().unwrap()
     });
     let secs = t.elapsed().as_secs_f64();
+    println!(
+        "at the same time: at most {}, {:.1} on average",
+        running.iter().max().unwrap_or(&0),
+        running.iter().sum::<usize>() as f64 / running.len().max(1) as f64
+    );
     let after: u64 = std::fs::read_dir(&media)
         .unwrap()
         .filter_map(Result::ok)

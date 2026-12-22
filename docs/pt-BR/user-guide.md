@@ -8,7 +8,10 @@ arquivo, veja [Formats](../formats.md) (em inglês). Este guia é a versão em p
 
 1. Na página **Fila**, solte arquivos ou pastas na janela, ou clique na área de soltar para
    escolher pastas. As pastas são examinadas com as subpastas. Arquivos soltos durante uma
-   execução entram na fila em andamento.
+   execução entram na fila em andamento. Depois de listar os arquivos, o exame confere quais
+   GIFs e WebPs são animados e lê os arquivos com o mesmo tamanho de outros já processados, para
+   reconhecer os que só foram movidos, renomeados ou copiados. Num HD com uma biblioteca grande
+   isso leva minutos; a janela mostra cada etapa e a contagem.
 2. Clique em **Iniciar**. A fila roda em etapas, cada uma dimensionada pelo seu gargalo: vídeos
    na GPU, depois áudios e documentos (até metade dos processos da CPU cada), depois imagens em
    todos os processos livres. Quando a pasta carregada é a raiz de uma unidade (`C:\`, `D:\`),
@@ -65,6 +68,7 @@ O AV1 NVENC exige uma GPU RTX série 40 ou mais nova.
 |---|---|
 | Qualidade | Visualmente sem perdas (SSIMULACRA2 93 ou mais), Alta qualidade (85), Menor (80, leve banding de perto), Só sem perdas |
 | Extensões erradas | Manter os nomes, Renomear para o formato real (um JPEG chamado `.png` vira `.jpg`) |
+| Imagens ao mesmo tempo | Automático (núcleos menos um), ou de 1 a 200. É um limite máximo: além do número automático, uma imagem só começa quando a memória livre cobre ela e todas as que já estão rodando. Com imagens grandes, a memória raramente permite mais que o número automático. Um número maior não foi mais rápido no nosso teste (400 imagens), porque o processador já fica ocupado. Um número menor também limita áudios e documentos; um maior não os aumenta. |
 
 ### Áudios e documentos
 

@@ -1,6 +1,6 @@
 //! Pure, Slint-free presentation logic for the main window, activity log, dialogs, and About state.
 
-use crate::engine::{StateDto, Status};
+use crate::engine::{ScanDto, ScanPhase, StateDto, Status};
 use crate::i18n;
 use crate::taskbar::TaskbarProgress;
 use std::collections::VecDeque;
@@ -477,6 +477,10 @@ pub(super) struct ViewModel {
     pub(super) folder_summary: String,
     pub(super) busy: bool,
     pub(super) scanning: bool,
+    /// Share of the scan's current step done, negative when it has no known end.
+    pub(super) scan_progress: f32,
+    /// What the scan's current step is for.
+    pub(super) scan_detail: String,
     pub(super) processing: bool,
     pub(super) can_start: bool,
     pub(super) stop_enabled: bool,
@@ -494,6 +498,8 @@ pub(super) struct ViewModel {
     pub(super) workers: Vec<WorkerRowData>,
     pub(super) files_left: Vec<FileRowData>,
     pub(super) files_right: Vec<FileRowData>,
+    /// "and 168 more", when more files run than are listed.
+    pub(super) files_more: String,
     pub(super) taskbar: TaskbarProgress,
 }
 
@@ -788,6 +794,13 @@ impl UiPresenter {
                 files.push(file_row(&job.name, &step, share, parts, None, job.secs));
             }
         }
+        let hidden = files.len().saturating_sub(MAX_FILE_ROWS);
+        files.truncate(MAX_FILE_ROWS);
+        let files_more = if hidden > 0 {
+            i18n::trf("and {} more", &[&i18n::group_thousands(hidden)])
+        } else {
+            String::new()
+        };
         // The first half on the left, the rest on the right: each column reads top to bottom,
         // and one column (left, then right) keeps the order.
         let mut files_left = files;
@@ -824,6 +837,12 @@ impl UiPresenter {
             },
             busy,
             scanning: s.status == Status::Scanning,
+            scan_progress: if s.scan.total > 0 {
+                s.scan.done as f32 / s.scan.total as f32
+            } else {
+                -1.0
+            },
+            scan_detail: scan_detail(s.scan.phase),
             processing,
             can_start: has_folder && !busy && s.pending_files > 0,
             stop_enabled: matches!(s.status, Status::Running | Status::Paused),
@@ -841,10 +860,14 @@ impl UiPresenter {
             workers,
             files_left,
             files_right,
+            files_more,
             taskbar,
         }
     }
 }
+
+/// Running files listed at most: with 200 at once, the list would push the log off the page.
+const MAX_FILE_ROWS: usize = 32;
 
 // ------------------------------------------------------------------- text helpers
 
@@ -897,8 +920,10 @@ pub(super) fn split_display_path(path: &str) -> (String, &str) {
 
 /// Formats the "CPU jobs" metric tile so it explains why fewer than all `slots` files may be
 /// running: stage limit (audio/documents run half the slots), memory admission limit, or jobs
-/// waiting for memory inside `BigLossyGate`.
-pub(super) fn cpu_jobs_metric(s: &StateDto, slots: usize) -> (String, String) {
+/// waiting for memory inside `BigLossyGate`. `automatic`: the count without the setting, which
+/// audio and documents never go past.
+pub(super) fn cpu_jobs_metric(s: &StateDto, automatic: usize) -> (String, String) {
+    let slots = s.cpu_files_max;
     let running = s.cpu_jobs.len();
     let waiting_gate = s
         .cpu_jobs
@@ -908,7 +933,8 @@ pub(super) fn cpu_jobs_metric(s: &StateDto, slots: usize) -> (String, String) {
     let detail = if s.cpu_waiting_memory {
         i18n::trf("of {} · memory limit", &[&slots])
     } else if let Some((limit, stage)) =
-        crate::engine::active_stage_limit(&s.type_progress, slots).filter(|&(l, _)| running <= l)
+        crate::engine::active_stage_limit(&s.type_progress, slots.min(automatic))
+            .filter(|&(l, _)| running <= l)
     {
         i18n::trf("of {} ({})", &[&limit, &i18n::tr(stage)])
     } else if waiting_gate > 0 {
@@ -945,12 +971,47 @@ pub(super) fn status_label(status: Status) -> &'static str {
     }
 }
 
+/// The scan's current step and how far it is.
+pub(super) fn scan_text(scan: &ScanDto) -> String {
+    let (done, total) = (
+        i18n::group_thousands(scan.done),
+        i18n::group_thousands(scan.total),
+    );
+    let found = i18n::plural(scan.found, "file found", "files found");
+    match scan.phase {
+        ScanPhase::Listing => i18n::trf(
+            "Scanning… {} found so far",
+            &[&i18n::plural(scan.found, "media file", "media files")],
+        ),
+        ScanPhase::Animations => i18n::trf(
+            "{} · checking GIFs and WebPs: {} of {}",
+            &[&found, &done, &total],
+        ),
+        ScanPhase::History => i18n::trf("{} · comparing with the processed history…", &[&found]),
+        ScanPhase::Contents => i18n::trf(
+            "{} · comparing by content: {} of {}",
+            &[&found, &done, &total],
+        ),
+    }
+}
+
+/// Why the scan's current step is needed.
+pub(super) fn scan_detail(phase: ScanPhase) -> String {
+    match phase {
+        ScanPhase::Listing => i18n::tr("Looking for media in the folders and their subfolders."),
+        ScanPhase::Animations => {
+            i18n::tr("Each one is opened to tell whether it is animated or a still picture.")
+        }
+        ScanPhase::History => i18n::tr("Files already processed are left out of the queue."),
+        ScanPhase::Contents => i18n::tr(
+            "These files are the same size as processed ones: each is read whole to tell whether it was only moved, renamed or copied.",
+        ),
+    }
+}
+
 pub(super) fn file_count_text(s: &StateDto) -> String {
     if s.status == Status::Scanning {
-        return i18n::trf(
-            "Scanning… {} found so far",
-            &[&i18n::plural(s.scan_found, "media file", "media files")],
-        );
+        return scan_text(&s.scan);
     }
     if s.total_files == 0 {
         return i18n::tr(
@@ -1045,7 +1106,8 @@ mod tests {
             cpu_jobs: Vec::new(),
             type_progress: [(0, 0, 0); 4],
             cpu_waiting_memory: false,
-            scan_found: 0,
+            cpu_files_max: 15,
+            scan: ScanDto::default(),
             telemetry: TelemetryDto {
                 total_fps: 0,
                 total_speed: 0.0,
@@ -1300,6 +1362,64 @@ mod tests {
         s.cpu_jobs[0].phase = Some(("lossless", None));
         s.cpu_jobs[1].phase = Some(("lossless", None));
         assert_eq!(cpu_jobs_metric(&s, 15), ("7".into(), "of 15 slots".into()));
+        // 200 chosen in Settings: the images' limit, not the documents'.
+        s.cpu_files_max = 200;
+        assert_eq!(cpu_jobs_metric(&s, 15), ("7".into(), "of 200 slots".into()));
+        s.type_progress = [(0, 0, 0), (0, 0, 0), (1, 20, 7), (0, 50, 0)];
+        assert_eq!(
+            cpu_jobs_metric(&s, 15),
+            ("7".into(), "of 7 (documents)".into())
+        );
+    }
+
+    #[test]
+    fn a_long_list_of_running_files_is_cut() {
+        let mut s = base_state();
+        s.status = Status::Running;
+        s.run_total = 1_000;
+        s.cpu_jobs = (0..200)
+            .map(|i| CpuJob {
+                name: format!("{i}.png"),
+                secs: 1,
+                parts: None,
+                phase: None,
+            })
+            .collect();
+        let mut presenter = UiPresenter::new(s, Vec::new(), Vec::new());
+        let vm = presenter.render(Instant::now(), 15);
+        assert_eq!(vm.files_left.len() + vm.files_right.len(), MAX_FILE_ROWS);
+        assert_eq!(vm.files_more, "and 168 more");
+        presenter.state.cpu_jobs.truncate(MAX_FILE_ROWS);
+        assert_eq!(presenter.render(Instant::now(), 15).files_more, "");
+    }
+
+    #[test]
+    fn the_scan_says_what_it_is_doing() {
+        let mut s = base_state();
+        s.status = Status::Scanning;
+        s.dir = Some(r"D:\Media".into());
+        s.scan.found = 1_322_396;
+        let mut presenter = UiPresenter::new(s, Vec::new(), Vec::new());
+        let vm = presenter.render(Instant::now(), 15);
+        assert_eq!(
+            vm.folder_summary,
+            "Scanning… 1,322,396 media files found so far"
+        );
+        assert!(vm.scan_progress < 0.0, "no known end while listing");
+
+        presenter.state.scan = ScanDto {
+            phase: ScanPhase::Contents,
+            done: 1_100,
+            total: 4_400,
+            ..presenter.state.scan
+        };
+        let vm = presenter.render(Instant::now(), 15);
+        assert_eq!(
+            vm.folder_summary,
+            "1,322,396 files found · comparing by content: 1,100 of 4,400"
+        );
+        assert_eq!(vm.scan_progress, 0.25);
+        assert!(vm.scan_detail.contains("moved, renamed or copied"));
     }
 
     #[test]

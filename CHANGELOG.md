@@ -10,6 +10,19 @@ before 3.1.0 are described in their
 
 ## [Unreleased]
 
+### Added
+
+- **Images at the same time:** Settings > Images sets how many images run at once, up to 200
+  (automatic, every core but one, by default). It is an upper limit: beyond the automatic count
+  an image starts only when free memory covers it and every image already running.
+- **Scan steps:** after listing the folders, a scan now says what it is still doing (checking
+  which GIFs and WebPs are animated, comparing with the history, comparing files by content),
+  with a count and a progress bar. It used to stand still at the total number of files.
+
+### Fixed
+
+- **Cancel during a scan:** it was ignored while files were being compared by content.
+
 ## [3.7.1] - 2026-12-13
 
 ### Fixed

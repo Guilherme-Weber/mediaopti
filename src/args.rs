@@ -26,6 +26,8 @@ pub const ALLOWED_GIF_MIN_MB: &[u32] = &[0, 1, 5, NO_GIFS];
 /// VMAF floors for the quality-checked fallback; 0 turns it off.
 pub const ALLOWED_VMAF_FLOOR: &[u32] = &[0, 93, 95];
 const ALLOWED_IMAGE_TARGETS: &[u32] = &[80, 85, 93];
+/// Images at the same time (`Options::cpu_jobs`); 0 = automatic (every core but one).
+pub const ALLOWED_CPU_JOBS: &[u32] = &[0, 1, 2, 4, 6, 8, 12, 16, 24, 32, 48, 64, 100, 150, 200];
 
 /// Supported video encoders and their hardware/bit-depth/dimension characteristics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +137,9 @@ pub struct Options {
     pub preset: String,
     pub encoder: String,
     pub concurrency: u32,
+    /// Images processed at the same time (0: every core but one). Beyond that automatic
+    /// count, an image starts only when free memory covers it.
+    pub cpu_jobs: u32,
     pub originals: Originals,
     /// Animated GIFs smaller than this stay GIFs (`u64::MAX`: no GIF is converted).
     pub gif_min_bytes: u64,
@@ -182,6 +187,7 @@ impl Default for Options {
             preset: "slow".into(),
             encoder: VideoEncoder::Av1Nvenc.as_str().into(),
             concurrency: 4,
+            cpu_jobs: 0,
             originals: Originals::RecycleBin,
             gif_min_bytes: 1024 * 1024,
             vmaf_floor: Some(93.0),
@@ -222,6 +228,9 @@ impl Options {
         }
         if !ALLOWED_CONCURRENCY.contains(&self.concurrency) {
             self.concurrency = d.concurrency;
+        }
+        if !ALLOWED_CPU_JOBS.contains(&self.cpu_jobs) {
+            self.cpu_jobs = d.cpu_jobs;
         }
         if !ALLOWED_IMAGE_TARGETS.contains(&self.image_target) {
             self.image_target = d.image_target;
@@ -277,6 +286,7 @@ mod tests {
             preset: "bogus".into(),
             encoder: "rm -rf".into(),
             concurrency: 9,
+            cpu_jobs: 5_000,
             vmaf_floor: Some(50.0),
             image_target: 77,
             temp_dir: Some(PathBuf::from("  ")),
@@ -315,6 +325,7 @@ mod tests {
         assert_eq!(o.preset, "slow");
         assert_eq!(o.encoder, "av1_nvenc");
         assert_eq!(o.concurrency, 4);
+        assert_eq!(o.cpu_jobs, 0, "an unknown count is automatic");
         assert_eq!(o.gif_min_bytes, 1024 * 1024);
         assert_eq!(o.vmaf_floor, Some(93.0));
         assert_eq!(

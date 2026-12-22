@@ -30,6 +30,7 @@ use vmaf::round1;
 pub use batch::cpu_slot_count;
 pub use ffmpeg::locate_ffmpeg;
 pub(crate) use queue::active_stage_limit;
+pub use scan::{ScanDto, ScanPhase};
 
 const STATE_THROTTLE: Duration = Duration::from_millis(250);
 const HISTORY_SAVE_DELAY: Duration = Duration::from_secs(2);
@@ -123,8 +124,10 @@ pub struct StateDto {
     pub type_progress: [(usize, usize, usize); 4],
     /// CPU work is waiting for free memory.
     pub cpu_waiting_memory: bool,
-    /// Media files found so far by the scan running now.
-    pub scan_found: usize,
+    /// Images that may run at the same time (`Options::cpu_jobs`, or the automatic count).
+    pub cpu_files_max: usize,
+    /// What the scan running now is doing.
+    pub scan: ScanDto,
     pub telemetry: TelemetryDto,
 }
 
@@ -145,6 +148,8 @@ struct Inner {
     /// The progress of the CPU files that report it (comics, PDFs).
     cpu_progress: std::collections::HashMap<PathBuf, Arc<crate::tools::Progress>>,
     cpu_waiting_memory: bool,
+    /// An image beyond the automatic count waits for memory (`Engine::hold_extra_memory`).
+    cpu_extra_waiting: bool,
     history: History,
     history_save_pending: bool,
     workers: BTreeMap<u32, WorkerProgress>,
@@ -192,8 +197,8 @@ pub struct Engine {
     /// Found at start-up, found again after pingo/beeim are downloaded.
     image_tools: Mutex<crate::tools::Tools>,
     data_dir: PathBuf,
-    /// Media files found so far by the running scan (shown while scanning).
-    scan_found: Arc<std::sync::atomic::AtomicUsize>,
+    /// What the running scan is doing (shown while scanning).
+    scan: Arc<scan::ScanProgress>,
     /// Set by `cancel_scan` to stop an in-progress folder scan cleanly.
     scan_cancel: Arc<AtomicBool>,
     inner: Mutex<Inner>,
@@ -282,13 +287,14 @@ impl Engine {
             ffmpeg_path,
             image_tools: Mutex::new(image_tools),
             data_dir: data_dir.to_path_buf(),
-            scan_found: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            scan: Arc::default(),
             scan_cancel: Arc::new(AtomicBool::new(false)),
             inner: Mutex::new(Inner {
                 queue: WorkQueue::new(),
                 cpu_started: std::collections::HashMap::new(),
                 cpu_progress: std::collections::HashMap::new(),
                 cpu_waiting_memory: false,
+                cpu_extra_waiting: false,
                 history,
                 history_save_pending: false,
                 workers: BTreeMap::new(),
@@ -350,7 +356,7 @@ impl Engine {
 
     pub fn snapshot(&self) -> StateDto {
         let mut s = self.lock().snapshot();
-        s.scan_found = self.scan_found.load(Ordering::Relaxed);
+        s.scan = self.scan.snapshot();
         s
     }
 
@@ -501,6 +507,7 @@ impl Inner {
         self.cpu_started.clear();
         self.cpu_progress.clear();
         self.cpu_waiting_memory = false;
+        self.cpu_extra_waiting = false;
         self.workers.clear();
         self.worker_files.clear();
         self.space_saved_mb = 0.0;
@@ -580,8 +587,9 @@ impl Inner {
             queue_revision: self.queue.revision(),
             cpu_jobs,
             type_progress,
-            cpu_waiting_memory: self.cpu_waiting_memory,
-            scan_found: 0,
+            cpu_waiting_memory: self.cpu_waiting_memory || self.cpu_extra_waiting,
+            cpu_files_max: batch::files_at_once(&self.options),
+            scan: ScanDto::default(),
             telemetry: TelemetryDto {
                 total_fps: total_fps.round() as i64,
                 total_speed: round1(total_speed),

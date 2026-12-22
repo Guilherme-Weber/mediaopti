@@ -82,7 +82,46 @@ pub(super) enum ImageResult {
 pub(super) struct CpuCtx {
     pub image: image::Ctx,
     pub audio: image::Ctx,
+    /// Images at the same time (`batch::files_at_once`).
     pub slots: usize,
+    /// How many of them start on the usual memory check alone: the automatic count at most.
+    /// Audio and documents stay within it; an image beyond it must have its memory held.
+    pub base_slots: usize,
+    /// The turn to start an image beyond `base_slots`: one worker at a time holds a file and
+    /// waits for its memory, the others wait here without one.
+    extra_turn: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// The memory a running job answers for, when more images than the automatic count may run.
+enum JobMemory {
+    /// Within the automatic count: noted, not held.
+    Expected(ExpectedMemory),
+    /// Beyond it: held until the job ends.
+    Held { _promise: Promise },
+}
+
+/// The most memory `path`'s job takes, and whether it may run beyond the automatic count: not
+/// a document or audio file, nor a picture whose lossy search waits for a turn of its own
+/// (`image::lossy_turn`), which could then wait for memory held by itself.
+fn job_memory(path: &Path, lossy: bool) -> (u64, bool) {
+    let Some(kind) = Kind::of(path).filter(|k| k.spec().is_standalone_picture) else {
+        return (PAGE_COMMIT, false);
+    };
+    // A GIF's frames and a header that can't be read say nothing about the memory needed.
+    let unsized_need = CPU_ADMISSION_RESERVE;
+    match image::pixel_count(path) {
+        Some(px) => {
+            let need = picture_job_memory(px, lossy);
+            let big = lossy && px.saturating_mul(LOSSY_BYTES_PER_PIXEL) >= image::BIG_LOSSY_JOB;
+            let need = if kind == Kind::Gif {
+                need.max(unsized_need)
+            } else {
+                need
+            };
+            (need, !big)
+        }
+        None => (unsized_need, true),
+    }
 }
 
 impl CpuCtx {
@@ -97,6 +136,8 @@ impl CpuCtx {
             image,
             audio,
             slots,
+            base_slots: slots.min(super::cpu_slot_count()),
+            extra_turn: Arc::default(),
         }
     }
 
@@ -207,7 +248,8 @@ impl Engine {
             timeout: std::time::Duration::from_secs(900),
             gate: Gate::new(cancel, Some(self.paused.subscribe())),
             max: max_parts(options),
-            slots: (slots > 1).then(|| crate::budget::Slots::new(slots)),
+            slots: (slots > 1)
+                .then(|| crate::budget::Slots::with_lendable(slots, super::cpu_slot_count())),
             budget: Arc::clone(&self.budget),
             progress: None,
         }
@@ -242,14 +284,15 @@ impl Engine {
             Arc::clone(&self.journal),
             Arc::clone(&self.cpu_runner),
         );
-        // Video worker ids are 1-4; image-temp names use a separate range.
+        // Video worker ids are 1-4 and image workers' go up to 200 (`args::ALLOWED_CPU_JOBS`):
+        // these image-temp names use a separate range.
         let run = self
             .blocking(move || {
                 process_image(
                     &ctx,
                     &*runner,
                     &p,
-                    worker_id + 100,
+                    worker_id + 1000,
                     &disposal,
                     &opts,
                     &journal,
@@ -323,8 +366,72 @@ impl Engine {
         }
     }
 
+    /// Memory for a claimed image beyond the automatic count: waits, showing it, until free
+    /// memory and temp space cover it, or until the running files are back within that count
+    /// (it then starts like any other). Also returns on Stop: the job then ends at once.
+    async fn hold_extra_memory(
+        &self,
+        cpu: &CpuCtx,
+        path: &Path,
+        lossy: bool,
+        temp: &Path,
+        progress: &Progress,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> JobMemory {
+        let file = path.to_path_buf();
+        let (need, may_be_extra, size) = self
+            .blocking(move || {
+                let (need, extra) = job_memory(&file, lossy);
+                (need, extra, std::fs::metadata(&file).map_or(0, |m| m.len()))
+            })
+            .await;
+        let disk = size.saturating_mul(8).saturating_add(64 << 20);
+        let mut waited = false;
+        let memory = loop {
+            if !self.wait_while_paused(cancel).await || cancel.is_cancelled() {
+                break JobMemory::Expected(self.budget.expect_cpu(need));
+            }
+            // Without room for its work files it would be skipped for this run.
+            if may_be_extra
+                && self
+                    .budget
+                    .reserve_disk(temp, disk, crate::budget::DISK_RESERVE)
+                    .is_ok()
+            {
+                if let Some(promise) = self.budget.admit_extra_cpu(need) {
+                    break JobMemory::Held { _promise: promise };
+                }
+            }
+            {
+                let mut inner = self.lock();
+                let active = inner.queue.active_cpu_total(); // this file included
+                if active <= cpu.base_slots && self.budget.can_admit_cpu(active.saturating_sub(1)).0
+                {
+                    break JobMemory::Expected(self.budget.expect_cpu(need));
+                }
+                inner.cpu_extra_waiting = true;
+            }
+            if !waited {
+                waited = true;
+                progress.begin("waiting for memory", 0);
+            }
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_millis(250)) => {}
+                () = cancel.cancelled() => {}
+            }
+        };
+        if waited {
+            self.lock().cpu_extra_waiting = false;
+            progress.begin("", 0);
+        }
+        memory
+    }
+
     pub(super) async fn run_image_worker(self: Arc<Self>, worker_id: u32, cpu: Arc<CpuCtx>) {
+        let more_than_automatic = cpu.slots > cpu.base_slots;
+        let mut extra_turn = None;
         loop {
+            let mut needs_turn = false;
             let cancel = self.lock().cancel.clone();
             if !self.wait_while_paused(&cancel).await || !self.wait_for_image_memory(&cancel).await
             {
@@ -340,11 +447,14 @@ impl Engine {
                 // Checked again in the claim's own lock: another worker may have been let in
                 // since. A worker that only waits for its stage takes nothing.
                 let active = inner.queue.active_cpu_total() + inner.running_processes;
-                let claim = if self.budget.can_admit_cpu(active).0 {
+                let extra = more_than_automatic && inner.queue.active_cpu_total() >= cpu.base_slots;
+                let claim = if extra && extra_turn.is_none() {
+                    needs_turn = true;
+                    CpuClaim::Wait
+                } else if self.budget.can_admit_cpu(active).0 {
                     let videos_still_running =
                         !inner.video_ids.is_empty() && !inner.fatal.load(Ordering::SeqCst);
-                    let slots = inner.cpu.as_ref().map_or(2, |c| c.slots);
-                    inner.queue.claim_cpu(videos_still_running, slots)
+                    inner.queue.claim_cpu(videos_still_running, cpu.base_slots)
                 } else {
                     CpuClaim::Wait
                 };
@@ -355,7 +465,13 @@ impl Engine {
                             .insert(path.clone(), std::time::Instant::now());
                         self.budget.record_cpu_admission();
                         let disposal = inner.disposal_for(&path);
+                        // Noted in the claim's own lock, before the file's header is read:
+                        // an extra image checked meanwhile leaves room for this one.
+                        let expected = (more_than_automatic && !extra)
+                            .then(|| JobMemory::Expected(self.budget.expect_cpu(PAGE_COMMIT)));
                         Some((
+                            extra,
+                            expected,
                             path.clone(),
                             stage,
                             heavy,
@@ -375,14 +491,34 @@ impl Engine {
                     }
                 }
             };
-            let Some((path, stage, heavy, announce, lossy, strip, disposal, base_opts)) = claimed
+            let Some((
+                extra,
+                mut memory,
+                path,
+                stage,
+                heavy,
+                announce,
+                lossy,
+                strip,
+                disposal,
+                base_opts,
+            )) = claimed
             else {
+                if needs_turn {
+                    tokio::select! {
+                        turn = Arc::clone(&cpu.extra_turn).lock_owned() => extra_turn = Some(turn),
+                        () = cancel.cancelled() => {}
+                    }
+                    continue;
+                }
+                extra_turn = None;
                 tokio::select! {
                     () = tokio::time::sleep(Duration::from_millis(300)) => {}
                     () = cancel.cancelled() => {}
                 }
                 continue;
             };
+            let temp = base_opts.temp.clone();
             let opts = self.job_opts_for(base_opts, strip);
             if let Some(line) = announce {
                 self.log(line);
@@ -392,6 +528,13 @@ impl Engine {
             self.lock()
                 .cpu_progress
                 .insert(path.clone(), Arc::clone(&progress));
+            if extra {
+                memory = Some(
+                    self.hold_extra_memory(&cpu, &path, lossy, &temp, &progress, &cancel)
+                        .await,
+                );
+            }
+            extra_turn = None;
             let (cpu2, p2, journal, runner) = (
                 Arc::clone(&cpu),
                 path.clone(),
@@ -401,6 +544,11 @@ impl Engine {
             let job_cancel = self.lock().release.clone();
             let run = self
                 .blocking(move || {
+                    // Kept until the job ends, whatever way it ends.
+                    let mut memory = memory;
+                    if let Some(JobMemory::Expected(m)) = &mut memory {
+                        m.set(job_memory(&p2, lossy).0);
+                    }
                     let base = cpu2.for_file(&p2);
                     let gate = Gate {
                         cancel: job_cancel,
@@ -664,7 +812,10 @@ impl Engine {
     }
 }
 
-use crate::budget::LOSSY_BYTES_PER_PIXEL;
+use crate::budget::{
+    picture_job_memory, ExpectedMemory, Promise, CPU_ADMISSION_RESERVE, LOSSY_BYTES_PER_PIXEL,
+    PAGE_COMMIT,
+};
 
 /// Runs one CPU job so that a panic in it (a bug, a malformed file nobody foresaw) fails that
 /// file only, not remembered: the worker, its CPU slot and the counters carry on as for any
@@ -1355,6 +1506,7 @@ mod tests {
         files: &[(&str, &[u8])],
         options: Options,
         runner: Arc<dyn CpuRunner>,
+        budget: Option<Arc<crate::budget::ResourceBudget>>,
     ) -> (Arc<Engine>, Vec<String>, PathBuf) {
         let dir =
             std::env::temp_dir().join(format!("mo-cpu-scripted-{name}-{}", std::process::id()));
@@ -1374,7 +1526,7 @@ mod tests {
                 self.0.state(s);
             }
         }
-        let engine = Engine::new_with_runners(
+        let mut engine = Engine::new_with_runners(
             Box::new(Fwd(Arc::clone(&rec))),
             &dir.join("data"),
             PathBuf::from("ffmpeg.exe"),
@@ -1382,6 +1534,9 @@ mod tests {
             Arc::new(FfmpegAdapter),
             runner,
         );
+        if let Some(budget) = budget {
+            Arc::get_mut(&mut engine).unwrap().budget = budget;
+        }
         rt.block_on(async {
             engine.apply_options(options.clone());
             engine.load_dir(media.clone()).await;
@@ -1389,6 +1544,125 @@ mod tests {
         });
         let logs = rec.0.lock().unwrap().clone();
         (engine, logs, dir)
+    }
+
+    /// A machine with this much free memory (commit and RAM), which no job ever uses up.
+    struct FixedMemory(u64);
+    impl crate::budget::SystemProbe for FixedMemory {
+        fn memory_status(&self) -> Option<system::MemoryStatus> {
+            Some(system::MemoryStatus {
+                available_commit: self.0,
+                available_physical: self.0,
+            })
+        }
+        fn free_space(&self, _: &Path) -> Option<u64> {
+            None
+        }
+        fn free_vram_mb(&self) -> Option<u64> {
+            None
+        }
+    }
+
+    /// Runs `files` small pictures with `cpu_jobs` chosen and `memory` bytes free: the most
+    /// that ran at once.
+    fn most_at_once(name: &str, files: usize, cpu_jobs: u32, memory: u64) -> usize {
+        use std::sync::atomic::AtomicUsize;
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let runner = Arc::new(ScriptedCpuRunner {
+            handler: Box::new({
+                let (now, most) = (Arc::clone(&now), Arc::clone(&most));
+                move |_, _, _, _, _| {
+                    let n = now.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(n, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(1500));
+                    now.fetch_sub(1, Ordering::SeqCst);
+                    Ok(image::Optimized::nothing())
+                }
+            }),
+        });
+        let names: Vec<String> = (0..files).map(|i| format!("{i}.png")).collect();
+        let contents: Vec<Vec<u8>> = (0..files).map(|i| vec![b'x'; 2000 + i]).collect();
+        let list: Vec<(&str, &[u8])> = names
+            .iter()
+            .zip(&contents)
+            .map(|(n, c)| (n.as_str(), c.as_slice()))
+            .collect();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (engine, logs, dir) = run_cpu_scripted(
+            &rt,
+            name,
+            &list,
+            Options {
+                cpu_jobs,
+                videos: false,
+                ..Options::default()
+            },
+            runner,
+            Some(crate::budget::ResourceBudget::with_probe(Arc::new(
+                FixedMemory(memory),
+            ))),
+        );
+        let s = engine.snapshot();
+        assert_eq!(s.kept_this_run, files, "every file done: {logs:#?}");
+        assert!(!s.cpu_waiting_memory);
+        assert_eq!(engine.budget.promised(), 0, "all memory given back");
+        let _ = std::fs::remove_dir_all(&dir);
+        most.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn the_images_setting_is_an_upper_limit_that_memory_lowers() {
+        let auto = crate::engine::cpu_slot_count();
+        // The first count listed with room above the automatic one.
+        let Some(&chosen) = crate::args::ALLOWED_CPU_JOBS
+            .iter()
+            .find(|&&n| n as usize >= auto + 6)
+        else {
+            return; // more cores than the setting goes up to
+        };
+        let files = chosen as usize + 5;
+        assert_eq!(
+            most_at_once("plenty", files, chosen, 1 << 40),
+            chosen as usize,
+            "with memory to spare, as many as chosen"
+        );
+        // Room for the reserve, the automatic count and 3 more (their size is unknown, so
+        // each counts as `CPU_ADMISSION_RESERVE`).
+        let short = crate::budget::BIG_LOSSY_RESERVE + (auto as u64 + 3) * CPU_ADMISSION_RESERVE;
+        let most = most_at_once("short", files, chosen, short);
+        assert!(
+            (auto..=auto + 3).contains(&most),
+            "{most} with {auto} automatic"
+        );
+        assert_eq!(most_at_once("one", 3, 1, 1 << 40), 1, "a lower count too");
+    }
+
+    #[test]
+    fn only_pictures_with_a_known_need_run_beyond_the_automatic_count() {
+        let dir = std::env::temp_dir().join(format!("mo-job-memory-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A BMP header is enough: 14 bytes of file header, then size, width and height.
+        let bmp = |name: &str, w: i32, h: i32| {
+            let mut b = b"BM".to_vec();
+            b.resize(14, 0);
+            b.extend(40u32.to_le_bytes());
+            b.extend(w.to_le_bytes());
+            b.extend(h.to_le_bytes());
+            b.resize(64, 0);
+            let p = dir.join(name);
+            std::fs::write(&p, b).unwrap();
+            p
+        };
+        let small = bmp("small.bmp", 1000, 1000);
+        assert_eq!(
+            job_memory(&small, true),
+            (picture_job_memory(1_000_000, true), true)
+        );
+        let big = bmp("big.bmp", 8000, 6000);
+        assert!(!job_memory(&big, true).1, "its search waits for a turn");
+        assert!(job_memory(&big, false).1, "lossless: no search");
+        assert_eq!(job_memory(&dir.join("a.pdf"), true), (PAGE_COMMIT, false));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1449,6 +1723,7 @@ mod tests {
             ],
             opts,
             runner,
+            None,
         );
         let text = logs.join("\n");
         let s = engine.snapshot();
