@@ -10,6 +10,8 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 ## [Não lançado]
 
+## [3.9.0] - 2026-12-27
+
 ### Adicionado
 
 - **Atalho no menu Iniciar:** Sobre > Atalho pode adicionar o mediaopti ao menu Iniciar e
@@ -204,7 +206,8 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
   quando a pasta é a raiz de um disco (a pasta é carregada e o log diz por quê), e
   **Iniciar** pede confirmação nesse caso.
 
-[Não lançado]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.8.0...HEAD
+[Não lançado]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.9.0...HEAD
+[3.9.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.9.0
 [3.8.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.8.0
 [3.7.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.1
 [3.7.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.0

@@ -10,6 +10,8 @@ before 3.1.0 are described in their
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-27
+
 ### Added
 
 - **Start menu shortcut:** About > Shortcut can add mediaopti to the Start menu, and says when the
@@ -519,7 +521,8 @@ executable grows from 15.1 MB to 19.8 MB (unwinding, which lets an error stay wi
 
 - Code for systems other than Windows (it was never built or tested).
 
-[Unreleased]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.8.0...HEAD
+[Unreleased]: https://github.com/Guilherme-Weber/mediaopti/compare/v3.9.0...HEAD
+[3.9.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.9.0
 [3.8.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.8.0
 [3.7.1]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.1
 [3.7.0]: https://github.com/Guilherme-Weber/mediaopti/releases/tag/v3.7.0
