@@ -2,6 +2,7 @@
 
 use crate::engine::{ScanDto, ScanPhase, StateDto, Status};
 use crate::i18n;
+use crate::shortcut::StartMenu;
 use crate::taskbar::TaskbarProgress;
 use std::collections::VecDeque;
 use std::path::Path;
@@ -296,6 +297,8 @@ pub(super) enum AboutEvent {
     UpdateChecked(Result<Option<crate::update::Release>, String>),
     UpdateInstallStarted(String),
     UpdateInstallFinished(Result<(), String>),
+    StartMenuChecked(Result<StartMenu, String>),
+    StartMenuFailed(String),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -310,6 +313,9 @@ pub(super) struct AboutViewModel {
     pub(super) update_version: String,
     pub(super) update_text: String,
     pub(super) update_running: bool,
+    pub(super) start_menu_text: String,
+    /// The link's text; empty when there is nothing to do.
+    pub(super) start_menu_action: String,
 }
 
 #[derive(Default)]
@@ -322,6 +328,9 @@ pub(super) struct AboutState {
     tools_checking: bool,
     found_release: Option<crate::update::Release>,
     update: UpdateState,
+    /// `None` until the first check answers.
+    start_menu: Option<Result<StartMenu, String>>,
+    start_menu_error: Option<String>,
 }
 
 impl AboutState {
@@ -359,6 +368,11 @@ impl AboutState {
             AboutEvent::UpdateInstallFinished(Err(why)) => {
                 self.update = UpdateState::InstallError(why)
             }
+            AboutEvent::StartMenuChecked(state) => {
+                self.start_menu = Some(state);
+                self.start_menu_error = None;
+            }
+            AboutEvent::StartMenuFailed(why) => self.start_menu_error = Some(why),
         }
     }
 
@@ -399,6 +413,27 @@ impl AboutState {
                 i18n::trf("The update failed: {}. Nothing was changed.", &[why])
             }
         };
+        let (mut start_menu_text, start_menu_action) = match &self.start_menu {
+            None => (String::new(), String::new()),
+            Some(Ok(StartMenu::Here)) => {
+                (i18n::tr("mediaopti is in the Start menu."), String::new())
+            }
+            Some(Ok(StartMenu::Elsewhere(target))) => (
+                i18n::trf(
+                    "The Start menu shortcut opens another copy: {}.",
+                    &[&target.display()],
+                ),
+                i18n::tr("Point it to this copy"),
+            ),
+            // One that can't be read is created again.
+            Some(Ok(StartMenu::Missing) | Err(_)) => (
+                i18n::tr("mediaopti is not in the Start menu."),
+                i18n::tr("Add to Start menu"),
+            ),
+        };
+        if let Some(why) = &self.start_menu_error {
+            start_menu_text = i18n::trf("Could not add it to the Start menu: {}.", &[why]);
+        }
         AboutViewModel {
             tools_found: if self.tools_found.is_empty() {
                 i18n::tr("none")
@@ -420,6 +455,8 @@ impl AboutState {
                 .map_or_default(|r| r.version.clone()),
             update_text,
             update_running: self.update_running(),
+            start_menu_text,
+            start_menu_action,
         }
     }
 }
@@ -1309,6 +1346,54 @@ mod tests {
         assert!(about.update_running());
         about.apply(AboutEvent::UpdateInstallFinished(Err("network".into())));
         assert!(!about.update_running());
+    }
+
+    #[test]
+    fn the_start_menu_line_offers_only_what_is_left_to_do() {
+        let mut about = AboutState::default();
+        let mut shown = |event| {
+            about.apply(event);
+            let vm = about.render();
+            (vm.start_menu_text, vm.start_menu_action)
+        };
+        let checked = |state| AboutEvent::StartMenuChecked(Ok(state));
+        let missing = "mediaopti is not in the Start menu.".to_string();
+        let add = "Add to Start menu".to_string();
+
+        assert_eq!(
+            shown(checked(StartMenu::Missing)),
+            (missing.clone(), add.clone())
+        );
+        // A failure says why and can be tried again.
+        assert_eq!(
+            shown(AboutEvent::StartMenuFailed("Access is denied".into())),
+            (
+                "Could not add it to the Start menu: Access is denied.".into(),
+                add.clone()
+            )
+        );
+        assert_eq!(
+            shown(checked(StartMenu::Here)),
+            ("mediaopti is in the Start menu.".into(), String::new())
+        );
+        assert_eq!(
+            shown(checked(StartMenu::Elsewhere(
+                r"D:\old\mediaopti.exe".into()
+            ))),
+            (
+                r"The Start menu shortcut opens another copy: D:\old\mediaopti.exe.".into(),
+                "Point it to this copy".into()
+            )
+        );
+        assert_eq!(
+            shown(AboutEvent::StartMenuChecked(Err("damaged".into()))),
+            (missing, add)
+        );
+        let empty = AboutState::default().render();
+        assert_eq!(
+            (empty.start_menu_text, empty.start_menu_action),
+            Default::default()
+        );
     }
 
     #[test]

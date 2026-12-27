@@ -200,6 +200,8 @@ impl Controller {
         w.set_update_version(vm.update_version.into());
         w.set_update_text(vm.update_text.into());
         w.set_update_running(vm.update_running);
+        w.set_start_menu_text(vm.start_menu_text.into());
+        w.set_start_menu_action(vm.start_menu_action.into());
     }
 
     pub(super) fn start_install_update(&mut self) -> Option<crate::update::Release> {

@@ -10,6 +10,11 @@ before 3.1.0 are described in their
 
 ## [Unreleased]
 
+### Added
+
+- **Start menu shortcut:** About > Shortcut can add mediaopti to the Start menu, and says when the
+  shortcut there opens another copy.
+
 ### Changed
 
 - **Dependencies:** `zip` 9.10, `tokio` 1.54.2, `walkdir` 3.1.1 and the indirect ones to their

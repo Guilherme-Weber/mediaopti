@@ -10,6 +10,11 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Atalho no menu Iniciar:** Sobre > Atalho pode adicionar o mediaopti ao menu Iniciar e
+  avisa quando o atalho de lá abre outra cópia.
+
 ### Alterado
 
 - **Dependências:** `zip` 9.10, `tokio` 1.54.2, `walkdir` 3.1.1 e as indiretas nas versões
