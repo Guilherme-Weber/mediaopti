@@ -69,12 +69,21 @@ fn state_in(folder: &Path, exe: &Path) -> Result<StartMenu, String> {
         return Ok(StartMenu::Missing);
     }
     let target = target_of(&link).map_err(|e| reason(&e))?;
-    let same = target.to_string_lossy().to_lowercase() == exe.to_string_lossy().to_lowercase();
-    Ok(if same {
+    Ok(if same_file(&target, exe) {
         StartMenu::Here
     } else {
         StartMenu::Elsewhere(target)
     })
+}
+
+/// The same program, however its path is written: Windows expands short names (`RUNNER~1`) in
+/// a shortcut, and a mapped drive or a junction gives one file two paths.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        // One is gone (or its drive is): only the text is left to compare.
+        _ => a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase(),
+    }
 }
 
 /// Runs `work` with COM set up on this thread. Its interfaces must not outlive it.
@@ -155,12 +164,25 @@ mod tests {
             assert_eq!(state_in(&menu, &new), Ok(StartMenu::Missing));
             create_in(&menu, &old).unwrap();
             assert_eq!(state_in(&menu, &old), Ok(StartMenu::Here));
-            assert_eq!(state_in(&menu, &new), Ok(StartMenu::Elsewhere(old.clone())));
+            // The path shown is the old copy's, as Windows spells it.
+            let Ok(StartMenu::Elsewhere(shown)) = state_in(&menu, &new) else {
+                panic!("the shortcut opens the old copy");
+            };
+            assert_eq!(shown.canonicalize().unwrap(), old.canonicalize().unwrap());
             create_in(&menu, &new).unwrap();
             assert_eq!(state_in(&menu, &new), Ok(StartMenu::Here));
             // Windows paths don't tell upper from lower case.
             let upper = PathBuf::from(new.to_string_lossy().to_uppercase());
             assert_eq!(state_in(&menu, &upper), Ok(StartMenu::Here));
+            // One file, another path to it.
+            let around = dir.join("old copy").join("..").join("cópia nova");
+            assert_eq!(
+                state_in(&menu, &around.join("mediaopti.exe")),
+                Ok(StartMenu::Here)
+            );
+            // The copy it opens was deleted: still not this one.
+            std::fs::remove_file(&new).unwrap();
+            assert!(matches!(state_in(&menu, &old), Ok(StartMenu::Elsewhere(_))));
         });
         assert_eq!(std::fs::read_dir(&menu).unwrap().count(), 1);
     }
