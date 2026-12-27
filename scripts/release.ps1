@@ -20,7 +20,7 @@
 # Without -Publish it stops after step 6 and puts Cargo.toml/Cargo.lock back (a dry run).
 #
 # A -Publish run that stops after the release commit (GitHub unreachable, CI failing for a passing
-# reason) goes on with the same command plus -Resume. dist\release-<version>.json, written at the
+# reason) goes on with the same command plus -Resume. dist\release-<version>.json, written around the
 # commit, holds the commit that passed steps 1-6 and the local zip's SHA-256: -Resume skips those
 # steps and takes 7 and 8 up again, looking at what GitHub already has before each action. It
 # only ever goes on with that very commit.
@@ -75,6 +75,22 @@ function Get-ReleasePullRequest {
 function Test-ChecksListed([int]$Number) {
     $ErrorActionPreference = 'Continue'
     [bool](gh pr checks $Number --repo $repo 2>$null)
+}
+
+# What was checked, for -Resume.
+function Save-State([hashtable]$State) {
+    [IO.File]::WriteAllText($stateFile, ($State | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+}
+# The release commit of a run that stopped between making it and noting it: the tip of the release
+# branch, if it is the checked files on top of the checked main.
+function Find-ReleaseCommit($State) {
+    $line = Run { git log -1 '--format=%H %T %P' $releaseBranch -- } "reading $releaseBranch"
+    $commit, $tree, $parents = $line -split ' '
+    if ($commit -eq $State.base) {
+        throw "the release commit was never made. To start over: git restore --staged --worktree Cargo.toml Cargo.lock; git switch main; git branch -D $releaseBranch; delete $stateFile; run without -Resume"
+    }
+    if ($tree -ne $State.tree -or "$parents" -ne $State.base) { throw "$releaseBranch is not at the commit that was checked" }
+    $commit
 }
 
 # Steps 7 (after the commit) and 8. Every action first looks at whether it was already done, so
@@ -185,8 +201,8 @@ if ($Resume) {
     Step "Resume $Version"
     if (-not (Test-Path $stateFile)) { throw "nothing to resume: $stateFile not found (run without -Resume)" }
     $state = Get-Content $stateFile -Raw | ConvertFrom-Json
-    $releaseCommit = $state.commit
     if ($state.version -ne $Version) { throw "$stateFile is for $($state.version)" }
+    $releaseCommit = if ($state.commit) { $state.commit } else { Find-ReleaseCommit $state }
     if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $state.zipSha256) { throw "$zip is not the zip that was checked" }
     $dirty = @(Run { git status --porcelain } 'git status')
     if ($dirty) { throw "uncommitted changes: $($dirty -join ', ')" }
@@ -280,11 +296,19 @@ try {
     Step 'Release commit'
     Run { git switch -q -c $releaseBranch } 'git switch'
     Run { git add Cargo.toml Cargo.lock @changelogs } 'git add'
-    Run { git commit -q -m "chore(release): $Version" } 'git commit'
-    $releaseCommit = (git rev-parse HEAD).Trim()
-    # From here on -Resume can take over: what was checked is this commit and this zip.
-    $state = @{ version = $Version; commit = $releaseCommit; zipSha256 = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() }
-    [IO.File]::WriteAllText($stateFile, ($state | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+    # From here on -Resume can take over: what was checked is this commit and this zip. Noted before
+    # the commit too, by its files and parent, so that a stop right after it can also be resumed.
+    $state = @{
+        version = $Version
+        zipSha256 = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        base = Run { git rev-parse HEAD } 'git rev-parse'
+        tree = Run { git write-tree } 'git write-tree'
+    }
+    Save-State $state
+    try { Run { git commit -q -m "chore(release): $Version" } 'git commit' } catch { Remove-Item $stateFile; throw }
+    $releaseCommit = Run { git rev-parse HEAD } 'git rev-parse'
+    $state.commit = $releaseCommit
+    Save-State $state
     Complete-Release
 }
 finally {
