@@ -270,6 +270,9 @@ msgstr "Deixa uma biblioteca de mídia menor. Um arquivo só é substituído qua
 msgid "Updates"
 msgstr "Atualizações"
 
+msgid "Shortcut"
+msgstr "Atalho"
+
 msgid "What's new"
 msgstr "Novidades"
 
@@ -413,6 +416,24 @@ msgstr "Escolha a pasta para os originais substituídos"
 
 msgid "Version {} is available."
 msgstr "A versão {} está disponível."
+
+msgid "mediaopti is in the Start menu."
+msgstr "O mediaopti está no menu Iniciar."
+
+msgid "mediaopti is not in the Start menu."
+msgstr "O mediaopti não está no menu Iniciar."
+
+msgid "Add to Start menu"
+msgstr "Adicionar ao menu Iniciar"
+
+msgid "The Start menu shortcut opens another copy: {}."
+msgstr "O atalho do menu Iniciar abre outra cópia: {}."
+
+msgid "Point it to this copy"
+msgstr "Apontar para esta cópia"
+
+msgid "Could not add it to the Start menu: {}."
+msgstr "Não foi possível adicionar ao menu Iniciar: {}."
 
 msgid "mediaopti is up to date."
 msgstr "O mediaopti está atualizado."
@@ -1454,6 +1475,14 @@ msgstr "Baixado {} de css-ig.net para {}"
 msgctxt "log"
 msgid "Update failed: {}; nothing was changed"
 msgstr "A atualização falhou: {}; nada foi alterado"
+
+msgctxt "log"
+msgid "Start menu shortcut created"
+msgstr "Atalho do menu Iniciar criado"
+
+msgctxt "log"
+msgid "Start menu shortcut not created: {}"
+msgstr "O atalho do menu Iniciar não foi criado: {}"
 
 msgctxt "log"
 msgid "Updating to mediaopti {}"

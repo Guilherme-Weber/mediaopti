@@ -104,6 +104,10 @@ Cada tipo (vídeos, imagens, áudios, documentos) tem a própria chave liga/desl
 - **Atualizações**: a versão mais nova no GitHub. **Atualizar e reiniciar** baixa a versão,
   confere o SHA-256, substitui os arquivos do programa e reinicia; configurações e histórico são
   mantidos. Só fica disponível enquanto nenhum lote está na fila ou rodando.
+- **Atalho**: **Adicionar ao menu Iniciar** cria um atalho no menu Iniciar do seu usuário do
+  Windows. Se a pasta do app mudou de lugar, ou se o atalho abre outra cópia, o cartão avisa e
+  **Apontar para esta cópia** corrige. Para remover, clique com o botão direito no atalho no menu
+  Iniciar e apague o arquivo do local dele.
 - **Ferramentas**: cada ferramenta externa com a versão e a origem. O pingo e o beeim são
   verificados uma vez por semana e só são instalados quando você clica em **Instalar**.
 - **Dados**: a pasta de dados e os logs, e **Esquecer o histórico de processados**, que torna

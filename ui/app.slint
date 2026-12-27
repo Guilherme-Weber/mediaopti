@@ -64,6 +64,9 @@ export component AppWindow inherits Window {
     // The newer version found, or empty.
     in property <string> update-version;
     in property <bool> update-running;
+    // The Start menu shortcut: its state, and what the link does (empty: nothing to do).
+    in property <string> start-menu-text;
+    in property <string> start-menu-action;
     // ---- advanced page (reached from About)
     in-out property <bool> gpu-decoding: true;
     in-out property <bool> drop-data: false;
@@ -140,6 +143,7 @@ export component AppWindow inherits Window {
     callback open-logs();
     callback check-update();
     callback install-update();
+    callback add-to-start-menu();
     callback check-tools();
     callback install-tools();
     // The tools in two columns: the first half, then the rest.
@@ -976,6 +980,22 @@ export component AppWindow inherits Window {
                             font-size: 12px;
                             color: Theme.text-tertiary;
                             wrap: word-wrap;
+                        }
+                    }
+
+                    if root.start-menu-text != "": Card {
+                        SectionTitle { glyph: "\u{E71B}"; text: @tr("Shortcut"); }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                text: root.start-menu-text;
+                                font-size: 13px;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            if root.start-menu-action != "": LinkText { text: root.start-menu-action; clicked => { root.add-to-start-menu(); } }
                         }
                     }
 

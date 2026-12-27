@@ -100,6 +100,10 @@ Each type (videos, images, audio, documents) has its own on/off switch.
 - **Updates**: the newest release on GitHub. **Update and restart** downloads it, checks its
   SHA-256, replaces the program files and restarts; settings and history are kept. It is
   available only while no batch is queued or running.
+- **Shortcut**: **Add to Start menu** creates a shortcut in the Start menu of your Windows user. If
+  the app's folder was moved, or the shortcut opens another copy, the card says so and **Point it
+  to this copy** corrects it. To remove it, right-click it in the Start menu and delete the file
+  from its location.
 - **Tools**: each external tool with its version and source. pingo and beeim are checked for
   new versions once a week and installed only when **Install** is clicked.
 - **Data**: the data folder and logs, and **Forget processed history**, which makes every file

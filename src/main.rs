@@ -50,6 +50,11 @@ mod pdf;
 mod progress;
 #[expect(
     unsafe_code,
+    reason = "COM shell links (IShellLinkW) and the Start menu's folder"
+)]
+mod shortcut;
+#[expect(
+    unsafe_code,
     reason = "the Win32 adapter: Recycle Bin, job objects, file and volume calls"
 )]
 mod system;

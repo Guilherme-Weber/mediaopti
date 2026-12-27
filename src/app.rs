@@ -279,6 +279,15 @@ pub fn run(data_dir: &Path, launch: Launch) -> Result<(), slint::PlatformError> 
         });
     }
     {
+        // The Start menu shortcut: what is there now, and the link that creates it.
+        let check = inbox.clone();
+        std::thread::spawn(move || {
+            check.push_about(AboutEvent::StartMenuChecked(crate::shortcut::check()));
+        });
+        let (engine, inbox) = (engine.clone(), inbox.clone());
+        window.on_add_to_start_menu(move || add_to_start_menu(&engine, &inbox));
+    }
+    {
         let engine = engine.clone();
         window.on_install_update(move || install_update(&engine, &inbox));
     }
@@ -725,6 +734,23 @@ fn install_update(engine: &Arc<Engine>, inbox: &Arc<Inbox>) {
             engine.log(format!("Update failed: {why}; nothing was changed"));
         }
         inbox.push_about(AboutEvent::UpdateInstallFinished(result));
+    });
+}
+
+/// Creates the Start menu shortcut in the background and shows the result on the About page.
+fn add_to_start_menu(engine: &Arc<Engine>, inbox: &Arc<Inbox>) {
+    let (engine, inbox) = (engine.clone(), inbox.clone());
+    std::thread::spawn(move || {
+        inbox.push_about(match crate::shortcut::create() {
+            Ok(()) => {
+                engine.log("Start menu shortcut created");
+                AboutEvent::StartMenuChecked(Ok(crate::shortcut::StartMenu::Here))
+            }
+            Err(why) => {
+                engine.log(format!("Start menu shortcut not created: {why}"));
+                AboutEvent::StartMenuFailed(why)
+            }
+        });
     });
 }
 
