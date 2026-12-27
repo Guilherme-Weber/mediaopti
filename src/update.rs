@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 const LATEST: &str = "https://api.github.com/repos/Guilherme-Weber/mediaopti/releases/latest";
+/// How many requests are left; asking doesn't count as one, and works when none are.
+const LIMITS: &str = "https://api.github.com/rate_limit";
 /// Folder in the app's folder where the download is unpacked (same drive: renames, no copies).
 const STAGE: &str = ".mediaopti-update";
 /// Suffix of a replaced file until the next start removes it.
@@ -31,6 +33,17 @@ pub struct Release {
     pub sha256: String,
 }
 
+/// Why the latest release could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckError {
+    /// GitHub takes 60 requests an hour from one address without a sign-in, shared by every
+    /// program there. `again`: the local time (HH:MM) from which it answers.
+    Limited {
+        again: String,
+    },
+    Other(String),
+}
+
 static RESTART: AtomicBool = AtomicBool::new(false);
 /// Held while files are being swapped: the app waits for it before exiting.
 static SWAPPING: Mutex<()> = Mutex::new(());
@@ -48,22 +61,58 @@ pub fn app_exe() -> Option<PathBuf> {
 }
 
 /// Asks GitHub for the latest release. `Ok(None)`: this version is the latest. Blocking.
-pub fn check(scratch: &Path) -> Result<Option<Release>, String> {
+pub fn check(scratch: &Path) -> Result<Option<Release>, CheckError> {
     check_against(scratch, env!("CARGO_PKG_VERSION"))
 }
 
+fn check_against(scratch: &Path, current: &str) -> Result<Option<Release>, CheckError> {
+    fetch(LATEST, scratch)
+        .and_then(|json| parse_release(&json, current))
+        .map_err(|why| {
+            let refused = why.contains("403") || why.contains("429");
+            let wait = refused
+                .then(|| fetch(LIMITS, scratch).ok())
+                .flatten()
+                .and_then(|json| limit_wait(&json, unix_now()));
+            match wait {
+                Some(secs) => CheckError::Limited {
+                    again: crate::system::local_clock_in(secs),
+                },
+                None => CheckError::Other(why),
+            }
+        })
+}
+
+/// The text GitHub answers at `url`.
 #[expect(
     clippy::disallowed_methods,
-    reason = "removes the release JSON the check downloaded"
+    reason = "removes the JSON the check downloaded"
 )]
-fn check_against(scratch: &Path, current: &str) -> Result<Option<Release>, String> {
+fn fetch(url: &str, scratch: &Path) -> Result<String, String> {
     std::fs::create_dir_all(scratch).map_err(|e| e.to_string())?;
     let json_path = scratch.join(format!("latest-release.{}.json", std::process::id()));
-    let result = crate::tools::url_download(LATEST, &json_path)
-        .and_then(|()| std::fs::read_to_string(&json_path).map_err(|e| e.to_string()))
-        .and_then(|json| parse_release(&json, current));
+    let result = crate::tools::url_download(url, &json_path)
+        .and_then(|()| std::fs::read_to_string(&json_path).map_err(|e| e.to_string()));
     let _ = std::fs::remove_file(&json_path);
     result
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Seconds until GitHub answers again, when its hourly limit is what refused the request.
+fn limit_wait(json: &str, now: u64) -> Option<u64> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let core = &value["resources"]["core"];
+    if core["remaining"].as_u64()? > 0 {
+        return None;
+    }
+    // More than its one-hour window means that this computer's clock is wrong.
+    let wait = core["reset"].as_u64()?.saturating_sub(now);
+    Some(wait.min(3600))
 }
 
 fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
@@ -427,6 +476,28 @@ mod tests {
             "no SHA-256, no install"
         );
         assert!(parse_release("not json", "3.0.7").is_err());
+    }
+
+    #[test]
+    fn the_hourly_limit_is_told_from_other_refusals() {
+        let answer = |remaining: u64| {
+            serde_json::json!({ "resources": {
+                "core": { "limit": 60, "remaining": remaining, "reset": 1_798_404_942_u64, "used": 60 },
+                "search": { "limit": 10, "remaining": 10, "reset": 1_798_404_800_u64, "used": 0 }
+            }})
+            .to_string()
+        };
+        let now = 1_798_404_740;
+        assert_eq!(limit_wait(&answer(0), now), Some(202));
+        assert_eq!(limit_wait(&answer(0), now + 500), Some(0), "just reset");
+        assert_eq!(limit_wait(&answer(0), 0), Some(3600), "a wrong clock");
+        assert_eq!(
+            limit_wait(&answer(3), now),
+            None,
+            "refused for another reason"
+        );
+        assert_eq!(limit_wait("{}", now), None);
+        assert_eq!(limit_wait("not json", now), None);
     }
 
     #[test]

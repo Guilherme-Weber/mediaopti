@@ -4,6 +4,7 @@ use crate::engine::{ScanDto, ScanPhase, StateDto, Status};
 use crate::i18n;
 use crate::shortcut::StartMenu;
 use crate::taskbar::TaskbarProgress;
+use crate::update::CheckError;
 use std::collections::VecDeque;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -276,7 +277,7 @@ pub(super) enum UpdateState {
     Checking,
     Available(crate::update::Release),
     UpToDate,
-    CheckError(String),
+    CheckError(CheckError),
     Installing(String),
     Restarting,
     InstallError(String),
@@ -294,7 +295,7 @@ pub(super) enum AboutEvent {
         available: bool,
     },
     UpdateChecking,
-    UpdateChecked(Result<Option<crate::update::Release>, String>),
+    UpdateChecked(Result<Option<crate::update::Release>, CheckError>),
     UpdateInstallStarted(String),
     UpdateInstallFinished(Result<(), String>),
     StartMenuChecked(Result<StartMenu, String>),
@@ -404,7 +405,13 @@ impl AboutState {
             UpdateState::Checking => i18n::tr("Checking for updates…"),
             UpdateState::Available(r) => i18n::trf("Version {} is available.", &[&r.version]),
             UpdateState::UpToDate => i18n::tr("mediaopti is up to date."),
-            UpdateState::CheckError(why) => i18n::trf("Could not check for updates: {}.", &[why]),
+            UpdateState::CheckError(CheckError::Limited { again }) => i18n::trf(
+                "GitHub's hourly limit of requests from your network was reached. Try again after {}.",
+                &[again],
+            ),
+            UpdateState::CheckError(CheckError::Other(why)) => {
+                i18n::trf("Could not check for updates: {}.", &[why])
+            }
             UpdateState::Installing(version) => {
                 i18n::trf("Downloading and installing version {}…", &[version])
             }
@@ -1346,6 +1353,25 @@ mod tests {
         assert!(about.update_running());
         about.apply(AboutEvent::UpdateInstallFinished(Err("network".into())));
         assert!(!about.update_running());
+    }
+
+    #[test]
+    fn a_failed_check_says_what_to_do_about_the_limit() {
+        let shown = |error| {
+            let mut about = AboutState::default();
+            about.apply(AboutEvent::UpdateChecked(Err(error)));
+            about.render().update_text
+        };
+        assert_eq!(
+            shown(CheckError::Limited {
+                again: "17:56".into()
+            }),
+            "GitHub's hourly limit of requests from your network was reached. Try again after 17:56."
+        );
+        assert_eq!(
+            shown(CheckError::Other("no connection".into())),
+            "Could not check for updates: no connection."
+        );
     }
 
     #[test]

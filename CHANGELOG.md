@@ -24,6 +24,9 @@ before 3.1.0 are described in their
 
 - **Tool versions in a narrow window:** the list in About > Tools cut some of them ("4..." for
   4.1.5). It now uses one column when two don't fit.
+- **GitHub's limit when checking for updates:** GitHub answers 60 requests an hour per network
+  without a sign-in. About showed "curl: (22) ... error: 403"; it now names the limit and says
+  from what time to try again.
 
 ## [3.8.0] - 2026-12-22
 

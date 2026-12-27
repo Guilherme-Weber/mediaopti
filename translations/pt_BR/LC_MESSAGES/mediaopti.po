@@ -438,6 +438,9 @@ msgstr "Não foi possível adicionar ao menu Iniciar: {}."
 msgid "mediaopti is up to date."
 msgstr "O mediaopti está atualizado."
 
+msgid "GitHub's hourly limit of requests from your network was reached. Try again after {}."
+msgstr "O limite de consultas por hora do GitHub para a sua rede foi atingido. Tente de novo depois das {}."
+
 msgid "Could not check for updates: {}."
 msgstr "Não foi possível procurar atualizações: {}."
 
