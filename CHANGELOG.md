@@ -18,7 +18,9 @@ before 3.1.0 are described in their
 ### Changed
 
 - **Dependencies:** `zip` 9.10, `tokio` 1.54.2, `walkdir` 3.1.1 and the indirect ones to their
-  latest compatible versions at least 7 days old. No change in what is written.
+  latest compatible versions at least 7 days old. `field-offset` 0.3.8 (used by Slint) was taken
+  on its release day, because the author withdrew the earlier versions over a memory-safety flaw.
+  No change in what is written.
 
 ### Fixed
 
