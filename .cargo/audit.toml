@@ -12,6 +12,9 @@ ignore = [
     "RUSTSEC-2026-0370", # zvariant: AT-SPI accessibility (zbus, accesskit_unix)
     "RUSTSEC-2026-0371", # zbus_names: same
     "RUSTSEC-2026-0372", # zvariant_derive: same
+    # Vulnerable, in Cargo.lock for Linux targets only (never built for Windows). Fixed in zbus
+    # 6.9, but Slint 1.19 needs zbus 5: remove this once a Slint release takes the fixed one.
+    "RUSTSEC-2026-0724", # zbus: D-Bus, for i-slint-backend-winit and accesskit_unix
 ]
 
 [output]
