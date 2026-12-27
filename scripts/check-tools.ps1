@@ -7,12 +7,20 @@
 # counts as "not checked": the closing line release.ps1 waits for is printed only when every
 # tool was really compared.
 #
+# GitHub is asked through gh, signed in: without a sign-in it allows 60 requests an hour per
+# address, shared with everything else on the network.
+#
 # Usage: powershell -ExecutionPolicy Bypass -File scripts/check-tools.ps1
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $outdated = 0
 $unchecked = @()
+function Get-GitHub([string]$Path) {
+    $json = gh api $Path
+    if ($LASTEXITCODE -ne 0) { throw "gh api $Path failed: $json" }
+    $json | ConvertFrom-Json
+}
 
 # Scoop: oxipng, ect, mozjpeg, gifsicle, libjxl (ssimulacra2), flac, 7zip, qpdf, mupdf.
 $apps = 'oxipng', 'ect', 'mozjpeg', 'gifsicle', 'libjxl', 'flac', '7zip', 'qpdf', 'mupdf'
@@ -33,7 +41,7 @@ foreach ($s in $status) {
 $fetch = Get-Content (Join-Path $PSScriptRoot 'fetch-tools.ps1') -Raw
 $optivorbis = [regex]::Match($fetch, 'OptiVorbis/releases/download/v([\d.]+)/').Groups[1].Value
 try {
-    $latest = (Invoke-RestMethod 'https://api.github.com/repos/OptiVorbis/OptiVorbis/releases/latest' -Headers @{ 'User-Agent' = 'mediaopti-check' }).tag_name.TrimStart('v')
+    $latest = (Get-GitHub 'repos/OptiVorbis/OptiVorbis/releases/latest').tag_name.TrimStart('v')
     if ($latest -ne $optivorbis) {
         Write-Host "OptiVorbis: $optivorbis -> $latest (fetch-tools.ps1; package.ps1 reads it from there)" -ForegroundColor Yellow
         $outdated++
@@ -43,13 +51,13 @@ try {
 $versionsFile = Join-Path (Join-Path $root 'bin') 'versions.json'
 $built = if (Test-Path $versionsFile) { (Get-Content $versionsFile -Raw | ConvertFrom-Json).cjpegli } else { $null }
 try {
-    $head = Invoke-RestMethod 'https://api.github.com/repos/google/jpegli/commits/main' -Headers @{ 'User-Agent' = 'mediaopti-check' }
+    $head = Get-GitHub 'repos/google/jpegli/commits/main'
     $sha = $head.sha.Substring(0, 8)
     if (-not $built -or $built -notmatch $sha) {
         Write-Host "jpegli: built $built, main is $sha ($($head.commit.committer.date.ToString().Substring(0, 10))) - check its commits, then scripts/build-jpegli.ps1" -ForegroundColor Yellow
         $outdated++
     }
-    $releases = Invoke-RestMethod 'https://api.github.com/repos/google/jpegli/releases' -Headers @{ 'User-Agent' = 'mediaopti-check' }
+    $releases = Get-GitHub 'repos/google/jpegli/releases'
     if (@($releases).Count -gt 0) { Write-Host "jpegli now publishes releases ($(@($releases)[0].tag_name)): a build could be pinned to one" -ForegroundColor Yellow }
 } catch { $unchecked += "jpegli ($($_.Exception.Message))" }
 
