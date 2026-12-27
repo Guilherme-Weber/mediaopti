@@ -15,16 +15,17 @@
 #[cfg(not(windows))]
 compile_error!("mediaopti is a Windows app");
 
-/// A test that needs something this machine lacks (bin/ffmpeg.exe, an image tool, a D:
-/// drive) skips itself and passes. With MEDIAOPTI_REQUIRE_TOOLS set (a development machine,
-/// before a release), it fails instead: a green run then means every test really ran.
+/// For a test that can't run here: fails it, unless the skip was asked for
+/// ([`test_skip::skip`]). `skip_test!("ffmpeg not found")` is for a tool that is not installed,
+/// `skip_test!(machine: "...")` for what the computer itself can't offer.
 #[cfg(test)]
 macro_rules! skip_test {
-    ($($why:tt)*) => {{
-        let why = format!($($why)*);
-        assert!(std::env::var_os("MEDIAOPTI_REQUIRE_TOOLS").is_none(), "MEDIAOPTI_REQUIRE_TOOLS is set but the test would skip: {why}");
-        eprintln!("skipping: {why}");
-    }};
+    (machine: $why:literal) => {
+        crate::test_skip::skip(crate::test_skip::MACHINE, $why)
+    };
+    ($why:literal) => {
+        crate::test_skip::skip(crate::test_skip::TOOLS, $why)
+    };
 }
 
 mod app;
@@ -56,6 +57,8 @@ mod system;
 mod taskbar;
 #[cfg(test)]
 mod test_dir;
+#[cfg(test)]
+mod test_skip;
 mod tools;
 mod toolver;
 mod update;

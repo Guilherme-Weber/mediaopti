@@ -214,6 +214,10 @@ if ($Resume) {
     return
 }
 
+# Every test must really run here: one that lacks a tool fails, unless a skip was asked for.
+$skips = @(Get-ChildItem Env:MEDIAOPTI_SKIP_* | ForEach-Object { $_.Name })
+if ($skips) { throw "a release runs every test: remove $($skips -join ', ')" }
+
 Step 'Working tree'
 if (Test-Path $stateFile) {
     throw "an earlier run for $Version stopped after its checks: add -Resume to go on with it. To start over instead, close its pull request, delete $releaseBranch here and on origin, and delete $stateFile"
@@ -276,9 +280,7 @@ try {
     Step 'Clippy'
     Run { cargo clippy --all-targets -- -D warnings } 'clippy'
     Step 'Tests'
-    # Every test must really run here: one that would skip (a missing tool) fails instead.
-    $env:MEDIAOPTI_REQUIRE_TOOLS = '1'
-    try { Run { cargo test } 'tests' } finally { Remove-Item Env:MEDIAOPTI_REQUIRE_TOOLS }
+    Run { cargo test } 'tests'
     Step 'Dependency audit'
     if (-not (Get-Command cargo-audit -ErrorAction SilentlyContinue)) { throw 'cargo-audit not found: cargo install cargo-audit --locked' }
     Run { cargo audit } 'cargo audit'

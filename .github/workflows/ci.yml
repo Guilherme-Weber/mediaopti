@@ -1,9 +1,9 @@
 name: ci
 
 # Formatting, lint, the tests that need nothing installed and the dependency audit. GitHub's runners have neither the bundled
-# ffmpeg (bin/, not in the repository) nor the image tools nor an NVIDIA GPU: those tests skip
-# themselves here. The full suite runs on the development machine (release.ps1 sets
-# MEDIAOPTI_REQUIRE_TOOLS so none may skip there).
+# ffmpeg (bin/, not in the repository) nor the image tools nor an NVIDIA GPU: MEDIAOPTI_SKIP_TOOLS
+# skips those tests here, and each says NOT VALIDATED in the log. The full suite runs on the
+# development machine (release.ps1 refuses to run with a skip).
 on:
   push:
   pull_request:
@@ -21,6 +21,8 @@ jobs:
     # Pinned image, toolchain from rust-toolchain.toml and actions pinned by commit SHA
     # (Dependabot keeps them current, .github/dependabot.yml).
     runs-on: windows-2025
+    env:
+      MEDIAOPTI_SKIP_TOOLS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
