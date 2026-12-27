@@ -26,6 +26,9 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 - **Versões das ferramentas na janela estreita:** a lista em Sobre > Ferramentas cortava algumas
   ("4..." em vez de 4.1.5). Agora ela usa uma coluna quando duas não cabem.
+- **Limite do GitHub ao procurar atualizações:** sem login, o GitHub responde 60 consultas por
+  hora por rede. A página Sobre mostrava "curl: (22) ... error: 403"; agora ela explica o limite
+  e diz a partir de que horas tentar de novo.
 
 ## [3.8.0] - 2026-12-22
 

@@ -1156,6 +1156,18 @@ pub fn local_time_hms() -> String {
     format!("{h:02}:{m:02}:{s:02}")
 }
 
+/// The local clock `secs` from now as HH:MM, rounded up to the minute.
+pub fn local_clock_in(secs: u64) -> String {
+    let (_, _, _, h, m, s) = local_time();
+    clock_after((h, m, s), secs)
+}
+
+fn clock_after((h, m, s): (u16, u16, u16), secs: u64) -> String {
+    let at = u64::from(h) * 3600 + u64::from(m) * 60 + u64::from(s) + secs;
+    let minutes = at.div_ceil(60) % (24 * 60);
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
 /// Local date and time as YYYY-MM-DD HH:MM:SS, for log files.
 pub fn local_datetime() -> String {
     let (y, mo, d, h, mi, s) = local_time();
@@ -1171,6 +1183,13 @@ pub fn local_timestamp_compact() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_later_clock_time_is_rounded_up_and_passes_midnight() {
+        assert_eq!(clock_after((17, 52, 20), 202), "17:56");
+        assert_eq!(clock_after((9, 5, 0), 0), "09:05");
+        assert_eq!(clock_after((23, 59, 30), 45), "00:01");
+    }
 
     #[test]
     fn restores_dates_and_readonly_flag() {
