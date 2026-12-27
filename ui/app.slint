@@ -149,6 +149,7 @@ export component AppWindow inherits Window {
     // The tools in two columns: the first half, then the rest.
     in property <[ToolRow]> tool-rows;
     in property <[ToolRow]> tool-rows-right;
+    property <bool> tools-in-two: root.width - (root.nav-compact ? 64px : 220px) >= 800px;
     // New pingo/beeim versions: a line, whether they can be installed, a check running.
     in property <string> tools-new-text;
     in property <bool> tools-new;
@@ -1004,20 +1005,26 @@ export component AppWindow inherits Window {
                         if root.tool-rows.length == 0: Text { text: @tr("Found: ") + root.tools-found; font-size: 13px; color: Theme.text-secondary; wrap: word-wrap; }
                         // Two compact columns in a well (16 rows in one column left the right
                         // half empty and pushed Data off the page); a hairline before the footer.
+                        // Below 800px of page the longest version (cjpegli's, with a date) no
+                        // longer fits in half of it: one column then, so none is cut.
                         if root.tool-rows.length > 0: Rectangle {
                             background: Theme.well-background;
                             border-radius: Theme.radius-small;
                             HorizontalLayout {
                                 padding: 12px;
                                 spacing: 32px;
+                                // Equal halves, whatever each one's texts would prefer.
                                 VerticalLayout {
                                     spacing: 6px;
+                                    preferred-width: 0px;
                                     horizontal-stretch: 1;
                                     alignment: LayoutAlignment.start;
                                     for row in root.tool-rows: ToolLine { tool: row; }
+                                    for row in root.tools-in-two ? [] : root.tool-rows-right: ToolLine { tool: row; }
                                 }
-                                VerticalLayout {
+                                if root.tools-in-two: VerticalLayout {
                                     spacing: 6px;
+                                    preferred-width: 0px;
                                     horizontal-stretch: 1;
                                     alignment: LayoutAlignment.start;
                                     for row in root.tool-rows-right: ToolLine { tool: row; }
