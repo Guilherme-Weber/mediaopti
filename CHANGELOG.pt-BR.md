@@ -18,7 +18,9 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 ### Alterado
 
 - **Dependências:** `zip` 9.10, `tokio` 1.54.2, `walkdir` 3.1.1 e as indiretas nas versões
-  compatíveis mais recentes com pelo menos 7 dias. Nenhuma mudança no que é gravado.
+  compatíveis mais recentes com pelo menos 7 dias. A `field-offset` 0.3.8 (usada pelo Slint)
+  entrou no dia em que saiu, porque o autor retirou as versões anteriores por uma falha de
+  segurança de memória. Nenhuma mudança no que é gravado.
 
 ### Corrigido
 
