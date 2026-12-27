@@ -1323,7 +1323,7 @@ mod tests {
         let other = Path::new(r"D:\");
         let temp = std::env::temp_dir();
         if !other.exists() || temp.starts_with(other) {
-            skip_test!("needs a D: drive other than the temp folder's");
+            skip_test!(machine: "needs a D: drive other than the temp folder's");
             return;
         }
         let src = crate::test_dir::TestDir::new_in(&temp, "xdrive");

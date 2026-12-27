@@ -41,12 +41,20 @@ cargo llvm-cov --locked --summary-only   # coverage (82.7% of lines on 2026-12-1
 The code follows rustfmt's default style (`cargo fmt` before a commit). Clippy runs with
 warnings as errors. A warning is solved, not silenced: `#[allow]` is itself a warning
 (`allow_attributes` in `Cargo.toml`), and the few exceptions are `#[expect(..., reason = "...")]`,
-which fails once the warning it expects is gone. Tests that need a missing tool skip themselves and say so;
-set `MEDIAOPTI_REQUIRE_TOOLS=1` to make any skip fail (as `scripts/release.ps1` does). A test
-works in a `test_dir::TestDir`, a temp folder that is removed however the test ends
-(`src/architecture.rs` refuses one made by hand); `MEDIAOPTI_KEEP_TEST_DIRS=1` keeps the
-folders, to look into a failure. CI runs
-the formatting check, Clippy, `cargo audit`, the non-GPU tests and a coverage summary (no
+which fails once the warning it expects is gone.
+
+A test that needs a missing tool fails, because a skipped test would be reported as passed.
+`MEDIAOPTI_SKIP_TOOLS=1` skips the tests whose tool is not installed, and
+`MEDIAOPTI_SKIP_MACHINE=1` the ones that need what the computer lacks (a second drive); each
+skipped test says `NOT VALIDATED` in the output. `scripts/release.ps1` refuses to run with either.
+
+A test works in a `test_dir::TestDir`, a temp folder that is removed however the test ends
+(`src/architecture.rs` refuses one made by hand). A folder that can't be removed, because a file
+in it is still open, fails the test. `MEDIAOPTI_KEEP_TEST_DIRS=1` keeps the folders, to look into
+a failure.
+
+CI runs the formatting check, Clippy, `cargo audit`, the tests that need no tools
+(`MEDIAOPTI_SKIP_TOOLS=1`) and a coverage summary (no
 fixed target: a drop in a module a change touches is a reason to look at it) on every push, and rejects text files containing
 control characters.
 
@@ -196,8 +204,8 @@ publish a new bundle with `pwsh -File scripts/tools-bundle.ps1 -Publish` (a `too
 prerelease) and commit `tools-bundle.json` through a pull request.
 
 `scripts/release.ps1 -Version X.Y.Z -Notes notes.md` checks the working tree and tool versions,
-checks that the tools here are the files of the pinned bundle, runs Clippy, runs tests with
-`MEDIAOPTI_REQUIRE_TOOLS=1`, runs `cargo audit`, packages a local zip with the bundle, and stops
+checks that the tools here are the files of the pinned bundle, runs Clippy, runs every test (it
+refuses `MEDIAOPTI_SKIP_*`), runs `cargo audit`, packages a local zip with the bundle, and stops
 for inspection. Move `[Unreleased]` to `[X.Y.Z] - date` in both changelogs first (left
 uncommitted: they go into the release commit). Passing `-Publish` also commits
 `chore(release): X.Y.Z` on a `release/X.Y.Z` branch, opens a pull request, waits for CI and

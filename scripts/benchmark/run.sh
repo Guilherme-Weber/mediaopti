@@ -29,7 +29,7 @@ mo() { # config set [env ...]
   local out=$R/$name-$set
   [ -d "$out" ] && { echo "skip $name-$set (exists)"; return; }
   local t0; t0=$(stamp)
-  (cd "$REPO" && env "$@" MEDIAOPTI_REQUIRE_TOOLS=1 MEDIAOPTI_BENCH_DIR="$(win "$B/corpus/$set")" \
+  (cd "$REPO" && env "$@" MEDIAOPTI_BENCH_DIR="$(win "$B/corpus/$set")" \
      MEDIAOPTI_BENCH_KEEP="$(win "$out")" MEDIAOPTI_BENCH_LOG=1 MEDIAOPTI_BENCH_JOBS=4 \
      MEDIAOPTI_BENCH_DOCS=1 MEDIAOPTI_BENCH_CONVERT=1 \
      cargo test --release --quiet bench_folder -- --ignored --nocapture --test-threads=1) > "$L/$name-$set.log" 2>&1
