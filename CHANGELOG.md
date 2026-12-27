@@ -10,6 +10,11 @@ before 3.1.0 are described in their
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependencies:** `zip` 9.10, `tokio` 1.54.2, `walkdir` 3.1.1 and the indirect ones to their
+  latest compatible versions at least 7 days old. No change in what is written.
+
 ## [3.8.0] - 2026-12-22
 
 ### Added

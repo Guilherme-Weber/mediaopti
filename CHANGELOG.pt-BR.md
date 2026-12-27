@@ -10,6 +10,11 @@ em português; as versões anteriores estão no [CHANGELOG.md](CHANGELOG.md) (em
 
 ## [Não lançado]
 
+### Alterado
+
+- **Dependências:** `zip` 9.10, `tokio` 1.54.2, `walkdir` 3.1.1 e as indiretas nas versões
+  compatíveis mais recentes com pelo menos 7 dias. Nenhuma mudança no que é gravado.
+
 ## [3.8.0] - 2026-12-22
 
 ### Adicionado
